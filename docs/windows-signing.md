@@ -14,7 +14,7 @@ publish.
 ## Pieces
 
 - Azure resource group `cubby-signing` (West US 2), Artifact Signing account
-  `cubbyarcade` (Basic SKU), certificate profile `cubby-arcade` (Public Trust).
+  `cubbyarcade` (Basic SKU), certificate profile `superstruct` or `cubby-arcade` (Public Trust).
 - Identity: individual validation for David Guttman (US). The certificate shows
   this name as the publisher; it matches the EXE's CompanyName.
 - GitHub → Azure: app registration `cubby-arcade-github-signing` with one
@@ -35,8 +35,11 @@ publish.
    Individual, Public. Verification of the government ID happens in the
    Microsoft Authenticator / Verified ID flow. Takes 1–20 business days.
 4. When the validation is Completed:
-   `VALIDATION_ID=57bbd4b5-859c-40e8-bedb-26d5422e061f desktop/signing/azure-setup.sh profile`
-   (the individual validation submitted 2026-11-28).
+   company (preferred) `PROFILE=superstruct VALIDATION_ID=fe524127-5a28-45f2-a08b-f1d9ae851638 desktop/signing/azure-setup.sh profile`
+   (Superstruct International, Inc.; set the EXE CompanyName to match), or individual
+   `PROFILE=cubby-arcade VALIDATION_ID=57bbd4b5-859c-40e8-bedb-26d5422e061f desktop/signing/azure-setup.sh profile`.
+   Both validations were submitted 2026-11-28; whichever completes first can sign,
+   and the company profile replaces the individual one when it lands.
 5. Run the workflow; the "Verify Authenticode signatures" step prints the
    signer and timestamp.
 
