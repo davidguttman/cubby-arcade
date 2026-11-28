@@ -29,9 +29,14 @@ accounts() {
   app=$(az ad app list --display-name "$APP_NAME" --query '[0].appId' -o tsv)
   [ -n "$app" ] || app=$(az ad app create --display-name "$APP_NAME" --query appId -o tsv)
   sp=$(az ad sp show --id "$app" --query id -o tsv 2>/dev/null || az ad sp create --id "$app" --query id -o tsv)
-  if ! az ad app federated-credential list --id "$app" --query "[?name=='github-$ENVIRONMENT'].name" -o tsv | grep -q .; then
-    az ad app federated-credential create --id "$app" --parameters "{\"name\":\"github-$ENVIRONMENT\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:environment:$ENVIRONMENT\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none
-  fi
+  # GitHub may present either subject form; the immutable one embeds owner/repo IDs.
+  local ids subject name
+  ids=$(gh api "repos/$REPO" -q '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')
+  for subject in "repo:$REPO:environment:$ENVIRONMENT" "$ids:environment:$ENVIRONMENT"; do
+    name=github-$ENVIRONMENT; [[ $subject == *@* ]] && name=$name-immutable
+    az ad app federated-credential list --id "$app" --query "[?subject=='$subject'].name" -o tsv | grep -q . ||
+      az ad app federated-credential create --id "$app" --parameters "{\"name\":\"$name\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$subject\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none
+  done
   # IDs, not secrets. ARTIFACT_SIGNING_PROFILE is set last, in `profile`; it switches signing on.
   gh variable set AZURE_CLIENT_ID -R "$REPO" -b "$app"
   gh variable set AZURE_TENANT_ID -R "$REPO" -b "$tenant"
