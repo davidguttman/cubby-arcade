@@ -32,7 +32,7 @@ const {execFileSync}=require('node:child_process');
     const outputs=await packager({dir:stage,name:'CubbyArcade',platform,arch:'x64',
       electronVersion:metadata.devDependencies.electron,out:path.join(root,'dist'),overwrite:true,
       asar:true,prune:false,extraResource:[path.join(root,'.cache/web')],
-      ...(platform==='win32'?{win32metadata:{CompanyName:'David Guttman',FileDescription:'Cubby Arcade',ProductName:'Cubby Arcade'}}:{})});
+      ...(platform==='win32'?{icon:path.join(root,'assets','desktop','icon.ico'),win32metadata:{CompanyName:'David Guttman',FileDescription:'Cubby Arcade',ProductName:'Cubby Arcade'}}:{})});
     console.log(outputs);
     execFileSync('uv',['run','python',path.join(__dirname,'archive.py'),outputs[0],platform==='win32'?'zip':'tar.gz'],{cwd:root,stdio:'inherit'});
   }finally{await fs.rm(stage,{recursive:true,force:true});}

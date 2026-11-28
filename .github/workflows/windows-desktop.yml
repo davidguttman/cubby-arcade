@@ -44,6 +44,16 @@ jobs:
         run: node --test tests/desktop_installer.cjs
       - name: Build portable Windows ZIP
         run: npm run desktop:build:windows
+      - name: Verify the EXE carries the Cubby icon, not Electron's
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $exe = Join-Path (Get-Location) 'dist/CubbyArcade-win32-x64/CubbyArcade.exe'
+          $actual = [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap()
+          $expected = (New-Object System.Drawing.Icon (Join-Path (Get-Location) 'assets/desktop/icon.ico'), 32, 32).ToBitmap()
+          $diff = 0
+          for ($x = 0; $x -lt 32; $x++) { for ($y = 0; $y -lt 32; $y++) { if ($actual.GetPixel($x, $y) -ne $expected.GetPixel($x, $y)) { $diff++ } } }
+          if ($diff -gt 0) { throw "EXE icon differs from assets/desktop/icon.ico in $diff of 1024 pixels" }
       - name: Exercise packaged Windows app
         timeout-minutes: 5
         run: ./desktop/windows-smoke.ps1
