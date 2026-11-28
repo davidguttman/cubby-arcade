@@ -42,9 +42,15 @@ accounts() {
 }
 
 profile() {
-  local validation app sp profile_id
+  local validation app sp profile_id state
   validation=${VALIDATION_ID:?Set VALIDATION_ID to the Completed identity validation id from the portal}
-  az artifact-signing certificate-profile show -g "$GROUP" --account-name "$ACCOUNT" -n "$PROFILE" -o none 2>/dev/null ||
+  # A create attempted before validation completes can leave a failed profile; replace it.
+  state=$(az artifact-signing certificate-profile show -g "$GROUP" --account-name "$ACCOUNT" -n "$PROFILE" --query provisioningState -o tsv 2>/dev/null || true)
+  if [ -n "$state" ] && [ "$state" != Succeeded ]; then
+    az artifact-signing certificate-profile delete -g "$GROUP" --account-name "$ACCOUNT" -n "$PROFILE" -y
+    state=
+  fi
+  [ -n "$state" ] ||
     az artifact-signing certificate-profile create -g "$GROUP" --account-name "$ACCOUNT" -n "$PROFILE" \
       --profile-type PublicTrust --identity-validation-id "$validation" -o none
   profile_id=$(az artifact-signing certificate-profile show -g "$GROUP" --account-name "$ACCOUNT" -n "$PROFILE" --query id -o tsv)

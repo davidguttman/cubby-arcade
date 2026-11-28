@@ -35,7 +35,8 @@ publish.
    Individual, Public. Verification of the government ID happens in the
    Microsoft Authenticator / Verified ID flow. Takes 1–20 business days.
 4. When the validation is Completed:
-   `VALIDATION_ID=<id> desktop/signing/azure-setup.sh profile`.
+   `VALIDATION_ID=57bbd4b5-859c-40e8-bedb-26d5422e061f desktop/signing/azure-setup.sh profile`
+   (the individual validation submitted 2026-11-28).
 5. Run the workflow; the "Verify Authenticode signatures" step prints the
    signer and timestamp.
 
