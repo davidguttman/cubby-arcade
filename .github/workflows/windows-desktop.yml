@@ -30,6 +30,13 @@ jobs:
     needs: validate
     runs-on: windows-latest
     timeout-minutes: 20
+    # One federated credential (subject environment:windows-signing) covers main, tags and retries.
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGNING_CONFIGURED: ${{ vars.ARTIFACT_SIGNING_PROFILE != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,8 +49,43 @@ jobs:
       - run: npm ci
       - name: Installer regression tests
         run: node --test tests/desktop_installer.cjs
-      - name: Build portable Windows ZIP
+      - name: Build portable Windows folder
+        env:
+          CUBBY_DESKTOP_ARCHIVE: '0'
         run: npm run desktop:build:windows
+      - name: Azure login for code signing
+        if: env.SIGNING_CONFIGURED == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign every Windows binary (Smart App Control blocks unsigned EXEs and DLLs)
+        if: env.SIGNING_CONFIGURED == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\CubbyArcade-win32-x64
+          files-folder-filter: exe,dll,node
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signatures
+        shell: pwsh
+        run: |
+          $binaries = Get-ChildItem dist/CubbyArcade-win32-x64 -Recurse -File -Include *.exe,*.dll,*.node
+          $unsigned = $binaries | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' }
+          if ($env:SIGNING_CONFIGURED -ne 'true') {
+            Write-Output "::warning::Windows code signing is not configured; $(@($unsigned).Count) binaries are unsigned and Smart App Control will block them."
+            exit 0
+          }
+          if ($unsigned) { $unsigned | ForEach-Object { Write-Output "Unsigned: $($_.FullName)" }; throw 'Unsigned Windows binaries' }
+          Get-AuthenticodeSignature dist/CubbyArcade-win32-x64/CubbyArcade.exe | Format-List Status,SignerCertificate,TimeStamperCertificate
+      - name: Archive portable Windows ZIP
+        run: uv run python desktop/archive.py dist/CubbyArcade-win32-x64 zip
       - name: Exercise packaged Windows app
         timeout-minutes: 5
         run: ./desktop/windows-smoke.ps1

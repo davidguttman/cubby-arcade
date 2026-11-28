@@ -439,8 +439,10 @@ from the [latest GitHub Release](https://github.com/davidguttman/cubby-arcade/re
 Extract **the entire ZIP**, then
 open `CubbyArcade-win32-x64/CubbyArcade.exe`; moving only the EXE will not work.
 No Python, Node, administrator access or Developer Mode is needed to play or
-install games. There is no installer. This build is unsigned; no code-signing or
-Microsoft Store certification is claimed.
+install games. There is no installer. Release binaries are Authenticode-signed
+once Azure Artifact Signing is configured ([Windows code signing](docs/windows-signing.md));
+until then the build is unsigned and Smart App Control blocks it. No Microsoft
+Store certification is claimed.
 
 Saves, downloaded games and settings live outside the extracted folder,
 normally under `%APPDATA%/CubbyArcade`. Existing recognized legacy profiles are
