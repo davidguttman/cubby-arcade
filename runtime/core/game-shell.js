@@ -116,7 +116,10 @@ function install(win){
  if(doc.readyState==='loading')listen(doc,'DOMContentLoaded',mount);else mount();
  frame=win.requestAnimationFrame(poll);
  watchHostEvents();
- return {open,resume,home,systemEvent,isOpen:()=>opened,dispose(){disposed=true;hostEvents?.abort();win.cancelAnimationFrame(frame);listeners.forEach(f=>f());if(originalPads)Object.defineProperty(nav,'getGamepads',{configurable:true,value:originalPads});menu?.remove();touch?.remove();win.HandheldOSD?.dispose();}};
+ // Where A, B, X and Y sit on the controller in use: {a:'right',b:'bottom',x:'top',y:'left'}.
+ // Cubby fires handheld:face-layout on window when it changes (docs/game-authoring.md).
+ function faceLayout(){return win.HandheldOSD?.faceLayout?.()||{a:'right',b:'bottom',x:'top',y:'left'};}
+ return {open,resume,home,systemEvent,faceLayout,isOpen:()=>opened,dispose(){disposed=true;hostEvents?.abort();win.cancelAnimationFrame(frame);listeners.forEach(f=>f());if(originalPads)Object.defineProperty(nav,'getGamepads',{configurable:true,value:originalPads});menu?.remove();touch?.remove();win.HandheldOSD?.dispose();}};
 }
 return {install};
 });

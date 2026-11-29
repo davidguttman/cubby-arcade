@@ -20,9 +20,10 @@
     [buttons[0],buttons[1]]=[buttons[1],buttons[0]];
     [buttons[2],buttons[3]]=[buttons[3],buttons[2]];
     // Native Gamepad attributes are prototype getters, not enumerable fields.
+    // cubbyFaces: where buttons 0-3 now sit, so prompts can show A on the right (host-osd.js).
     return {...pad,id:pad.id,index:pad.index,mapping:pad.mapping,connected:pad.connected,
      timestamp:pad.timestamp,buttons,axes:pad.axes,vibrationActuator:pad.vibrationActuator,
-     hapticActuators:pad.hapticActuators,pose:pad.pose};
+     hapticActuators:pad.hapticActuators,pose:pad.pose,cubbyFaces:['right','bottom','top','left']};
    });
   }});
   Object.defineProperty(nav,installed,{value:true});

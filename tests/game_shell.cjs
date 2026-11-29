@@ -86,3 +86,9 @@ test('an embedded game returns to the hub itself, not the /play page that wraps 
   assert.equal(h.env.location.href,'/native/index.html');
  }
 });
+
+test('the shell tells a game where A and B sit: Cubby\'s layout, else the Cubby Buddy\'s',()=>{
+ const h=harness();assert.deepEqual(h.shell.faceLayout(),{a:'right',b:'bottom',x:'top',y:'left'});
+ h.env.HandheldOSD={faceLayout:()=>({a:'bottom',b:'right',x:'left',y:'top'})};
+ assert.deepEqual(h.shell.faceLayout(),{a:'bottom',b:'right',x:'left',y:'top'});
+});

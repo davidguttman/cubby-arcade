@@ -54,7 +54,7 @@
  // indices 0-3, so any other button on it (Start, Select, D-pad, shoulders) exits
  // unchanged. A nonstandard pad may report a face button at any index, so it
  // exits only by idling; the dialog's own close/Escape works for every pad.
- function createCalibration(read,storage,now=()=>Date.now()){
+ function createCalibration(read,storage,now=()=>Date.now(),saved=()=>{}){
   let profiles={};try{const saved=JSON.parse(storage?.getItem(calibrationKey)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))profiles=saved;}catch{}
   let session=null,draining=false,drainKeys=null,drainLocked=null;const standardize=createStandardizer();
   function raw(){try{return Array.from(read()||[]);}catch{return [];}}
@@ -66,6 +66,7 @@
   function store(){
    if(session.map.every((source,i)=>source===i))delete profiles[session.key];else profiles[session.key]=session.map.slice();
    try{storage.setItem(calibrationKey,JSON.stringify(profiles));session.persisted=true;}catch{session.persisted=false;}
+   saved();
   }
   // A computer can have more than one controller-like device (a second pad, a virtual
   // pad from Steam or another program, a wheel), and some never sit still. Setup takes
@@ -98,6 +99,8 @@
   }
   const api={
    state,isBlocking:()=>!!session||draining,
+   // The pad's saved A, B, X, Y buttons, or null when it reads as it is.
+   profile(pad){const map=pad&&profiles[controllerKey(pad)];return valid(map,pad)?map.slice():null;},
    // change(state) runs on every visible step; phase becomes saved, cancelled or timeout.
    begin(change){session={key:null,map:[],ready:false,phase:'capture',rejected:0,persisted:null,active:now(),prev:new Map(),last:null,change};notify();},
    // Ends the session; captures not yet saved are discarded. Input stays swallowed
@@ -129,6 +132,62 @@
     });
    }
   };return api;
+ }
+ // Where A, B, X and Y sit on the controller in hand ('bottom','right','left','top'), so a
+ // game's button prompts can be drawn where the buttons really are. A standard pad's 0-3
+ // are bottom, right, left, top (an Xbox pad: A bottom). A host adapter that reorders a
+ // pad's buttons says where 0-3 sit now in pad.cubbyFaces (the Cubby Buddy: A right).
+ // A calibration profile moves A to the position of the button pressed for it. A pad that
+ // isn't standard can't tell us, so it keeps the Cubby Buddy layout.
+ const faceNames=['a','b','x','y'],faceSides=['bottom','right','left','top'];
+ const standardFaces=faceSides,buddyFaces=['right','bottom','top','left'],faceKey='cubby:face-layout:v1';
+ const toLayout=sides=>Object.fromEntries(faceNames.map((n,i)=>[n,sides[i]]));
+ const validLayout=l=>!!l&&typeof l==='object'&&new Set(faceNames.map(n=>l[n])).size===4&&faceNames.every(n=>faceSides.includes(l[n]));
+ function faceLayout(pad,map){
+  const at=Array.isArray(pad?.cubbyFaces)?pad.cubbyFaces:pad?.mapping==='standard'?standardFaces:null;
+  if(!at)return toLayout(buddyFaces);
+  const layout=toLayout((map||[0,1,2,3]).map(i=>at[i]));
+  return validLayout(layout)?layout:toLayout(buddyFaces);
+ }
+ // Follows the controller in use: the pad that last pressed a new button, or Cubby's own
+ // on-screen buttons. Remembered across pages, because a browser hides a pad from a new
+ // page until its first press. Before anything is seen, the Cubby Buddy layout.
+ function createFaceTracker(storage,changed=()=>{},now=()=>Date.now()){
+  let layout=null,active=null,physicalAt=-1e9;const last=new Map();
+  try{const saved=JSON.parse(storage?.getItem(faceKey)||'null');if(validLayout(saved))layout=toLayout(faceNames.map(n=>saved[n]));}catch{}
+  if(!layout)layout=toLayout(buddyFaces);
+  function set(next){
+   if(faceNames.every(n=>next[n]===layout[n]))return;
+   layout=next;try{storage?.setItem(faceKey,JSON.stringify(layout));}catch{}
+   changed(api.get());
+  }
+  // Runs on every read of the pads, so it allocates nothing until a new press.
+  let frame=0,dirty=false;const keyOf=p=>p.index+':'+p.id;
+  const api={
+   get:()=>({...layout}),
+   // Raw pads, before calibration. profileOf(pad) is that pad's saved A, B, X, Y buttons.
+   observe(pads,profileOf=()=>null){
+    let presser=null;frame++;
+    for(const p of pads){
+     if(!p||!p.buttons)continue;
+     const k=keyOf(p),seen=last.get(k),b=p.buttons;let down=0;
+     for(let i=0;i<b.length&&i<31;i++)if(b[i].pressed||b[i].value>.5)down|=1<<i;
+     // A pad first seen with a button down is being revealed by that press.
+     if(!presser&&(down&~(seen?seen.down:0)))presser=p;
+     if(seen){seen.down=down;seen.frame=frame;}else last.set(k,{down,frame});
+    }
+    if(last.size>pads.length)for(const [k,v] of last)if(v.frame!==frame)last.delete(k);
+    if(presser){active=keyOf(presser);physicalAt=now();set(faceLayout(presser,profileOf(presser)));}
+    else if(dirty&&active){const pad=pads.find(p=>p&&keyOf(p)===active);if(pad)set(faceLayout(pad,profileOf(pad)));}
+    dirty=false;
+   },
+   // A calibration profile was saved: the pad in use is read again.
+   refresh(){dirty=true;},
+   // Cubby's own buttons: the touch deck, or the photo of the Cubby Buddy around /play.
+   // The /play page also forwards a real pad as photo presses; the pad's own press wins.
+   virtual(sides){if(now()-physicalAt<500)return;active=null;set(toLayout(sides));}
+  };
+  return api;
  }
  function createDevice(readPhysical,now=()=>Date.now(),readVirtual=()=>[]){
   const pointers=new Map(),last=new Map();let stamp=now(),active=null;
@@ -208,8 +267,13 @@
   const doc=win.document,nav=win.navigator,prefs=win.HandheldPreferences?.preferences;
   const descriptor=Object.getOwnPropertyDescriptor(nav,'getGamepads'),read=nav.getGamepads?.bind(nav);
   let storage;try{storage=win.localStorage;}catch{}
-  const calibration=createCalibration(()=>read?.()||[],storage);
-  const device=createDevice(()=>calibration.getGamepads(),()=>win.performance?.now?.()??Date.now(),()=>win.CubbyHandheldEmbed?.buttons||[]);
+  function showFaces(layout){const root=doc.documentElement;if(root?.setAttribute)for(const n of faceNames)root.setAttribute('data-cubby-face-'+n,layout[n]);}
+  const faces=createFaceTracker(storage,layout=>{showFaces(layout);try{win.dispatchEvent(new win.CustomEvent('handheld:face-layout',{detail:layout}));}catch{}});
+  showFaces(faces.get());
+  const calibration=createCalibration(()=>{const pads=Array.from(read?.()||[]);try{faces.observe(pads,p=>calibration.profile(p));}catch{}return pads;},storage,undefined,()=>faces.refresh());
+  let embedHeld=new Set();
+  function photoButtons(){const now=win.CubbyHandheldEmbed?.buttons||[];if(now.some(b=>!embedHeld.has(b)))faces.virtual(buddyFaces);embedHeld=new Set(now);return now;}
+  const device=createDevice(()=>calibration.getGamepads(),()=>win.performance?.now?.()??Date.now(),photoButtons);
   const listeners=[],pendingRelease=new Map();let host,shadow,style,disposed=false,menuOpen=false,visible=false;
   const legacyDescriptor=Object.getOwnPropertyDescriptor(win,'HandheldControls');
   const legacyGate={createControls:()=>()=>{}};
@@ -232,7 +296,7 @@
    if(event.type==='pointerdown'&&button&&visible&&!menuOpen&&!calibration.isBlocking()&&!doc.hidden){
     if(button.dataset.button==='exit'){reset();win.HandheldGameShell?.open();return;}
     try{button.setPointerCapture(event.pointerId);}catch{}
-    cancelRelease(event.pointerId);device.press(event.pointerId,button.dataset.button);sync();
+    cancelRelease(event.pointerId);device.press(event.pointerId,button.dataset.button);faces.virtual(standardFaces);sync();
    }else if(['pointerup','pointercancel','lostpointercapture'].includes(event.type)){
     if(event.type==='pointerup')release(event.pointerId);else if(event.type!=='lostpointercapture'||!pendingRelease.has(event.pointerId)){cancelRelease(event.pointerId);device.release(event.pointerId);sync();}
    }
@@ -268,8 +332,8 @@
   // BFCache restores this document without rerunning host scripts. Keep its
   // provider/UI installed, but never carry held input into the restored page.
   listen(win,'pagehide',event=>{if(event.persisted)reset();else api.dispose();});
-  const api={device,calibration,reset,get root(){return shadow;},dispose(){if(disposed)return;disposed=true;reset();listeners.forEach(f=>f());host?.remove();style?.remove();doc.documentElement.removeAttribute('data-cubby-osd');if(descriptor)Object.defineProperty(nav,'getGamepads',descriptor);else delete nav.getGamepads;if(legacyDescriptor)Object.defineProperty(win,'HandheldControls',legacyDescriptor);else delete win.HandheldControls;if(win.HandheldOSD===api)delete win.HandheldOSD;}};
+  const api={device,calibration,reset,faceLayout:()=>faces.get(),get root(){return shadow;},dispose(){if(disposed)return;disposed=true;reset();listeners.forEach(f=>f());host?.remove();style?.remove();doc.documentElement.removeAttribute('data-cubby-osd');for(const n of faceNames)doc.documentElement.removeAttribute('data-cubby-face-'+n);if(descriptor)Object.defineProperty(nav,'getGamepads',descriptor);else delete nav.getGamepads;if(legacyDescriptor)Object.defineProperty(win,'HandheldControls',legacyDescriptor);else delete win.HandheldControls;if(win.HandheldOSD===api)delete win.HandheldOSD;}};
   return api;
  }
- return {createDevice,createCalibration,createStandardizer,controllerKey,install,completeTouches};
+ return {createDevice,createCalibration,createStandardizer,createFaceTracker,faceLayout,controllerKey,install,completeTouches};
 });

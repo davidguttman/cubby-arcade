@@ -78,6 +78,27 @@ Nothing below that line changes between the two.
 OSD layout/visibility/lifecycle and keyboard binding policy belong to Cubby.
 Updating them must not require releasing or rewriting a game package.
 
+### Draw button prompts where the buttons are
+
+A and B are not in the same place on every controller: on the Cubby Buddy A is
+the right button and B the bottom one; on an Xbox-style pad A is the bottom one
+and B the right; controller setup can move them. If a prompt shows *where* a
+button is (a little A/B/X/Y diamond, say), ask Cubby instead of drawing one
+layout:
+
+```js
+// {a:'right', b:'bottom', x:'top', y:'left'}: each is 'bottom', 'right', 'left' or 'top'
+const faces = window.HandheldGameShell?.faceLayout?.() || {a:'right', b:'bottom', x:'top', y:'left'};
+addEventListener('handheld:face-layout', event => { /* event.detail: the new layout */ });
+```
+
+It follows the controller the player last pressed (Cubby's on-screen buttons
+too) and setup saves, and starts each page with the last one seen. Reading it
+every frame is cheap. CSS can use `html[data-cubby-face-a="bottom"]` (also
+`-b`, `-x`, `-y`). Keep the fallback: a plain browser or an older Cubby has no
+`faceLayout`. A prompt that only shows the letter (one A over the thing to
+press) needs none of this.
+
 Cubby injects a host-owned game menu even if you do not use the SDK. Escape,
 Select + Start, or both shoulders open it. Do not intercept or repurpose that
 system menu. Listen for `handheld:system-menu` (`event.detail.open`) to pause
