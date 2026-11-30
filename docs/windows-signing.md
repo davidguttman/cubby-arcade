@@ -15,8 +15,10 @@ publish.
 
 - Azure resource group `cubby-signing` (West US 2), Artifact Signing account
   `cubbyarcade` (Basic SKU), certificate profile `superstruct` or `cubby-arcade` (Public Trust).
-- Identity: individual validation for David Guttman (US). The certificate shows
-  this name as the publisher; it matches the EXE's CompanyName.
+- Identity: organization validation for Superstruct International, Inc. (approved
+  2026-11-30), profile `superstruct`; it matches the EXE's CompanyName. The Basic
+  SKU allows one Public Trust profile, so the earlier individual profile
+  `cubby-arcade` was deleted (deletion does not revoke files it already signed).
 - GitHub → Azure: app registration `cubby-arcade-github-signing` with one
   federated credential for `repo:davidguttman/cubby-arcade:environment:windows-signing`.
   No client secret exists. The Windows job runs in the `windows-signing`
