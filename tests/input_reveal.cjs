@@ -103,3 +103,17 @@ test('a touch on the on-screen pad still counts, and a later reveal is heard', (
   h.run(1000); h.pad([0]); h.run(16);
   assert.deepEqual(h.actions, ['up', 'a']);
 });
+
+test('keyboard:false leaves password typing and default actions to the adult page', () => {
+  for (const keyboard of [false, true]) {
+    const listeners = {}, actions = [];
+    const input = createInput({keyboard, target: {addEventListener(n, f) {listeners[n]=f;}, removeEventListener() {}}, document:null,
+      preferences:{get:()=>({keyboard:{a:['KeyZ'],b:['KeyX'],start:['Enter']}}),subscribe:()=>()=>{}},
+      navigator:{},requestFrame:()=>1,cancelFrame(){},onAction:e=>actions.push(e.button)});
+    let prevented=0;
+    for (const code of ['KeyZ','KeyX','Enter']) listeners.keydown?.({code,preventDefault(){prevented++;}});
+    assert.equal(prevented,keyboard?3:0);
+    assert.deepEqual(actions,keyboard?['a','b','start']:[]);
+    input.dispose();
+  }
+});

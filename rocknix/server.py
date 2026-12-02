@@ -424,7 +424,9 @@ class Handler(assets.Handler):
         if path in {'/adult/network', '/adult/updates'}:
             content = (self.state.app / ('rocknix/adult/updates.html' if path.endswith('updates') else 'rocknix/adult/network.html')).read_bytes().replace(
                 b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
-                    b'<head>', b'<head><script src="/rocknix/gamepad.js"></script>', 1).replace(
+                    b'<head>', b'<head><script src="/runtime/core/preferences.js"></script>'
+                    b'<script src="/runtime/core/host-osd.js"></script>'
+                    b'<script src="/runtime/core/input.js"></script>', 1).replace(
                     b'</head>', self.ready_script(self.state.adult_token)+b'</head>')
             self.range_length = None
             self.send_response(200)

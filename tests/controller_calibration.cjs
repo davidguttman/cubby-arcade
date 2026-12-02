@@ -96,7 +96,7 @@ test('invalid stored profiles are ignored; storage denial is reported instead of
 });
 test('host installs persistent mapping while OSD hidden, on hub and game paths, before raw consumers',()=>{
  const f=fixture();calibrate(f);
- for(const pathname of ['/','/games/demo/play.html']){
+ for(const pathname of ['/','/games/demo/play.html','/adult/network','/adult/updates']){
   const doc={readyState:'loading',addEventListener(){},removeEventListener(){},documentElement:{removeAttribute(){}}};
   const win={location:{pathname},document:doc,navigator:{getGamepads:f.read},localStorage:f.storage,addEventListener(){},removeEventListener(){},HandheldPreferences:{preferences:{showTouchControls:()=>false,subscribe:()=>()=>{}}}};
   const osd=require('../runtime/core/host-osd.js').install(win);f.hold(f.pad,1);assert.equal(win.navigator.getGamepads()[0].buttons[0].pressed,true);

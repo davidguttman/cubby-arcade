@@ -224,6 +224,16 @@ class NetworkHttpTests(unittest.TestCase):
             self.assertEqual(self.request('POST', '/api/network', {'action': 'status'})[0], 200)
         self.assertEqual(seen, [False])
 
+    def test_adult_pages_install_shared_calibration_before_input_and_page_script(self):
+        for name in ['network', 'updates']:
+            status, _, page = self.request('GET', '/adult/'+name)
+            self.assertEqual(status, 200)
+            scripts = [b'/runtime/core/preferences.js', b'/runtime/core/host-osd.js',
+                       b'/runtime/core/input.js', ('/adult/'+name+'.js').encode()]
+            positions = [page.index(script) for script in scripts]
+            self.assertEqual(positions, sorted(positions))
+            self.assertNotIn(b'/rocknix/gamepad.js', page)
+
     def test_first_run_cannot_bypass_with_play_or_game_url_and_offline_reboot_allowed(self):
         for path in ['/', '/play', '/runtime/index.html', '/games/demo/0.1/index.html']:
             status, headers, _ = self.request('GET', path)

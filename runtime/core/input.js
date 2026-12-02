@@ -67,6 +67,7 @@
       cleanup.push(() => element.removeEventListener(name, fn));
     }
     listen(target, 'keydown', e => {
+      if (options.keyboard === false) return;
       if (capture) {
         e.preventDefault(); blockedKeys.add(e.code);
         if (!e.repeat && active() && preferencesAPI.isKeyboardCode(e.code)) capture(e.code);
@@ -85,6 +86,7 @@
       heldKeys.add(e.code);
     });
     listen(target, 'keyup', e => {
+      if (options.keyboard === false) return;
       heldKeys.delete(e.code); blockedKeys.delete(e.code);
       if (pressedKeys.has(e.code)) { lift(pressedKeys.get(e.code), e.code); pressedKeys.delete(e.code); }
     });

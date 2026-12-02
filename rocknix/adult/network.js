@@ -144,6 +144,7 @@
     candidates[0]?.button.focus(); document.activeElement?.scrollIntoView({block:'nearest'});
   }
   function back() {
+    if (pending) return;
     if (selected) { leavePassword(); focusDefault(); }
     else if (settings) location.replace('/#options');
     else if (knownComplete) location.replace('/');
@@ -153,27 +154,19 @@
     if (moves[event.key] && document.activeElement !== $('password')) { event.preventDefault(); move(...moves[event.key]); }
     if (event.key === 'Escape') { event.preventDefault(); back(); }
   });
-  let lastAction=0, lastButtons=[];
-  function poll(now) {
-    const pad = [...(navigator.getGamepads?.() || [])].find(p => p?.connected);
-    if (pad && !pending) {
-      const down=pad.buttons.map(b=>b.pressed);
-      const edge = n => down[n] && !lastButtons[n];
-      if (edge(0)) document.activeElement?.click();
-      if (edge(1)) back();
-      if ((edge(4) || edge(5)) && selected) board?.toggleCase();
-      if (edge(9) && selected) $('connect').click();
-      if (now-lastAction > 170) {
-        if (down[12] || pad.axes[1] < -.6) { move(0,-1); lastAction=now; }
-        else if (down[13] || pad.axes[1] > .6) { move(0,1); lastAction=now; }
-        else if (down[14] || pad.axes[0] < -.6) { move(-1,0); lastAction=now; }
-        else if (down[15] || pad.axes[0] > .6) { move(1,0); lastAction=now; }
-      }
-      lastButtons=down;
+  window.HandheldInput.createInput({repeat:true, keyboard:false, onAction:event => {
+    // Shared input keeps consuming edges while an operation is busy.
+    if (pending) return;
+    const button = event.button;
+    if (button === 'a') document.activeElement?.click();
+    else if (button === 'b' || button === 'exit') back();
+    else if ((button === 'l' || button === 'r') && selected) board?.toggleCase();
+    else if (button === 'start' && selected) $('connect').click();
+    else {
+      const moves={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
+      if (moves[button]) move(...moves[button]);
     }
-    requestAnimationFrame(poll);
-  }
-  requestAnimationFrame(poll);
+  }});
   operation(async () => {
     let result = await request('status');
     settings = !!result.complete;

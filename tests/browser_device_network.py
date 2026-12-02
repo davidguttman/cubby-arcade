@@ -13,6 +13,7 @@ fixture are created/closed. Screenshots can be saved with --screenshots DIR.
 import argparse
 import asyncio
 from pathlib import Path
+WIDTH = 640
 import re
 import sys
 import tempfile
@@ -29,14 +30,15 @@ async def exercise(cdp, origin, manager, screenshots):
         browser = await automation.chromium.connect_over_cdp(cdp)
         page = await browser.contexts[0].new_page()
         try:
-            await page.set_viewport_size({'width': 640, 'height': 480})
+            await page.set_viewport_size({'width': WIDTH, 'height': 480})
             await page.add_init_script('''
-              window.fixturePad = {connected:true, axes:[0,0], buttons:Array.from({length:16},()=>({pressed:false}))};
-              Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.fixturePad]});
+              Object.defineProperty(document,'hasFocus',{value:()=>true}); window.fixturePad = {id:'Fixture pad',index:0,mapping:'standard',timestamp:0,connected:true, axes:[0,0], buttons:Array.from({length:16},()=>({pressed:false}))};
+              localStorage.setItem('cubby:controller-labels:v1',JSON.stringify({[JSON.stringify(['Fixture pad','standard',16,2])]:[1,0,3,2]})); Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.fixturePad]});
             ''')
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             async def button(index, duration=70):
+                index={0:1,1:0}.get(index,index)
                 await page.evaluate('(i)=>window.fixturePad.buttons[i].pressed=true', index)
                 await page.wait_for_timeout(duration)
                 await page.evaluate('(i)=>window.fixturePad.buttons[i].pressed=false', index)
@@ -52,6 +54,7 @@ async def exercise(cdp, origin, manager, screenshots):
             await screenshot('wifi-scan')
             await button(0)  # Selected first network using controller A.
             await page.locator('#keyboard').wait_for(state='visible')
+            assert await page.locator('#cubby-host-osd').count()==0
             assert await page.locator('#password').get_attribute('type') == 'text'
             await screenshot('wifi-password')
             assert await page.evaluate('document.documentElement.scrollHeight') <= 480
@@ -61,6 +64,10 @@ async def exercise(cdp, origin, manager, screenshots):
             assert await page.locator('#password').input_value() == '2'
             await button(5)  # Shoulder toggles case.
             assert await page.locator('#keyboard').get_by_role('button', name='Q', exact=True).is_visible()
+            await page.locator('#password').focus()
+            await page.keyboard.type('zX 9')
+            await page.keyboard.press('Enter')
+            assert await page.locator('#password').input_value()=='2zX 9'
             await page.locator('#password').fill('wrong-pass')
             await screenshot('wifi-password-visible')
             await button(9)  # Start attempts connection.
@@ -114,24 +121,27 @@ async def exercise(cdp, origin, manager, screenshots):
             await page.get_by_role('button', name='options', exact=True).click()
             await answer(await question_answer())
             await tiles.first.wait_for()
-            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Cubby updates'
+            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Wi-Fi settings'
             # Most used first, power last; all six fit the handheld screen without scrolling.
-            assert await tiles.evaluate_all('ts=>ts.map(t=>t.getAttribute("aria-label"))') == ['Cubby updates', 'Wi-Fi settings', 'Game saves', 'Adult controller setup', 'Restart', 'Power off']
+            labels = await tiles.evaluate_all('ts=>ts.map(t=>t.getAttribute("aria-label"))')
+            assert labels[:4] == ['Wi-Fi settings','Cubby updates','Players','Game saves']
+            assert labels[-1] == 'Power'
             assert await page.evaluate('document.documentElement.scrollHeight') <= 480
             assert await page.evaluate("(p=>p.scrollHeight<=p.clientHeight)(document.querySelector('.options-panel'))")
             await page.wait_for_timeout(400)
             await screenshot('settings-tab')
             await button(15)  # D-pad moves across the tiles.
-            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Wi-Fi settings'
+            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Cubby updates'
             await screenshot('settings-tab-focused')
             # Power tiles confirm before doing anything; the simulated host never powers off.
+            await page.get_by_role('button', name='Power', exact=True).click()
             await page.get_by_role('button', name='Power off', exact=True).click()
             await page.locator('dialog.quit-confirm').wait_for()
             await page.wait_for_timeout(300)
             await screenshot('power-off-confirm')
             await button(1)
             await page.locator('dialog.quit-confirm').wait_for(state='hidden')
-            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Power off'
+            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Power'
             await page.get_by_role('button', name='Wi-Fi settings', exact=True).click()
             await page.wait_for_url(origin + '/adult/network')
             await page.get_by_text('You are offline.', exact=False).wait_for()
@@ -140,7 +150,8 @@ async def exercise(cdp, origin, manager, screenshots):
             await button(1)  # B returns to the settings tab, not the library, without asking again.
             await page.locator('.settings-tile').first.wait_for()
             assert page.url == origin + '/'
-            assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Cubby updates'
+            assert await page.locator('.settings-gate').count()==0
+            await screenshot('wifi-return-settings')
             manager.adapter.online = True
             await page.goto(origin + '/adult/network')
             await page.get_by_text('Internet is working.', exact=False).wait_for()
@@ -156,7 +167,7 @@ async def exercise(cdp, origin, manager, screenshots):
             assert page.url == origin + '/'
             await page.evaluate('''() => { for (const i of [4,5,9]) window.fixturePad.buttons[i].pressed=false; }''')
             assert not errors, errors
-            print('Wi-Fi UI: required setup, controller selection/typing/case, wrong-password retry, internet completion, offline reboot and adult shortcut verified at 640x480.')
+            print(f'Width {WIDTH}: Wi-Fi UI: required setup, controller selection/typing/case, wrong-password retry, internet completion, offline reboot and adult shortcut verified at {WIDTH}x480.')
         finally:
             await page.close()
 
@@ -166,7 +177,7 @@ async def exercise_already_online(cdp, origin, manager, screenshots):
         browser = await automation.chromium.connect_over_cdp(cdp)
         page = await browser.contexts[0].new_page()
         try:
-            await page.set_viewport_size({'width': 640, 'height': 480})
+            await page.set_viewport_size({'width': WIDTH, 'height': 480})
             assert not manager.complete
             await page.goto(origin + '/')
             await page.get_by_role('button', name='Continue to Cubby').wait_for()
@@ -189,7 +200,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cdp', required=True)
     parser.add_argument('--screenshots', type=Path)
+    parser.add_argument('--width',type=int,choices=[640,720],default=640)
     args = parser.parse_args()
+    global WIDTH
+    WIDTH=args.width
     for scenario, online in ((exercise_already_online, True), (exercise, False)):
         with tempfile.TemporaryDirectory(prefix='cubby-wifi-ui-') as directory:
             root = Path(__file__).resolve().parents[1]

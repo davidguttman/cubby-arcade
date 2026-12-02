@@ -48,7 +48,7 @@ function page(scans) {
     return {ok: !reply?.error, json: async () => action === 'scan' && Array.isArray(reply) ? {networks: reply} : reply};
   };
   vm.runInNewContext(fs.readFileSync('rocknix/adult/network.js', 'utf8'), {
-    document, fetch, window: {}, navigator: {}, requestAnimationFrame() {},
+    document, fetch, window: {HandheldInput:{createInput() {}}}, navigator: {}, requestAnimationFrame() {},
     setTimeout(callback, delay) { timers.push({callback, delay}); }
   });
   return {
