@@ -42,6 +42,13 @@ RUNTIME_RESERVE = 512 * 1024**2
 RUNTIME_TIMEOUT = 3600
 DEVICE_BUNDLE = 'runtime/native/rg353v/device'
 DEVICE_REQUIRED = ('chroot-run.sh', 'launch.sh', 'guard.py', 'bwrap-dma-heap.py')
+HARDWARE_FILE = 'runtime/native/rg353v/hardware.json'
+RGSP_MODEL = 'Anbernic RG-SP'
+# These reviewed files jointly supply native model detection, graphics dispatch,
+# physical-host policy and the persistent updater compatibility gate.
+RGSP_SUPPORT = (DEVICE_BUNDLE+'/chroot-run.sh', 'runtime/native/rg353v/hardware.py',
+                'rocknix/server.py', 'runtime/core/preferences.js',
+                'runtime/core/hub.js', 'rocknix/updates.py')
 BRIDGED_SUFFIX = '-p2'
 SOCKET = os.environ.get('CUBBY_UPDATER_SOCKET', '/run/cubby-updater/socket')
 STOCK = os.environ.get('CUBBY_STOCK', '/usr/bin/start_es.sh')
@@ -195,6 +202,36 @@ def validate_manifest(m):
     return m
 
 
+def validate_hardware(declaration, manifest, model):
+    """A signed claim must bind the reviewed support files and runtime exactly."""
+    if (not isinstance(declaration, dict) or set(declaration) != {'schema','models'}
+            or type(declaration['schema']) is not int or declaration['schema'] != 1
+            or not isinstance(declaration['models'], dict)):
+        raise ValueError('Invalid hardware capability schema')
+    support = declaration['models'].get(model)
+    if (not isinstance(support, dict) or set(support) != {'runtime_sha256','files'}
+            or not isinstance(support['runtime_sha256'], list)
+            or not support['runtime_sha256']
+            or any(not isinstance(v,str) or not DIGEST.fullmatch(v) for v in support['runtime_sha256'])
+            or not isinstance(support['files'], dict)):
+        raise ValueError('Update does not declare this hardware model')
+    runtime = manifest['runtime']['sha256'] if manifest['schema'] == 2 else manifest['runtime_sha256']
+    if runtime not in support['runtime_sha256']:
+        raise ValueError('Update runtime lacks declared hardware support')
+    if model == RGSP_MODEL and not set(RGSP_SUPPORT) <= support['files'].keys():
+        raise ValueError('Incomplete RGSP hardware support binding')
+    for name, digest in support['files'].items():
+        platform_path(name)
+        if (not isinstance(digest,str) or not DIGEST.fullmatch(digest)
+                or manifest['files'].get(name,{}).get('sha256') != digest):
+            raise ValueError('Hardware support binding differs from signed inventory')
+
+
+def device_model(path='/proc/device-tree/model'):
+    try: return Path(path).read_bytes().rstrip(b'\0').decode('ascii')
+    except (OSError,UnicodeError): return None
+
+
 def member_path(m,name):
     return platform_path(name) if m['schema']==2 else app_path(name)
 
@@ -295,8 +332,9 @@ def probe_runtime(root):
 
 
 class Manager:
-    def __init__(self,base='/storage/cubby',openssl=None,probe=probe_runtime):
+    def __init__(self,base='/storage/cubby',openssl=None,probe=probe_runtime, *, model_path='/proc/device-tree/model'):
         self.base=Path(base); self.dir=self.base/'updates'; self.dir.mkdir(parents=True,exist_ok=True)
+        self.device_model=device_model(model_path)
         self.lock=threading.RLock(); self.phase=None; self.error=None; self.ready=None
         self.restart=threading.Event(); self.openssl=openssl; self.probe=probe
         # Own names: a rollback to the baseline coordinator must never read a schema it refuses.
@@ -310,8 +348,13 @@ class Manager:
                 release=self.release_id(candidate)
                 if (candidate['sequence']>record.get('sequence',0) and release not in record.get('rejected',[]) and
                         (self.base/'releases'/release).is_dir()):
+                    if self.device_model == RGSP_MODEL:
+                        authenticated=self.verify((self.dir/'platform-manifest.raw').read_bytes(),
+                                                  (self.dir/'platform-manifest.sig').read_bytes())
+                        if authenticated != candidate: raise ValueError('Candidate changed')
+                        self.validate_release(self.base/'releases'/release,candidate)
                     self.phase='staged'
-            except (ValueError,TypeError,KeyError):
+            except (OSError,ValueError,TypeError,KeyError):
                 (self.dir/'platform-candidate.json').unlink(missing_ok=True)
         if self.phase is None and record.get('failure'): self.phase='rolled_back'
     def trust_dir(self):
@@ -337,7 +380,7 @@ class Manager:
                 'version':read_json(self.dir/'platform-candidate.json').get('version'),
                 'installed':self.read_record().get('version'),
                 'sequence':self.read_record().get('sequence',0)}
-    def verify(self, raw, signature, *, allow_installed=False):
+    def verify(self, raw, signature, *, allow_installed=False, allow_older_for_check=False):
         c=self.config()
         with tempfile.TemporaryDirectory(dir=self.dir) as t:
             d=Path(t); (d/'manifest').write_bytes(raw); (d/'signature').write_bytes(signature)
@@ -378,7 +421,11 @@ class Manager:
                          and type(image['sequence']) is int and image['sequence']==sequence)
         installed=(allow_installed and m['sequence']==sequence and
                    (read_json(self.base/'current/release.json').get('sequence')==sequence or installed_image))
-        if m['sequence']<=sequence and not installed: raise ValueError('Replayed update')
+        # A composed image can be ahead of the published feed. Checking an
+        # authenticated older feed is harmless; every installation path still
+        # uses the strict default and cannot lower the recorded sequence.
+        older_check=allow_older_for_check and m['sequence']<sequence
+        if m['sequence']<=sequence and not installed and not older_check: raise ValueError('Replayed update')
         if self.release_id(m) in self.read_record().get('rejected',[]): raise ValueError('Previously rejected update')
         return m
     @staticmethod
@@ -387,14 +434,34 @@ class Manager:
         with self.lock:
             c=self.config()
             raw,signature=self.fetch_feed(c)
-            m=self.verify(raw,signature,allow_installed=True)
-            if m['sequence']==self.read_record().get('sequence',0):
+            m=self.verify(raw,signature,allow_installed=True,allow_older_for_check=True)
+            if m['sequence']<=self.read_record().get('sequence',0):
                 self.phase='idle'; self.error=None; return self.status()
+            self.require_hardware_inventory(m)
             # Keep the authenticated exact bytes, never rely on reserialization.
             atomic(self.dir/'platform-candidate.json',m)
             (self.dir/'platform-manifest.raw').write_bytes(raw); (self.dir/'platform-manifest.sig').write_bytes(signature)
             self.phase='available'; self.error=None
             return self.status()
+    def require_hardware_inventory(self,m):
+        if self.device_model == RGSP_MODEL and not {HARDWARE_FILE,*RGSP_SUPPORT} <= m['files'].keys():
+            raise ValueError('Update lacks RGSP hardware compatibility inventory')
+
+    def validate_release_hardware(self,app,m):
+        if self.device_model != RGSP_MODEL: return
+        self.require_hardware_inventory(m)
+        path=app/HARDWARE_FILE
+        spec=m['files'][HARDWARE_FILE]
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size > 65536
+                or path.stat().st_size != spec['size']):
+            raise ValueError('Invalid hardware capability file')
+        raw=path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != spec['sha256']:
+            raise ValueError('Hardware capability checksum mismatch')
+        try: declaration=json.loads(raw)
+        except (ValueError,UnicodeError): raise ValueError('Invalid hardware capability JSON') from None
+        validate_hardware(declaration,m,self.device_model)
+
     @staticmethod
     def fetch_feed(c):
         url=platform_feed(c['feed'])
@@ -548,6 +615,7 @@ class Manager:
         with self.lock:
             m=self.verify((self.dir/'platform-manifest.raw').read_bytes(),(self.dir/'platform-manifest.sig').read_bytes())
             if m!=read_json(self.dir/'platform-candidate.json'): raise ValueError('Candidate changed')
+            self.require_hardware_inventory(m)
             a=m['archive']
             required=a['size']+a['unpacked_size']+RESERVE
             runtime=m['runtime'] if m['schema']==2 else None
@@ -582,6 +650,7 @@ class Manager:
                         target=app/name; target.parent.mkdir(parents=True,exist_ok=True)
                         with target.open('xb') as f: f.write(body); f.flush(); os.fsync(f.fileno())
                         target.chmod(expected['mode'])
+                self.validate_release_hardware(app,m)
                 self.stage_links(stage,m,m.get('trust'))
                 atomic(stage/'release.json',m)
                 for directory,_,_ in os.walk(app,topdown=False): syncdir(Path(directory))
@@ -600,6 +669,7 @@ class Manager:
                 hashlib.sha256(p.read_bytes()).hexdigest()!=spec['sha256']):
                 raise ValueError('Staged app changed')
         if found!=set(m['files']): raise ValueError('Incomplete staged app')
+        self.validate_release_hardware(app,m)
         if read_json(release/'release.json')!=m: raise ValueError('Staged metadata changed')
         if (m['schema']==2 and not (release/'rootfs/usr/bin').is_dir()):
             raise ValueError('Staged runtime missing')

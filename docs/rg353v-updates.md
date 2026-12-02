@@ -144,6 +144,27 @@ version in `package.json`; see [release workflow](releases.md). New desktop and
 handheld artifacts share `vX.Y.Z`. The existing stable feed URL and trust key do
 not change. Handheld 0.2.0 upgrades normally to the shared version.
 
+### Hardware compatibility declarations
+
+The signed archive inventory includes `runtime/native/rg353v/hardware.json`.
+The legacy directory name remains part of the installed update contract; the
+file names actual device-tree models, including `Anbernic RG-SP`.
+On RGSP, updates without this declaration and all required support assets are
+rejected before being offered. Extracted declarations must bind the model-aware
+launcher, native host identity, handheld policy and updater to their exact
+signed inventory hashes, and name the delivered runtime digest. Staging,
+resuming a staged release and applying it all enforce the contract.
+RG353V keeps accepting its earlier signed releases.
+
+When changing a bound support file, review its RGSP behavior, then refresh that
+file's SHA-256 in each applicable model declaration. Do not blindly regenerate
+hashes to bypass a support regression. `validate_hardware_source()` in
+`rocknix/update_release.py` checks the claim against actual source before
+signing; RGSP production images run the same check. The current runtime pin was
+audited for Panfrost, EGL/GBM and libmanette. Replacing that runtime requires a
+new component audit and an explicit release-validator update, not just a new
+runtime hash. This declaration is a compatibility claim, not hardware testing.
+
 The commands below document the **legacy device-only publisher and recovery
 history**, not the normal release process. Do not create another independent
 device version counter. New immutable handheld assets are on `vX.Y.Z`, not

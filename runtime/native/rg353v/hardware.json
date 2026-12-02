@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "models": {
+    "Anbernic RG353V": {
+      "runtime_sha256": [
+        "e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92"
+      ],
+      "files": {
+        "runtime/native/rg353v/device/chroot-run.sh": "69973a6a655d8543e7ec78ba934982a9c7cf3b0df390578a10783f05132ad319",
+        "runtime/native/rg353v/hardware.py": "3fd7a350cf7ca6b480fcfac097fd692c69186e5c3b300c3adb70483e2f1f3af2",
+        "rocknix/server.py": "bde735289612251ec69db7ba027b0c53d59f02a292f54e56214c997407dccbb8",
+        "runtime/core/preferences.js": "4d75d37a6d4b75bcf3ae4b26d4387a05c0b48c282953ba03f0a94722967ed4dd",
+        "runtime/core/hub.js": "f6e2c6aaaf73dc5857e071e1623a03e8f84a49301eeb745cee921b652afe51af",
+        "rocknix/updates.py": "7396066330385de5b8ce8941e0c937641e764e802627cb3eb79bffb3879eb327"
+      }
+    },
+    "Anbernic RG-SP": {
+      "runtime_sha256": [
+        "e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92"
+      ],
+      "files": {
+        "runtime/native/rg353v/device/chroot-run.sh": "69973a6a655d8543e7ec78ba934982a9c7cf3b0df390578a10783f05132ad319",
+        "runtime/native/rg353v/hardware.py": "3fd7a350cf7ca6b480fcfac097fd692c69186e5c3b300c3adb70483e2f1f3af2",
+        "rocknix/server.py": "bde735289612251ec69db7ba027b0c53d59f02a292f54e56214c997407dccbb8",
+        "runtime/core/preferences.js": "4d75d37a6d4b75bcf3ae4b26d4387a05c0b48c282953ba03f0a94722967ed4dd",
+        "runtime/core/hub.js": "f6e2c6aaaf73dc5857e071e1623a03e8f84a49301eeb745cee921b652afe51af",
+        "rocknix/updates.py": "7396066330385de5b8ce8941e0c937641e764e802627cb3eb79bffb3879eb327"
+      }
+    }
+  }
+}

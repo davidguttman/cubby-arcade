@@ -20,7 +20,7 @@ import yaml
 
 from runtime import battery, catalog, packages, server as assets
 from rocknix import link, network, updates
-from rocknix.device_profile import host_profile
+from runtime.native.rg353v.hardware import host_profile
 
 UPDATE_CHECK_SECONDS = 15 * 60
 UPDATE_RETRY_SECONDS = 5 * 60

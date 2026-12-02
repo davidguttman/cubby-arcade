@@ -92,6 +92,11 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None):
     if expected_version is not None and version != expected_version:
         raise ValueError('Checkout version does not equal requested version')
     validate_updater(root)
+    if model == 'rgsp':
+        from rocknix.update_release import validate_hardware_source, runtime_spec
+        if not (root/'runtime/native/rg353v/hardware.json').is_file():
+            raise ValueError('RGSP image requires hardware compatibility declaration')
+        validate_hardware_source(root, runtime_spec(root))
     # Read/validate every mandatory file before starting an expensive build.
     app = {name: digest((root/name).read_bytes()) for name in (
         'rocknix/updates.py', 'rocknix/network.py', 'rocknix/gamepad.js',
