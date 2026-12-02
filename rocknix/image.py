@@ -96,6 +96,8 @@ if [ "$(tr -d '\\000' < /proc/device-tree/model)" = 'Anbernic RG-SP' ]; then
   cp /flash/cubby-device-identity/service /run/systemd/system/cubby-device-identity.service
   ln -sf ../cubby-device-identity.service /run/systemd/system/sysinit.target.wants/cubby-device-identity.service
   if [ ! -e /flash/CUBBY-DISABLED ]; then
+    cp /flash/cubby-boot-screen/service /run/systemd/system/cubby-boot-screen.service
+    ln -sf ../cubby-boot-screen.service /run/systemd/system/sysinit.target.wants/cubby-boot-screen.service
     mkdir -p /run/systemd/system/essway.service.d
     cat > /run/systemd/system/essway.service.d/90-cubby.conf <<'UNIT'
 [Service]
@@ -104,7 +106,7 @@ ExecStart=/storage/cubby/current/device/launch.sh
 UNIT
   fi
 fi
-'''
+''' + SPLASH_HOOK
 
 
 def verify(path: Path, expected: str) -> None:
@@ -501,13 +503,14 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
             if flash.exists('/post-sysroot.sh'):
                 raise ValueError('Refusing to replace upstream post-sysroot hook')
             flash.writetext('/post-sysroot.sh', boot_hook(profile))
+            flash.makedir('/cubby-splash')
+            for name, data in splash_files(boot_hook(profile).removesuffix(SPLASH_HOOK).encode(),
+                                           boot_hook(profile).encode(), source_root, model=profile['id']).items():
+                flash.writebytes('/cubby-splash/' + name, data)
+            flash.makedir('/cubby-boot-screen')
+            flash.writebytes('/cubby-boot-screen/service',
+                             (source_root / 'runtime/native/rg353v/boot-screen/cubby-boot-screen.service').read_bytes())
             if profile['id'] == 'rg353v':
-                flash.makedir('/cubby-splash')
-                for name, data in splash_files(BASE_BOOT_HOOK.encode(), BOOT_HOOK.encode(), source_root).items():
-                    flash.writebytes('/cubby-splash/' + name, data)
-                flash.makedir('/cubby-boot-screen')
-                flash.writebytes('/cubby-boot-screen/service',
-                                 (source_root / 'runtime/native/rg353v/boot-screen/cubby-boot-screen.service').read_bytes())
                 flash.makedir('/cubby-usb-diagnostics')
                 for source, destination in (
                     ('usb-diagnostics-start.sh', 'start.sh'),

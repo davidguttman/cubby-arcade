@@ -74,6 +74,10 @@ class RGSPImageTests(unittest.TestCase):
                 self.assertEqual(plan['memory'], memory)
                 self.assertEqual(plan['partition_format'], 'mbr')
                 self.assertIn('dtb.img', plan['flash_files'])
+                self.assertIn('cubby-boot-screen/service',plan['flash_files'])
+                from rocknix.boot_splash import payload
+                for name,data in payload(ROOT,model='rgsp').items():
+                    self.assertEqual(plan['flash_files']['cubby-splash/'+name],hashlib.sha256(data).hexdigest())
                 self.assertIn('RGSP-'+memory.upper(), production_image.image_name(plan))
                 self.assertNotIn('cubby-wifi-recovery/service', plan['flash_files'])
                 self.assertIn('cubby-device-identity/identity.py', plan['flash_files'])

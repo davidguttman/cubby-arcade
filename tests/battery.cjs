@@ -36,3 +36,8 @@ test('a timed-out read hides stale data and schedules a later recovery',async()=
  f.win.fetch=async()=>({ok:true,json:async()=>({available:true,level:50,charging:false})});
  await f.tick();assert.equal(f.node.hidden,false);stop();assert.equal(f.tasks.size,0);
 });
+
+test('RGSP retains the native host battery sensor',async()=>{
+ const f=fixture('rgsp');const stop=startBattery(f.node,f.win);await settle();
+ assert.equal(f.calls,1);assert.equal(f.node.hidden,false);stop();
+});

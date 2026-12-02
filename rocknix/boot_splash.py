@@ -106,7 +106,9 @@ def print_stars(raster_path: Path) -> None:
     print(')')
 
 
-def payload(source_root: Path = ROOT) -> dict[str, bytes]:
+def payload(source_root: Path = ROOT, *, model='rg353v') -> dict[str, bytes]:
+    if model not in ('rg353v', 'rgsp'):
+        raise ValueError('Unsupported splash model')
     result = {'load.sh': (source_root / 'rocknix/device/boot-splash.sh').read_bytes()}
     for depth in (16, 32):
         name = f'splash-{depth}.raw'
@@ -115,13 +117,20 @@ def payload(source_root: Path = ROOT) -> dict[str, bytes]:
         expected = hashlib.sha256(data).hexdigest() + '  ' + name + '\n'
         if len(data) != 640 * 480 * depth // 8 or checksum != expected.encode():
             raise ValueError('Invalid checked-in splash raster: ' + name)
+        if model == 'rgsp':
+            # Preserve every reviewed pixel; only center-pad for the wider panel.
+            row_bytes = 640 * depth // 8
+            padding = bytes(40 * depth // 8)
+            data = b''.join(padding + data[start:start+row_bytes] + padding
+                            for start in range(0, len(data), row_bytes))
+            checksum = (hashlib.sha256(data).hexdigest() + '  ' + name + '\n').encode()
         result[name] = data
         result[f'splash-{depth}.sha256'] = checksum
     return result
 
 
-def installation_files(original: bytes, hook: bytes, source_root: Path = ROOT) -> dict[str, bytes]:
-    files = payload(source_root) | {'previous-post-sysroot.sh': original}
+def installation_files(original: bytes, hook: bytes, source_root: Path = ROOT, *, model='rg353v') -> dict[str, bytes]:
+    files = payload(source_root, model=model) | {'previous-post-sysroot.sh': original}
     manifest = {'files': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
                 'hook_sha256': hashlib.sha256(hook).hexdigest()}
     return files | {'installed.json': (json.dumps(manifest, indent=2) + '\n').encode()}

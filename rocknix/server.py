@@ -20,6 +20,7 @@ import yaml
 
 from runtime import battery, catalog, packages, server as assets
 from rocknix import link, network, updates
+from rocknix.device_profile import host_profile
 
 UPDATE_CHECK_SECONDS = 15 * 60
 UPDATE_RETRY_SECONDS = 5 * 60
@@ -81,7 +82,8 @@ class SystemEvents:
 
 
 class State:
-    def __init__(self, app, data, network_adapter=None):
+    def __init__(self, app, data, network_adapter=None, *, model_path="/proc/device-tree/model"):
+        self.device_profile = host_profile(model_path)
         self.app, self.data = Path(app), Path(data)
         self.data.mkdir(parents=True, exist_ok=True)
         self.games = self.data / 'games'
@@ -412,7 +414,7 @@ class Handler(assets.Handler):
             # Both the hub and delivered game pages load this host module. Keep
             # the profile ahead of module initialization without modifying any
             # immutable game bytes or changing ordinary browser-host defaults.
-            content = (b'window.CubbyDeviceProfile="rg353v";\n'
+            content = (('window.CubbyDeviceProfile='+json.dumps(self.state.device_profile)+';\n').encode()
                        + (self.state.app / 'rocknix/gamepad.js').read_bytes() + b'\n'
                        + (self.state.app / 'runtime/core/preferences.js').read_bytes())
             self.range_length = None

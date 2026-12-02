@@ -17,6 +17,23 @@ class SplashTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             boot_splash.pack(b'bad!', 32)
 
+    def test_rgsp_payload_preserves_center_pixels_and_hashes(self):
+        import hashlib
+        source = boot_splash.payload(ROOT)
+        wide = boot_splash.payload(ROOT, model='rgsp')
+        for depth in (16, 32):
+            name = f'splash-{depth}.raw'
+            pixel = depth // 8
+            self.assertEqual(len(wide[name]), 720 * 480 * pixel)
+            for y in range(480):
+                row = wide[name][y*720*pixel:(y+1)*720*pixel]
+                self.assertEqual(row[:40*pixel], bytes(40*pixel))
+                self.assertEqual(row[40*pixel:680*pixel], source[name][y*640*pixel:(y+1)*640*pixel])
+                self.assertEqual(row[680*pixel:], bytes(40*pixel))
+            self.assertEqual(wide[f'splash-{depth}.sha256'],
+                             (hashlib.sha256(wide[name]).hexdigest()+'  '+name+'\n').encode())
+        with self.assertRaises(ValueError): boot_splash.payload(ROOT, model='unknown')
+
     def fixture(self, root):
         from rocknix import image
         (root / 'post-sysroot.sh').write_text(image.BASE_BOOT_HOOK)
@@ -149,20 +166,27 @@ fi
             self.assertNotEqual(run().returncode, 0)
 
     def test_render_guards_preserve_framebuffer_and_fallback(self):
+        for width,model in [(640,'Anbernic RG353V'),(720,'Anbernic RG-SP')]:
+            with self.subTest(width=width): self.render_guards(width,model)
+
+    def render_guards(self,width,model_name):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             flash = root / 'flash'
             flash.mkdir()
             self.fixture(flash)
             boot_splash.install(flash)
+            if width==720:
+                for name,data in boot_splash.payload(ROOT,model='rgsp').items():
+                    (flash/'cubby-splash'/name).write_bytes(data)
             fb = root / 'fb'
             fb.mkdir()
-            values = {'virtual_size': '640,480', 'bits_per_pixel': '32',
-                      'stride': '2560', 'pan': '0,0', 'rotate': '0'}
+            values = {'virtual_size': f'{width},480', 'bits_per_pixel': '32',
+                      'stride': str(width*4), 'pan': '0,0', 'rotate': '0'}
             for name, value in values.items():
                 (fb / name).write_text(value + '\n')
             model = root / 'model'
-            model.write_bytes(b'Anbernic RG353V\0')
+            model.write_bytes(model_name.encode()+b'\0')
             device = root / 'framebuffer'
             device.write_bytes(b'unchanged')
             dt = root / 'dt'
@@ -170,7 +194,7 @@ fi
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             fbset = bin_dir / 'fbset'
-            fbset.write_text('#!/bin/sh\necho "geometry 640 480 640 480 32"\necho "rgba 8/16,8/8,8/0,0/0"\n')
+            fbset.write_text(f'#!/bin/sh\necho "geometry {width} 480 {width} 480 32"\necho "rgba 8/16,8/8,8/0,0/0"\n')
             fbset.chmod(0o755)
             script = (ROOT / 'rocknix/device/boot-splash.sh').read_text()
             script = script.replace('/flash', str(flash)).replace('/proc/device-tree/model', str(model)).replace('/proc/device-tree', str(dt)).replace('/sys/class/graphics/fb0', str(fb)).replace('/dev/fb0', str(device))
@@ -194,24 +218,24 @@ fi
             self.assertEqual(run().returncode, 0)
             expected = (flash / 'cubby-splash/splash-32.raw').read_bytes()
             self.assertEqual(device.read_bytes(), expected)
-            self.assertEqual(status.read_text(), 'rendered 640x480 32\n')
+            self.assertEqual(status.read_text(), f'rendered {width}x480 32\n')
             # The text console would clear the art as systemd starts.
             self.assertEqual((consoles / 'vtcon1/bind').read_text(), '0\n')
             self.assertEqual((consoles / 'vtcon0/bind').read_text(), '1\n')
             (fb / 'bits_per_pixel').write_text('16')
-            (fb / 'stride').write_text('1280')
-            fbset.write_text('#!/bin/sh\necho "geometry 640 480 640 480 16"\necho "rgba 5/11,6/5,5/0,0/0"\n')
+            (fb / 'stride').write_text(str(width*2))
+            fbset.write_text(f'#!/bin/sh\necho "geometry {width} 480 {width} 480 16"\necho "rgba 5/11,6/5,5/0,0/0"\n')
             self.assertEqual(run().returncode, 0)
             self.assertEqual(device.read_bytes(), (flash / 'cubby-splash/splash-16.raw').read_bytes())
-            self.assertEqual(status.read_text(), 'rendered 640x480 16\n')
+            self.assertEqual(status.read_text(), f'rendered {width}x480 16\n')
             (fb / 'bits_per_pixel').write_text('32')
-            (fb / 'stride').write_text('2560')
-            fbset.write_text('#!/bin/sh\necho "geometry 640 480 640 480 32"\necho "rgba 8/16,8/8,8/0,0/0"\n')
+            (fb / 'stride').write_text(str(width*4))
+            fbset.write_text(f'#!/bin/sh\necho "geometry {width} 480 {width} 480 32"\necho "rgba 8/16,8/8,8/0,0/0"\n')
             model.write_bytes(b'Anbernic RG353VS\0')
             device.write_bytes(b'unchanged')
             self.assertNotEqual(run().returncode, 0)
             self.assertEqual(device.read_bytes(), b'unchanged')
-            model.write_bytes(b'Anbernic RG353V\0')
+            model.write_bytes(model_name.encode()+b'\0')
             for name, bad in [('stride', '3000'), ('pan', '0,480'), ('virtual_size', '480,640'), ('rotate', '1')]:
                 (fb / name).write_text(bad)
                 device.write_bytes(b'unchanged')

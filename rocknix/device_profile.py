@@ -101,3 +101,13 @@ def rg353v_wifi_profile(original):
     if changed!={('/mmc@fe000000','max-frequency'),('/mmc@fe000000','sd-uhs-sdr50')}:
         raise ValueError('Unexpected DT structural changes')
     return bytes(patched)
+
+
+def host_profile(model_path='/proc/device-tree/model'):
+    """Only known device-tree identities select physical-host policy."""
+    from pathlib import Path
+    try:
+        model = Path(model_path).read_bytes().rstrip(b'\0').decode('ascii')
+    except (OSError, UnicodeError):
+        return None
+    return {'Anbernic RG353V': 'rg353v', 'Anbernic RG-SP': 'rgsp'}.get(model)

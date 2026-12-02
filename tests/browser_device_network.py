@@ -210,7 +210,9 @@ def main():
             adapter = Simulation()
             adapter.online = online
             manager = Onboarding(adapter, directory)
-            state = State(root, directory, manager)
+            model=Path(directory)/'model'
+            model.write_bytes(b'Anbernic RG-SP\0' if WIDTH==720 else b'Anbernic RG353V\0')
+            state = State(root, directory, manager, model_path=model)
             server = make_server(state, 0)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

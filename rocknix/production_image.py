@@ -121,7 +121,8 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None):
                            ('cubby-device-identity.service', 'service')]:
         flash['cubby-device-identity/' + target] = digest((root/'rocknix/device'/source).read_bytes())
     if profile['id'] == 'rgsp':
-        flash = {name:sha for name,sha in flash.items() if name.startswith('cubby-device-identity/')}
+        flash = {name:sha for name,sha in flash.items() if name.startswith(('cubby-device-identity/', 'cubby-splash/', 'cubby-boot-screen/'))}
+        flash.update({'cubby-splash/'+name: digest(data) for name,data in payload(root, model='rgsp').items()})
         flash.update({'post-sysroot.sh':digest(image.boot_hook(profile).encode()),
                       'dtb.img':profile['dtb_sha256'],
                       profile['dtb'].lstrip('/'):profile['dtb_sha256'],

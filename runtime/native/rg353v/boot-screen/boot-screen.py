@@ -83,6 +83,17 @@ TWINKLE_SHARE = 0.5  # How much of its cycle a star spends twinkling. It rests f
 TWINKLE_SOFT = 16  # Light this close to the sky fades less, so a star's box never shows.
 
 
+def configure_display(profile):
+    """Select one known panel before allocating or touching a framebuffer."""
+    global WIDTH, STRIDE, BAR_X, BAR_BOX
+    if profile not in ('rg353v', 'rgsp'):
+        raise ValueError('Unsupported boot screen model')
+    WIDTH = 720 if profile == 'rgsp' else 640
+    STRIDE = WIDTH * 4
+    BAR_X = (WIDTH - BAR_W) // 2
+    BAR_BOX = (BAR_X, BAR_Y, BAR_W, BAR_H)
+
+
 def fraction_at(elapsed, expected):
     """Boot progress. Reaches 90% at the expected time, then creeps without ever finishing."""
     expected = max(expected, 1.0)
@@ -141,7 +152,12 @@ def twinkle_level(brightness):
 
 def stars_for(art):
     """The star boxes, if this is the art they were found in."""
-    return STARS if hashlib.sha256(art).hexdigest() == STARS_ART_SHA256 else ()
+    # Verify the original center composition; padding is not new artwork.
+    if WIDTH == 720:
+        art = b''.join(art[y*STRIDE+160:y*STRIDE+160+2560] for y in range(HEIGHT))
+    if hashlib.sha256(art).hexdigest() != STARS_ART_SHA256:
+        return ()
+    return tuple((x+(WIDTH-640)//2,y,w,h) for x,y,w,h in STARS)
 
 
 class Star:
@@ -221,11 +237,14 @@ class Framebuffer:
         if (sys.joinpath('virtual_size').read_text().strip() != f'{WIDTH},{HEIGHT}'
                 or sys.joinpath('bits_per_pixel').read_text().strip() != '32'
                 or sys.joinpath('stride').read_text().strip() != str(STRIDE)
-                or sys.joinpath('pan').read_text().strip() != '0,0'):
+                or sys.joinpath('pan').read_text().strip() != '0,0'
+                or sys.joinpath('rotate').read_text().strip() != '0'):
             raise ValueError('Unsupported framebuffer')
         self.fd = os.open(device, os.O_RDWR)
 
     def show(self, art):
+        if len(art) != STRIDE * HEIGHT:
+            raise ValueError('Unexpected framebuffer art size')
         os.pwrite(self.fd, art, 0)
 
     def draw(self, rows):
@@ -341,7 +360,9 @@ class Overlay:
         elif obj == self.sync and opcode == 0:
             self.create_surface()
         elif obj == self.layer and opcode == 0:
-            serial = struct.unpack_from('<I', body)[0]
+            serial, width, height = struct.unpack_from('<III', body)
+            if width not in (0, WIDTH) or height not in (0, HEIGHT):
+                raise ValueError('Unsupported compositor geometry')
             self.send(message(self.layer, 6, struct.pack('<I', serial)))
             self.commit_frame([(0, 0, WIDTH, HEIGHT)])
             self.mapped = True
@@ -365,6 +386,7 @@ class Overlay:
 
 def run(args, now=None, sleep=time.sleep):
     now = now or (lambda: time.clock_gettime(time.CLOCK_BOOTTIME))
+    configure_display(getattr(args, 'profile', 'rg353v'))
     art = Path(args.art).read_bytes()
     if len(art) != STRIDE * HEIGHT:
         raise ValueError('Unexpected art size')
@@ -470,8 +492,11 @@ def main():
                         help='Give up after this long, so a failed hub still reveals recovery.')
     parser.add_argument('--relative', action='store_true', help='Time from now, not kernel start (testing).')
     parser.add_argument('--no-framebuffer', action='store_true')
+    parser.add_argument('--model-file', default='/proc/device-tree/model')
     args = parser.parse_args()
     try:
+        model = Path(args.model_file).read_bytes().rstrip(b'\0').decode('ascii')
+        args.profile = {'Anbernic RG353V':'rg353v', 'Anbernic RG-SP':'rgsp'}.get(model)
         run(args)
     except (OSError, ValueError) as error:
         print('Cubby boot screen stopped:', error, flush=True)

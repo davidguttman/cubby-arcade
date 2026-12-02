@@ -369,6 +369,8 @@ def replace_file(path, body):
 def install_boot_screen(app, storage=Path('/storage')):
     """Put this release's boot screen unit in place for the next boot.
 
+    The shared service detects the actual device-tree model at every boot, so
+    updates retain RG353V or RGSP geometry without pinning the source device.
     The early loader on /flash is deliberately left alone: initramfs sources it,
     so a bad write there can stop the device booting and no rollback can reach it.
     """

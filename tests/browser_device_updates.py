@@ -139,7 +139,8 @@ def main():
     global WIDTH
     WIDTH=args.width
     with tempfile.TemporaryDirectory() as t:
-        state=State(Path(__file__).resolve().parents[1],t);adapter=Simulation();state.updater=adapter
+        model=Path(t)/'model';model.write_bytes(b'Anbernic RG-SP\0' if WIDTH==720 else b'Anbernic RG353V\0')
+        state=State(Path(__file__).resolve().parents[1],t,model_path=model);adapter=Simulation();state.updater=adapter
         server=make_server(state,0);threading.Thread(target=server.serve_forever,daemon=True).start()
         try:asyncio.run(exercise(args.cdp,'http://127.0.0.1:'+str(server.server_address[1]),adapter,args.screenshots))
         finally:server.shutdown();server.server_close()
