@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from rocknix.device_profile import (media_identities, rewrite_boot_labels,
     rg353v_wifi_profile, fdt_properties, WIFI_PROFILE)
+from rocknix.image_profiles import (image_profile, profile_from_plan, validate_rgsp_boot,
+    mbr_layout, generated_mbr_layout, grow_mbr, audit_boot_prefix)
 ROCKNIX_SHA256 = 'b573c9656d85bca5fa1aba038aac6cfabd92345d28a55cd74725cc98c618c775'
 ROOTFS_SHA256 = 'e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92'
 BASE_BOOT_HOOK = '''#!/bin/sh
@@ -80,6 +82,29 @@ fi
 
 from rocknix.boot_splash import SPLASH_HOOK, installation_files as splash_files
 BOOT_HOOK = BASE_BOOT_HOOK + SPLASH_HOOK
+
+
+def boot_hook(profile):
+    if profile['id'] == 'rg353v':
+        return BOOT_HOOK
+    # Native stock H700 services retain ownership of networking, lid and audio.
+    # The identity is initialized after userconfig, just as on the RG353V.
+    return '''#!/bin/sh
+# Managed by Cubby Arcade RGSP image builder.
+if [ "$(tr -d '\\000' < /proc/device-tree/model)" = 'Anbernic RG-SP' ]; then
+  mkdir -p /run/systemd/system/sysinit.target.wants
+  cp /flash/cubby-device-identity/service /run/systemd/system/cubby-device-identity.service
+  ln -sf ../cubby-device-identity.service /run/systemd/system/sysinit.target.wants/cubby-device-identity.service
+  if [ ! -e /flash/CUBBY-DISABLED ]; then
+    mkdir -p /run/systemd/system/essway.service.d
+    cat > /run/systemd/system/essway.service.d/90-cubby.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/storage/cubby/current/device/launch.sh
+UNIT
+  fi
+fi
+'''
 
 
 def verify(path: Path, expected: str) -> None:
@@ -407,7 +432,17 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
           *, source_root: Path | None = None, source_info: dict | None = None,
           progress=None, update_feed: str | None = None, update_key: Path | None = None,
           wifi_profile: str = WIFI_PROFILE, disable_updates: bool = False,
-          production_plan: dict | None = None, management_keys: bytes | None = None) -> Path:
+          production_plan: dict | None = None, management_keys: bytes | None = None,
+          model: str = 'rg353v', memory: str | None = None) -> Path:
+    profile = image_profile(model, memory)
+    if production_plan and profile_from_plan(production_plan) != profile:
+        raise ValueError('Production plan and selected model differ')
+    if profile['id'] == 'rgsp':
+        if management_keys:
+            raise ValueError('RGSP public images do not support provisioned management keys')
+        if disable_updates:
+            raise ValueError('RGSP images require configured signed updates')
+        wifi_profile = 'stock'
     if bool(update_feed) != bool(update_key):
         raise ValueError('Update feed and public key must be provided together')
     if wifi_profile not in (WIFI_PROFILE, 'stock'):
@@ -418,7 +453,7 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         raise ValueError('Run in a root-mapped user namespace: unshare --map-auto --map-root-user uv run rocknix/image.py ...')
     if not 4 <= storage_gib <= 64:
         raise ValueError('STORAGE size must be between 4 and 64 GiB')
-    verify(upstream, ROCKNIX_SHA256)
+    verify(upstream, profile['rocknix_sha256'])
     verify(rootfs, ROOTFS_SHA256)
     if any(path.is_symlink() or path.exists()
            for path in (output, output.with_name(output.name + '.sha256'))):
@@ -432,7 +467,9 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         with gzip.open(upstream, 'rb') as source, raw.open('wb') as destination:
             shutil.copyfileobj(source, destination, 8 * 1024 * 1024)
         with raw.open('rb') as source:
-            layout = gpt_layout(source)
+            layout = gpt_layout(source) if profile['format'] == 'gpt' else mbr_layout(source)
+            if profile['format'] == 'mbr':
+                audit_boot_prefix(source, profile)
         first, second = layout[3]
         if raw.stat().st_size < (second[0] + second[1]) * 512:
             raise ValueError('Truncated upstream storage partition')
@@ -444,7 +481,7 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         label = re.search(r'^Filesystem volume name:\s+(\S+)', stats, re.MULTILINE).group(1)
         if label != 'STORAGE':
             raise ValueError('Unexpected stock storage label')
-        identities = production_plan['media_identities'] if production_plan and 'media_identities' in production_plan else media_identities()
+        identities = production_plan['media_identities'] if production_plan and 'media_identities' in production_plan else media_identities(profile['format'])
         wifi_provenance = {'profile': wifi_profile, 'association_verified': False}
         storage = temporary / 'storage'
         storage.mkdir()
@@ -463,28 +500,36 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
                                        applied_sha256=hashlib.sha256(patched).hexdigest())
             if flash.exists('/post-sysroot.sh'):
                 raise ValueError('Refusing to replace upstream post-sysroot hook')
-            flash.writetext('/post-sysroot.sh', BOOT_HOOK)
-            flash.makedir('/cubby-splash')
-            for name, data in splash_files(BASE_BOOT_HOOK.encode(), BOOT_HOOK.encode(), source_root).items():
-                flash.writebytes('/cubby-splash/' + name, data)
-            flash.makedir('/cubby-boot-screen')
-            flash.writebytes('/cubby-boot-screen/service',
-                             (source_root / 'runtime/native/rg353v/boot-screen/cubby-boot-screen.service').read_bytes())
-            flash.makedir('/cubby-usb-diagnostics')
-            for source, destination in (
-                ('usb-diagnostics-start.sh', 'start.sh'),
-                ('usb-diagnostics.py', 'status.py'),
-                ('cubby-usb-diagnostics.service', 'service'),
-            ):
-                flash.writebytes('/cubby-usb-diagnostics/' + destination,
-                                 (source_root / 'rocknix/device' / source).read_bytes())
-            flash.makedir('/cubby-wifi-recovery')
-            for source, destination in (
-                ('wifi-recovery.py', 'recover.py'),
-                ('cubby-wifi-recovery.service', 'service'),
-            ):
-                flash.writebytes('/cubby-wifi-recovery/' + destination,
-                                 (source_root / 'rocknix/device' / source).read_bytes())
+            flash.writetext('/post-sysroot.sh', boot_hook(profile))
+            if profile['id'] == 'rg353v':
+                flash.makedir('/cubby-splash')
+                for name, data in splash_files(BASE_BOOT_HOOK.encode(), BOOT_HOOK.encode(), source_root).items():
+                    flash.writebytes('/cubby-splash/' + name, data)
+                flash.makedir('/cubby-boot-screen')
+                flash.writebytes('/cubby-boot-screen/service',
+                                 (source_root / 'runtime/native/rg353v/boot-screen/cubby-boot-screen.service').read_bytes())
+                flash.makedir('/cubby-usb-diagnostics')
+                for source, destination in (
+                    ('usb-diagnostics-start.sh', 'start.sh'),
+                    ('usb-diagnostics.py', 'status.py'),
+                    ('cubby-usb-diagnostics.service', 'service'),
+                ):
+                    flash.writebytes('/cubby-usb-diagnostics/' + destination,
+                                     (source_root / 'rocknix/device' / source).read_bytes())
+                flash.makedir('/cubby-wifi-recovery')
+                for source, destination in (
+                    ('wifi-recovery.py', 'recover.py'),
+                    ('cubby-wifi-recovery.service', 'service'),
+                ):
+                    flash.writebytes('/cubby-wifi-recovery/' + destination,
+                                     (source_root / 'rocknix/device' / source).read_bytes())
+            else:
+                tree = flash.readbytes(profile['dtb'])
+                overlay = flash.readbytes(profile['overlay']) if profile['overlay'] else None
+                validate_rgsp_boot(profile, tree, overlay, flash.readtext('/EXTLINUX/extlinux.conf'))
+                if flash.exists('/dtb.img'):
+                    raise ValueError('Refusing unexpected upstream selected DTB')
+                flash.writebytes('/dtb.img', tree)
             flash.makedir('/cubby-device-identity')
             for source, destination in [('identity.py', 'identity.py'),
                                         ('device-identity-start.sh', 'start.sh'),
@@ -532,7 +577,9 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         provision_media_identity(cubby, production_plan or {'media_identities': identities})
         (provenance / 'build.json').write_text(json.dumps({
             **({'product_version': production_plan['version']} if production_plan else {}),
-            'rocknix_release': '20261101', 'rocknix_sha256': ROCKNIX_SHA256,
+            'rocknix_release': '20261101', 'rocknix_sha256': profile['rocknix_sha256'],
+            'model': profile['model'], 'partition_format': profile['format'],
+            **({'memory':profile['memory']} if profile['id'] == 'rgsp' else {}),
             'wpe_rootfs_sha256': ROOTFS_SHA256,
             **source_provenance(source_root, source_info),
             'hardware_validated': False,
@@ -553,7 +600,10 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         final_raw = temporary / 'cubby.img'
         copy_range(raw, final_raw, 0, second[0] * 512)
         with final_raw.open('r+b') as destination:
-            grow_gpt(destination, layout, size // 512, identities=identities)
+            if profile['format'] == 'gpt':
+                grow_gpt(destination, layout, size // 512, identities=identities)
+            else:
+                grow_mbr(destination, layout, size // 512, identities=identities)
             destination.seek(first[0] * 512)
             with fat.open('rb') as source:
                 shutil.copyfileobj(source, destination, 8 * 1024 * 1024)
@@ -578,6 +628,8 @@ if __name__ == '__main__':
     parser.add_argument('--rootfs', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--storage-gib', type=int, default=6)
+    parser.add_argument('--model', choices=['rg353v', 'rgsp'], default='rg353v')
+    parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--wifi-profile', choices=[WIFI_PROFILE, 'stock'], default=WIFI_PROFILE)
     parser.add_argument('--disable-updates', action='store_true', help='Build without production update trust')
     parser.add_argument('--update-feed')
@@ -585,4 +637,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     build(args.rocknix.resolve(), args.rootfs.resolve(), args.output.absolute(), args.storage_gib,
           update_feed=args.update_feed, update_key=args.update_key, wifi_profile=args.wifi_profile,
-          disable_updates=args.disable_updates)
+          disable_updates=args.disable_updates, model=args.model, memory=args.memory)

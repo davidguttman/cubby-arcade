@@ -8,12 +8,20 @@ DTB_SHA256 = '28231fca8be6365b7bda931d136395b4f0b7246084a59c029de102c4cd10863a'
 WIFI_PROFILE = 'rg353v-sdio-hs25'
 
 
-def media_identities():
+def media_identities(partition_format='gpt'):
     suffix = uuid.uuid4().hex[:8].upper()
-    return {'boot_label': 'CB'+suffix, 'storage_label': 'CS'+suffix,
+    identities = {'boot_label': 'CB'+suffix, 'storage_label': 'CS'+suffix,
             'fat_serial': uuid.uuid4().hex[:8].upper(),
-            'storage_uuid': str(uuid.uuid4()), 'disk_guid': str(uuid.uuid4()),
-            'partition_guids': [str(uuid.uuid4()), str(uuid.uuid4())]}
+            'storage_uuid': str(uuid.uuid4())}
+    if partition_format == 'gpt':
+        identities.update(disk_guid=str(uuid.uuid4()), partition_guids=[str(uuid.uuid4()), str(uuid.uuid4())])
+    elif partition_format == 'mbr':
+        identities['mbr_disk_signature'] = uuid.uuid4().hex[:8]
+        if identities['mbr_disk_signature'] == '00000000':
+            return media_identities(partition_format)
+    else:
+        raise ValueError('Unknown partition format')
+    return identities
 
 
 def rewrite_boot_labels(config, identities):
