@@ -52,6 +52,26 @@ class StockProvisionTests(unittest.TestCase):
         self.assertEqual(p.identity(FACTS),p.identity(dict(FACTS,battery=75)))
         with self.assertRaises(p.Blocked): p.same_storage(FACTS, dict(FACTS,cid='b'*32))
 
+    def test_bjnb4r_support_is_bound_to_characterized_capacity(self):
+        facts = dict(FACTS, name='BJNB4R', android='11', product='RG353P', platform='rk356x')
+        p.validate_stock(facts, p.PROFILE)
+        p.validate_storage(facts, 1024)
+        for sectors in (61071359, 61071361, 61079552):
+            with self.subTest(sectors=sectors), self.assertRaisesRegex(p.Blocked, 'unsupported_internal_emmc'):
+                p.validate_storage(dict(facts, sectors=sectors), 1024)
+
+    def test_bjnb4r_preserves_storage_safety_guards(self):
+        facts = dict(FACTS, name='BJNB4R')
+        for changes in ({'mounted':True}, {'sd':True}, {'removable':1},
+                        {'battery':29}, {'battery':None}, {'cid':'bad'}):
+            with self.subTest(changes=changes), self.assertRaises(p.Blocked):
+                p.validate_storage(dict(facts, **changes), 1024)
+        with self.assertRaisesRegex(p.Blocked, 'image_does_not_fit'):
+            p.validate_storage(facts, facts['sectors'] * 512 + 512)
+        for changes in ({'name':'BJTD4R'}, {'cid':'b'*32}, {'sectors':61079552}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(p.Blocked, 'storage_identity_changed'):
+                p.same_storage(facts, dict(facts, **changes))
+
     def test_complete_raw_hash_includes_non_mib_tail(self):
         with tempfile.TemporaryDirectory() as d:
             image=Path(d)/'test.gz'; raw=b'x'*(1024*1024)+b't'*512*33

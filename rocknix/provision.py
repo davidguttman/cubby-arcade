@@ -59,8 +59,9 @@ def same_storage(before, after):
 
 def validate_storage(facts, raw_size):
     # This intentionally narrow profile does not guess support for other MMCs.
-    if (facts.get('name') != 'BJTD4R' or facts.get('removable') != 0
-            or facts.get('sectors') not in (61071360, 61079552)
+    if ((facts.get('name'), facts.get('sectors')) not in (
+            ('BJTD4R', 61071360), ('BJTD4R', 61079552), ('BJNB4R', 61071360))
+            or facts.get('removable') != 0
             or not re.fullmatch('[0-9a-f]{32}', str(facts.get('cid', '')))):
         raise Blocked('unsupported_internal_emmc')
     if facts.get('mounted') or facts.get('sd'):

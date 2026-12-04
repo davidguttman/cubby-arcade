@@ -13,7 +13,11 @@ Android firmware reports model `RG353P`, Android 11, and platform `rk3566` or
 `rk356x` on the characterized units.
 **Those Android strings alone do not distinguish the physical RG353V/RG353P.**
 The characterized units used V1.20E, rooted `su 0`, root ADB recovery, and a
-non-removable BJTD4R eMMC with exactly 61,071,360 or 61,079,552 sectors. The tool
+non-removable BJTD4R eMMC with exactly 61,071,360 or 61,079,552 sectors, or
+BJNB4R with exactly 61,071,360 sectors. These are explicit model/capacity pairs;
+BJNB4R at the other BJTD4R capacity is not supported. The BJNB4R stock identity
+has been characterized over USB; that is not hardware acceptance of installation
+or commissioning. The tool
 intentionally rejects other MMC names/capacities rather than guessing compatibility. A present SD
 card, unauthorized/multiple ADB devices, mounted internal partitions, battery
 below 30%, unknown battery level, or missing recovery primitives stop the job.
