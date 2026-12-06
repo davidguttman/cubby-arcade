@@ -300,6 +300,9 @@ function mount(host){
    if(disposed)return;
    if(!result.current){await result.checked;return;}
    // The player at this Cubby: their Store and library follow at once, like a save here.
+   // A change that waited for this hub arrives while the first Store load is still out,
+   // asked for with the old feeds: let that land, then ask again.
+   while(loading.store&&!failed.store&&!disposed)await new Promise(done=>win.setTimeout(done,200));
    try{await catalogChecking;}catch{}
    await refreshCatalog();await refreshLibrary();
    if(!disposed&&feedDialog.open&&!feedSub&&!feedBusy)try{feedConfig=await platform.feedConfig();feedStatuses=await platform.feedStatus?.()||{};if(feedDialog.open&&!feedSub&&!feedBusy)renderFeeds();}catch{}
