@@ -32,6 +32,36 @@ Existing releases without companion metadata remain playable but need a new
 release to appear here. Existing standalone companions must migrate to the SDK;
 Cubby never falls back to asking a parent for another game-specific pairing.
 
+## Cubby settings from the phone
+
+A paired phone can change some of the Cubby's own settings, so a grown-up can paste
+a long address instead of typing it with a controller. Game feeds are the first.
+Each Cubby card shows **Settings → Game feeds** when that Cubby says it supports it;
+an older Cubby says nothing and the card shows no settings.
+
+- The Cubby tells every paired phone each player's feeds, and how each last loaded,
+  in the same announcement that carries its players and games (`settings` in the
+  link's hello, supplied by the hub from `platform.feedSettings()`). The phone keeps
+  the last one it heard, so the list still shows when the Cubby is out of reach.
+- A change is one player's whole feed list, sent on `link.settings`: the link's held
+  line under a name no game can have (`~cubby`). `link.channel()` refuses that name and
+  the game bridge only ever opens `link.channel(game)`, so no game or game companion
+  can read or send settings.
+- The hub applies it (`phoneSetting` in `runtime/core/hub.js`, through
+  `platform.setPlayerFeeds`) with the feeds page's own rules, refreshes that player's
+  Store, and fetches the new feeds so the phone hears whether each one loads. Only the
+  hub handles settings: a change made while a game is the page showing waits on the
+  Cubby until its home screen is back.
+- When the hub has finished with a change, applied or refused, the Cubby's next
+  announcement lists its id (`done`). Until then the phone shows what it sent, marked
+  as waiting; after, it shows what the Cubby really has. The phone checks a change
+  with `game-feeds.js` before sending, so a refusal means something changed meanwhile.
+
+To put another setting on the phone: add it to the object the hub gives
+`link.setSettingsProvider`, handle its key in `phoneSetting`, and give it a screen in
+`parents/parents.js`. Anything a phone may change must already sit behind the gear
+tab's question on the Cubby, since pairing a phone is itself behind that question.
+
 ## Embedded game SDK
 
 The vendored SDK sets `window.CubbyLink` and a message-size constant in

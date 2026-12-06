@@ -28,6 +28,9 @@
   const MAX_MESSAGE = 180000, MAX_HELD = 200, SEEN_IDS = 300;
   const PENDING_PAIRING_MS = 10 * 60 * 1000, NEGOTIATION_MS = 15000;
   const GAME_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+  // Cubby's own settings ride the same held line as games' messages, under a name no
+  // game can have: no game channel, and no game's page on the phone, can ever reach it.
+  const SETTINGS = '~cubby', MAX_SETTINGS = 60000, DONE_IDS = 16;
   const encoder = new TextEncoder(), decoder = new TextDecoder();
 
   function toBase64Url(bytes) { let text = ''; for (const byte of bytes) text += String.fromCharCode(byte); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -106,11 +109,11 @@
     const storage = options.storage, transport = options.transport, crypto = createCrypto(options.crypto || globalThis.crypto);
     const now = options.now || (() => Date.now()), later = options.setTimeout || ((fn, ms) => setTimeout(fn, ms));
     const describe = options.describe || (() => ({})), currentPlayer = options.player || (() => null);
-    let gamesProvider = options.games;
+    let gamesProvider = options.games, settingsProvider = options.settings;
     const selectedPeer = role === 'parent' ? options.peer : null;
     const listeners = new Set(), handlers = new Map(), live = new Map();
     let state = null, raw = null, started = false, stopped = false, work = Promise.resolve(), counter = 0;
-    const STATE_KEY = prefix(role) + 'v1', OUTBOX_KEY = prefix(role) + 'outbox:v1', INBOX_KEY = prefix(role) + 'inbox:v1:', SEEN_KEY = prefix(role) + 'seen:v1';
+    const STATE_KEY = prefix(role) + 'v1', OUTBOX_KEY = prefix(role) + 'outbox:v1', INBOX_KEY = prefix(role) + 'inbox:v1:', SEEN_KEY = prefix(role) + 'seen:v1', DONE_KEY = prefix(role) + 'settings-done:v1';
 
     function read(key, fallback) { try { const value = storage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (_) { return fallback; } }
     function write(key, value) { storage.setItem(key, JSON.stringify(value)); }
@@ -130,7 +133,9 @@
     function pairing(room) { return load().pairings.find(item => item.room === room); }
     function status(room) { let value = live.get(room); if (!value) live.set(room, value = {open: false, present: false, offering: 0, tries: 0}); return value; }
     // `label` is what this device's owner calls the other one; `name` is what it calls itself.
-    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null, since: item.created}; }
+    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
+      // A Cubby's own settings as it last told them, and which of this phone's changes it has dealt with.
+      settings: item.settings || null, settingsDone: Array.isArray(item.done) ? [...item.done] : [], since: item.created}; }
     // One thing at a time: events from the transport and calls from the page share state.
     function queue(job) { const run = work.then(job, job); work = run.catch(() => {}); return run; }
 
@@ -163,7 +168,11 @@
         // A message for one player waits until that player is the one playing.
         if (item.player && player && item.player !== player) { keep.push(item); continue; }
         const from = pairing(item.from), message = {id: item.id, from: from ? publicPairing(from) : {id: item.from}, player: item.player || null, body: item.body};
-        for (const fn of [...fns]) { try { fn(message); } catch (_) {} }
+        const handled = [];
+        for (const fn of [...fns]) { try { handled.push(fn(message)); } catch (_) {} }
+        // A settings change is done once the hub has finished with it, applied or refused.
+        // Saying so is how the phone stops waiting and shows what the Cubby really has.
+        if (game === SETTINGS) Promise.allSettled(handled).then(() => { write(DONE_KEY, [...read(DONE_KEY, []).filter(id => id !== item.id), item.id].slice(-DONE_IDS)); announce(); });
       }
       if (keep.length !== waiting.length) write(INBOX_KEY + game, keep);
     }
@@ -211,8 +220,13 @@
           // after a downgrade or an explicit empty/removal announcement.
           item.companions = Array.isArray(message.companions) ? companionGames(message.companions, item.games) : null;
         }
+        // Only a Cubby has settings to tell. One that says nothing keeps what it last said.
+        if (item.role === 'cubby' && message.settings && typeof message.settings === 'object' && !Array.isArray(message.settings) && JSON.stringify(message.settings).length <= MAX_SETTINGS) {
+          item.settings = message.settings;
+          item.done = Array.isArray(message.done) ? message.done.filter(id => typeof id === 'string' && id.length <= 64).slice(-DONE_IDS) : [];
+        }
         save();
-      } else if (message.t === 'msg' && GAME_ID.test(message.game) && typeof message.id === 'string') {
+      } else if (message.t === 'msg' && (GAME_ID.test(message.game) || role === 'cubby' && message.game === SETTINGS) && typeof message.id === 'string') {
         if (remember(message.id)) {
           const waiting = inbox(message.game);
           if (waiting.length >= MAX_HELD) return;   // unacknowledged: the sender keeps it and tries again later
@@ -237,6 +251,10 @@
           value.companions = companionGames(games, value.games);
         }
       } catch (_) { /* Unknown is not an empty library. Keep the phone's last known inventory. */ }
+      if (role === 'cubby' && settingsProvider) try {
+        const settings = await settingsProvider();
+        if (settings && typeof settings === 'object' && !Array.isArray(settings)) { value.settings = settings; value.done = read(DONE_KEY, []); }
+      } catch (_) { /* Likewise: the phone keeps the settings it last heard. */ }
       return value;
     }
     async function hello() { const value = await description(); told = JSON.stringify(value); return value; }
@@ -286,6 +304,8 @@
       /* Tell every connected device about a change to this one now, rather than on the next look. */
       announce,
       setGamesProvider(provider) { gamesProvider = provider; return announce(); },
+      /* Cubby: what a paired phone may see of this Cubby's own settings. The hub supplies it. */
+      setSettingsProvider(provider) { settingsProvider = provider; return announce(); },
       stop() { stopped = true; if (watch) clearInterval(watch); return transport.dispose(); },
       pairings() { return load().pairings.filter(item => !selectedPeer || item.room === selectedPeer).map(publicPairing); },
       /* Another page on this device changed what is stored: pick it up and tell listeners. */
@@ -330,6 +350,10 @@
       /* What a game (or its page on the phone) uses. */
       channel(game) {
         if (!GAME_ID.test(game)) throw Error('Invalid game id');
+        return line(game);
+      }
+    };
+    function line(game) {
         return {
           /* Held until each receiver has stored it. `to` is one paired device; without it, every paired grown-up. */
           send(body, target = {}) {
@@ -360,8 +384,10 @@
           /* A secret both sides can work out with no connection, for this game and label. */
           key(peer, label) { if (selectedPeer && peer !== selectedPeer) return Promise.reject(Error('Not the selected Cubby')); const item = pairing(peer); if (!item) return Promise.reject(Error('Unknown paired device')); return crypto.appKey(item.code, game + ':' + String(label)); }
         };
-      }
-    };
+    }
+    /* Cubby's own settings: the grown-ups app sends a change, the hub applies it. A handler may
+     * return a promise; the change counts as done, and the phone hears so, when it settles. */
+    link.settings = line(SETTINGS);
     return link;
   }
 

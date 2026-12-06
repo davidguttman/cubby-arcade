@@ -72,3 +72,23 @@ test('duplicate installs share native work and source cleanup on failure',async(
  for(const result of await settled){assert.equal(result.status,'rejected');assert.match(result.reason.message,/download failed/);}
  assert.equal(calls,1);assert.equal(f.disk().sources.early,undefined);
 });
+test('a paired phone sees every player\'s feeds and changes one player\'s without touching another',async()=>{
+ const f=fixture(),p=createPlatform(f),custom='https://custom.test/catalog';
+ await p.catalog();
+ let told=await p.feedSettings();
+ assert.equal(told.max,Feeds.MAX_FEEDS);assert.deepEqual(Object.keys(told.players),['p_first','p_kid']);
+ assert.deepEqual(told.players.p_first[0],{url:A,name:'Cubby Arcade',enabled:true,state:'loaded',count:1});
+ // Another player's feeds: saved, fetched so the phone hears whether they load, and this player's Store untouched.
+ const kid={schema:1,feeds:[...Feeds.defaultConfig().feeds,{url:custom,name:'Custom',enabled:true}]};
+ const other=await p.setPlayerFeeds('p_kid',kid);assert.equal(other.current,false);await other.checked;
+ told=await p.feedSettings();
+ assert.deepEqual(told.players.p_kid[2],{url:custom,name:'Custom',enabled:true,state:'loaded',count:1});
+ assert.deepEqual(await p.feedConfig(),Feeds.defaultConfig());
+ // The player at the Cubby: the next catalog is theirs with the new feed.
+ const mine=await p.setPlayerFeeds('p_first',kid);assert.equal(mine.current,true);
+ assert.equal((await p.catalog()).some(offer=>offer._source.feed_url===custom),true);
+ // The feeds page's own rules, and only players this Cubby has.
+ await assert.rejects(p.setPlayerFeeds('p_first',{schema:1,feeds:[{url:'http://plain.test/',name:'Plain',enabled:true}]}),/HTTPS/);
+ await assert.rejects(p.setPlayerFeeds('p_gone',kid),/Invalid player/);
+ assert.deepEqual(f.disk().profiles.p_kid,kid);
+});

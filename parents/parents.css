@@ -35,3 +35,26 @@ main:has(.with-companion){max-width:100%;padding:env(safe-area-inset-top) 0 env(
 .companion-back{flex:none}.companion-title{min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .companion-frame{border:0;display:block;width:100%;flex:1;min-height:0;background:#1f1633}
 .companion-status{padding:12px;margin:0!important}.companion-retry{align-self:flex-start;margin:0 12px 12px}
+
+.settings-head{margin-top:18px}
+button.setting{display:flex;width:100%;justify-content:space-between;align-items:center;background:#3b2f58;color:inherit;font-weight:700;text-align:left}
+.chevron{color:var(--soft);font-size:20px;line-height:1}
+.feeds-panel .companion-bar{padding:0 0 12px;margin-bottom:14px}
+.feed-players{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+button.feed-player{display:flex;align-items:center;gap:6px;border-radius:999px;background:#3b2f58;color:inherit;border:2px solid transparent}
+button.feed-player.on{border-color:var(--honey)}
+.feed-note{margin:0 0 14px!important}
+.feed-top{display:flex;align-items:flex-start;gap:12px}.feed-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.feed-title{font-weight:800}.feed-address{font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.feed-state{font-size:13px;font-weight:600;color:#c8f5d8}.feed-state.bad{color:#ffb4a8}
+.feed.off .feed-title,.feed.off .feed-address{opacity:.6}.feed.off .feed-state{color:var(--soft)}
+button.feed-switch{flex:none;width:56px;min-height:32px;height:32px;padding:3px;border-radius:999px;background:#3b2f58;border:1px solid var(--line);margin-top:6px}
+.feed-switch .feed-knob{display:block;width:24px;height:24px;border-radius:50%;background:var(--soft);transition:transform .15s}
+.feed-switch[aria-checked=true]{background:#1f5a3c;border-color:#2f7a55}.feed-switch[aria-checked=true] .feed-knob{transform:translateX(24px);background:#c8f5d8}
+.feed-tools,.feed-add-actions{display:flex;gap:8px;margin-top:12px}
+.feed-tools button.quiet,.feed-add-actions button.quiet{width:auto;margin-top:0;flex:none}
+.feed-tools .feed-remove{margin-left:auto}.feed-tools button:disabled{opacity:.35}
+.feed-add-actions .feed-submit{flex:1}
+.feeds-panel input{display:block;width:100%;font:inherit;min-height:44px;padding:8px 12px;margin-top:8px;border-radius:12px;border:1px solid var(--line);background:#1f1633;color:inherit}
+.feeds-panel input:first-of-type{margin-top:0}
+.feed-error{color:#ffb4a8}

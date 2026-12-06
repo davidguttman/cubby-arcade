@@ -31,6 +31,7 @@
     const existingProfiles=Profiles&&storage?Profiles.readRegistry(storage).profiles.map(p=>p.id):['p_first'];
     let profile=Profiles&&storage?Profiles.readRegistry(storage).active:'p_first',profileEpoch=0;
     const currentEpoch=epoch=>{if(epoch!==profileEpoch)throw Error('Player profile changed');};
+    const playerIds=()=>Profiles&&storage?Profiles.readRegistry(storage).profiles.map(p=>p.id):['p_first'];
     function setFeedProfile(id){if(!Profiles||!Profiles.validId(id))throw Error('Invalid player');if(profile!==id){profile=id;profileEpoch++;offers=[];}}
     const feeds = Feeds && ['readFeedState','writeFeedState','fetchCatalog'].every(name => typeof native[name] === 'function')
       ? Feeds.createManager({profileIds:()=>existingProfiles,read:()=>native.readFeedState(),write:value=>native.writeFeedState(value),fetchCatalog:url=>native.fetchCatalog(url)}) : null;
@@ -213,6 +214,24 @@
       feedStatus: feeds ? ()=>feeds.status(profile) : undefined,
       setFeedConfig: feeds ? async config=>{const player=profile;const result=await feeds.setConfig(config,player);if(player===profile)offers=[];return result;} : undefined,
       updateOffer: feeds ? id=>feeds.updateOffer(id,profile) : undefined,
+      // For a paired grown-up's phone: every player's feeds and how each last loaded.
+      // Players are read fresh, so one added or removed since the hub opened is right.
+      feedSettings: feeds ? async()=>{
+        const players={};
+        for(const id of playerIds()){
+          const config=await feeds.config(id),status=await feeds.status(id);
+          players[id]=config.feeds.map(feed=>({...feed,state:status[feed.url]?.state||'unchecked',count:status[feed.url]?.count||0}));
+        }
+        return {max:Feeds.MAX_FEEDS,players};
+      } : undefined,
+      // The phone's change to one player's feeds. The same rules as the feeds page; the
+      // new feeds are then fetched, so the phone hears whether each one loads.
+      setPlayerFeeds: feeds ? async(player,config)=>{
+        if(!playerIds().includes(player))throw Error('Invalid player');
+        await feeds.setConfig(config,player);
+        const current=player===profile;if(current)offers=[];
+        return {current,checked:current?null:feeds.catalog({},player).then(()=>{},()=>{})};
+      } : undefined,
       async fullscreen() {
         if (!doc || !doc.documentElement || !doc.documentElement.requestFullscreen) return false;
         await doc.documentElement.requestFullscreen(); return true;

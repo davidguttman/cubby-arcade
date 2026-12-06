@@ -308,3 +308,41 @@ test('queued-message counts may be scoped to one Cubby without revealing another
   const line=first.parent.link.channel('queue-scope');line.send({t:'one'},{to:first.room});line.send({t:'two'},{to:room});
   assert.equal(line.waiting(),2);assert.equal(line.waiting(first.room),1);assert.equal(line.waiting(room),1);assert.equal(line.waiting('other-room'),0);
 });
+
+test('a Cubby tells a phone its settings, takes a change when its hub is up, and says when it is done', async () => {
+  const net = world(), parent = device(net, 'parent');
+  let feeds = ['https://one.test/catalog'];
+  const cubbyOptions = () => ({role:'cubby', storage:cubbyStorage, transport:net.transport(), settings:() => ({feeds}), setTimeout:() => {}, setInterval:() => null});
+  const cubbyStorage = memoryStorage(); let cubby = Link.createLink(cubbyOptions());
+  await cubby.start(); await parent.link.start();
+  const room = await parent.link.acceptPairing(await cubby.beginPairing()); await settle();
+  assert.deepEqual(parent.link.pairings()[0].settings, {feeds:['https://one.test/catalog']});
+  assert.deepEqual(parent.link.pairings()[0].settingsDone, []);
+  // No hub yet (a game is the page showing): the change is stored and waits, not done.
+  const id = parent.link.settings.send({feeds:['https://two.test/catalog']}, {to: room}); await settle();
+  assert.equal(parent.link.settings.waiting(room), 0, 'the Cubby holds it now');
+  assert.deepEqual(parent.link.pairings()[0].settingsDone, []);
+  // The hub opens on a new page and applies it; only when that finishes does the phone hear.
+  await cubby.stop(); cubby = Link.createLink(cubbyOptions()); await cubby.start(); await settle();
+  let finish; const seen = [];
+  cubby.settings.onMessage(message => { seen.push(message.body); return new Promise(done => { finish = done; }); }); await settle();
+  assert.deepEqual(seen, [{feeds:['https://two.test/catalog']}]);
+  assert.deepEqual(parent.link.pairings()[0].settingsDone, []);
+  feeds = ['https://two.test/catalog']; finish(); await settle();
+  assert.deepEqual(parent.link.pairings()[0].settings, {feeds:['https://two.test/catalog']});
+  assert.deepEqual(parent.link.pairings()[0].settingsDone, [id]);
+  // A provider that fails says nothing; the phone keeps what it last heard.
+  await cubby.setSettingsProvider(() => { throw Error('unavailable'); }); await settle();
+  assert.deepEqual(parent.link.pairings()[0].settings, {feeds:['https://two.test/catalog']});
+});
+
+test('no game channel reaches Cubby settings, and a phone never takes settings changes', async () => {
+  const {cubby, parent, room} = await pair(world());
+  assert.throws(() => cubby.link.channel('~cubby'), /Invalid game id/);
+  assert.throws(() => parent.link.channel('~cubby'), /Invalid game id/);
+  assert.equal(parent.link.pairings()[0].settings, null, 'a Cubby with no settings to tell');
+  let heard = 0; parent.link.settings.onMessage(() => { heard++; });
+  cubby.link.settings.send({feeds:[]}, {to: room}); await settle();
+  assert.equal(heard, 0);
+  assert.equal(cubby.link.settings.waiting(room), 1, 'unacknowledged, never stored on the phone');
+});

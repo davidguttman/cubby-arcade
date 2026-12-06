@@ -84,6 +84,129 @@
     win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
     back.focus?.();
   }
+  // A Cubby's own game feeds, changed from here. The Cubby says what each player has; a
+  // change is sent whole and shown at once, marked as waiting until the Cubby has dealt
+  // with it. It takes changes on its home screen, so that can be a while. Then this page
+  // shows what the Cubby says again, whatever became of the change.
+  const WAITING_KEY = 'cubby:parents:feeds-waiting:v1', Feeds = win.HandheldGameFeeds;
+  function waitingFeeds() { try { const value = JSON.parse(win.localStorage.getItem(WAITING_KEY)); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch (_) { return {}; } }
+  function keepWaiting(value) { try { win.localStorage.setItem(WAITING_KEY, JSON.stringify(value)); } catch (_) {} }
+  const plain = feeds => feeds.map(feed => ({url: feed.url, name: feed.name, enabled: feed.enabled}));
+  function toldFeeds(cubby, player) {
+    const list = cubby.settings?.feeds?.players?.[player];
+    if (!Feeds || !Array.isArray(list)) return null;
+    try { Feeds.validateConfig({schema: 1, feeds: plain(list)}); } catch (_) { return null; }
+    return list.map(feed => ({url: feed.url, name: feed.name, enabled: feed.enabled, state: String(feed.state || ''), count: Number.isSafeInteger(feed.count) ? feed.count : 0}));
+  }
+  function feedPlayers(cubby) { return (cubby.players || []).filter(player => toldFeeds(cubby, player.id)); }
+  function shownFeeds(cubby, player) {
+    const told = toldFeeds(cubby, player), all = waitingFeeds(), key = cubby.id + '/' + player, sent = all[key];
+    if (sent && told && Array.isArray(sent.feeds) && !cubby.settingsDone?.includes(sent.id) && JSON.stringify(plain(told)) !== JSON.stringify(sent.feeds)) {
+      const known = new Map(told.map(feed => [feed.url, feed]));
+      return {waiting: true, feeds: sent.feeds.map(feed => ({...feed, state: known.get(feed.url)?.state || '', count: known.get(feed.url)?.count || 0}))};
+    }
+    if (sent) { delete all[key]; keepWaiting(all); }
+    return {waiting: false, feeds: told || []};
+  }
+  function openFeeds(link, cubbyId) {
+    if (active) return;
+    let player = null, editing = false, problem = '';
+    const cubbyNow = () => link.pairings().find(item => item.id === cubbyId && item.confirmed);
+    app.replaceChildren();
+    const panel = add(app, 'section', '', 'feeds-panel'), bar = add(panel, 'div', '', 'companion-bar');
+    const back = add(bar, 'button', '‹ Back', 'companion-back'); back.type = 'button';
+    const heading = add(bar, 'span', '', 'companion-title');
+    const chips = add(panel, 'div', '', 'feed-players'), note = add(panel, 'p', '', 'hint feed-note'), list = add(panel, 'div', '', 'feed-list');
+    note.setAttribute('role', 'status');
+    const form = add(panel, 'form', '', 'card feed-add'); add(form, 'h2', 'Add a feed');
+    const url = add(form, 'input', '', 'feed-url'); url.type = 'url'; url.inputMode = 'url'; url.placeholder = 'https://…'; url.maxLength = 2048; url.setAttribute('aria-label', 'Feed web address');
+    const name = add(form, 'input', '', 'feed-name'); name.type = 'text'; name.placeholder = 'Name (optional)'; name.maxLength = 120; name.setAttribute('aria-label', 'Feed name');
+    for (const input of [url, name]) { input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocorrect', 'off'); }
+    const row = add(form, 'div', '', 'feed-add-actions');
+    if (win.navigator?.clipboard?.readText) {
+      const paste = add(row, 'button', 'Paste', 'feed-paste quiet'); paste.type = 'button';
+      paste.addEventListener('click', async () => { try { const text = (await win.navigator.clipboard.readText()).trim(); if (text) { url.value = text; fail(''); } } catch (_) {} url.focus(); });
+    }
+    const submit = add(row, 'button', 'Add feed', 'feed-submit'); submit.type = 'submit';
+    const error = add(form, 'p', '', 'hint feed-error'); error.hidden = true; error.setAttribute('role', 'alert');
+    function fail(message) { problem = message; error.textContent = message; error.hidden = !message; }
+    function words(reason) { const text = String(reason?.message || ''); return /already added/.test(text) ? 'This Cubby already has that feed.' : /HTTPS URL/.test(text) ? 'That needs a full https:// web address.' : /feed settings/.test(text) ? 'Give the feed a name.' : 'That couldn’t be saved. Check it and try again.'; }
+    // Checked here by the Cubby's own rules, so what is sent is what it will take.
+    function change(feeds) {
+      const cubby = cubbyNow(); if (!cubby) return false;
+      let config;
+      try { if (feeds.length > (cubby.settings?.feeds?.max || Feeds.MAX_FEEDS)) throw Error('Too many'); config = Feeds.validateConfig({schema: 1, feeds: plain(feeds)}); }
+      catch (reason) { fail(reason.message === 'Too many' ? 'This Cubby has all the feeds it can hold.' : words(reason)); return false; }
+      let id; try { id = link.settings.send({feeds: {player, config}}, {to: cubby.id}); } catch (_) { fail('That couldn’t be sent. Try again.'); return false; }
+      const all = waitingFeeds(); all[cubby.id + '/' + player] = {id, feeds: config.feeds}; keepWaiting(all);
+      fail(''); editing = false; draw(); return true;
+    }
+    function status(feed) {
+      if (!feed.enabled) return ['Off', ''];
+      if (feed.state === 'unavailable') return ['Couldn’t load', ' bad'];
+      if (feed.state === 'loaded' || feed.state === 'cached') return [feed.count + (feed.count === 1 ? ' game' : ' games') + (feed.state === 'cached' ? ' · saved copy' : ''), ''];
+      return ['', ''];
+    }
+    function card(feeds, feed, index) {
+      const item = add(list, 'section', '', 'card feed' + (feed.enabled ? '' : ' off')), top = add(item, 'div', '', 'feed-top'), text = add(top, 'div', '', 'feed-text');
+      add(text, 'span', feed.name, 'feed-title'); add(text, 'span', feed.url, 'feed-address');
+      const [said, cls] = status(feed); if (said) add(text, 'span', said, 'feed-state' + cls);
+      const use = add(top, 'button', '', 'feed-switch'); use.type = 'button'; use.setAttribute('role', 'switch'); use.setAttribute('aria-checked', String(feed.enabled)); use.setAttribute('aria-label', 'Use ' + feed.name); add(use, 'span', '', 'feed-knob');
+      use.addEventListener('click', () => change(feeds.map((each, i) => i === index ? {...each, enabled: !each.enabled} : each)));
+      const tools = add(item, 'div', '', 'feed-tools');
+      for (const [label, by] of [['↑', -1], ['↓', 1]]) {
+        const move = add(tools, 'button', label, 'quiet feed-move'); move.type = 'button'; move.setAttribute('aria-label', (by < 0 ? 'Move up: ' : 'Move down: ') + feed.name);
+        move.disabled = index + by < 0 || index + by >= feeds.length;
+        move.addEventListener('click', () => { const next = feeds.slice(); [next[index], next[index + by]] = [next[index + by], next[index]]; change(next); });
+      }
+      const edit = add(tools, 'button', 'Edit', 'quiet feed-edit'); edit.type = 'button'; edit.setAttribute('aria-label', 'Edit ' + feed.name);
+      edit.addEventListener('click', () => {
+        editing = true; item.replaceChildren(); fail('');
+        const newName = add(item, 'input', '', 'feed-name'), newUrl = add(item, 'input', '', 'feed-url'); newName.value = feed.name; newName.maxLength = 120; newName.setAttribute('aria-label', 'Feed name');
+        newUrl.value = feed.url; newUrl.type = 'url'; newUrl.inputMode = 'url'; newUrl.maxLength = 2048; newUrl.setAttribute('aria-label', 'Feed web address');
+        for (const input of [newName, newUrl]) { input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('autocapitalize', 'off'); }
+        const acts = add(item, 'div', '', 'feed-tools'), cancel = add(acts, 'button', 'Cancel', 'quiet'), save = add(acts, 'button', 'Save'); cancel.type = save.type = 'button';
+        cancel.addEventListener('click', () => { editing = false; fail(''); draw(); });
+        save.addEventListener('click', () => { change(feeds.map((each, i) => i === index ? {...each, name: newName.value.trim(), url: newUrl.value.trim()} : each)); });
+        newName.focus();
+      });
+      const remove = add(tools, 'button', 'Remove', 'quiet feed-remove'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove ' + feed.name);
+      remove.addEventListener('click', () => { if (win.confirm('Remove ' + feed.name + ' from this Cubby? Games already on it stay.')) change(feeds.filter((_, i) => i !== index)); });
+    }
+    function draw() {
+      if (editing) return;   // keep what is being typed; the list catches up on Save or Cancel
+      const cubby = cubbyNow(), players = cubby ? feedPlayers(cubby) : [];
+      if (!players.length) return close();
+      if (!players.some(each => each.id === player)) player = players[0].id;
+      heading.textContent = 'Game feeds · ' + (cubby.name || 'Cubby');
+      chips.replaceChildren(); chips.hidden = players.length < 2;
+      for (const each of players) {
+        const chip = add(chips, 'button', '', 'feed-player' + (each.id === player ? ' on' : '')); chip.type = 'button'; chip.setAttribute('aria-pressed', String(each.id === player));
+        add(chip, 'span', FACES[each.avatar] || '🙂', 'face'); add(chip, 'span', each.name);
+        chip.addEventListener('click', () => { player = each.id; fail(''); draw(); });
+      }
+      const shown = shownFeeds(cubby, player);
+      note.textContent = shown.waiting ? 'Waiting for your Cubby. It takes changes when it’s on and at its home screen.' : cubby.connected ? '' : 'Your Cubby isn’t in reach. Changes you make wait here until it is.';
+      note.hidden = !note.textContent;
+      list.replaceChildren(); shown.feeds.forEach((feed, index) => card(shown.feeds, feed, index));
+      if (!shown.feeds.length) add(list, 'p', 'No feeds. This player’s Store is empty.', 'hint');
+      form.hidden = shown.feeds.length >= (cubby.settings?.feeds?.max || 16);
+      form.dataset.feeds = JSON.stringify(plain(shown.feeds));
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const address = url.value.trim(); let title = name.value.trim();
+      if (!title) try { title = new URL(address).hostname.replace(/^www\./, ''); } catch (_) {}
+      const feeds = JSON.parse(form.dataset.feeds || '[]');
+      if (change([...feeds, {url: address, name: title || address, enabled: true}])) { url.value = ''; name.value = ''; }
+    });
+    const stopWatching = link.onChange(draw);
+    function close() { if (!active) return; active = null; stopWatching(); render(link); }
+    active = {close};
+    back.addEventListener('click', () => { if (win.history?.state?.cubbyCompanion) win.history.back(); else close(); });
+    win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
+    draw(); if (active) back.focus?.();
+  }
   win.addEventListener?.('popstate', () => active?.close());
   win.addEventListener?.('pagehide', () => active?.close());
   function render(link) {
@@ -124,6 +247,13 @@
             add(a, 'span', title);
           }
         }
+      }
+      // The Cubby's own settings it lets a paired phone change. An older Cubby says none.
+      if (win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length) {
+        add(card, 'h2', 'Settings', 'settings-head');
+        const feeds = add(card, 'button', '', 'setting'); feeds.type = 'button';
+        add(feeds, 'span', 'Game feeds'); add(feeds, 'span', '›', 'chevron');
+        feeds.addEventListener('click', () => openFeeds(link, cubby.id));
       }
     }
     const pairingCard = add(app, 'section', '', 'card');

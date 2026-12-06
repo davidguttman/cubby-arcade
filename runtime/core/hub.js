@@ -284,7 +284,28 @@ function mount(host){
  // sent between them, is decided in link.js; this is only its settings page.
  const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label','Phones');
  let link=null,linkWatch=null,linkBusy=false;
- win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());if(state.view==='options'&&settingsUnlocked&&!adult)renderOptions();});
+ win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
+  // A paired phone sees every player's feeds and may change them: its grown-up paired it
+  // from behind the question. Changes wait on the line until this hub is the page showing.
+  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings()}));link.settings.onMessage(message=>phoneSetting(message.body));}
+  if(state.view==='options'&&settingsUnlocked&&!adult)renderOptions();});
+ // One at a time and never under a save from the feeds page. A change the rules refuse is
+ // dropped: the phone then shows what this Cubby really has.
+ let phoneWork=Promise.resolve();
+ function phoneSetting(body){
+  const job=phoneWork.then(async()=>{
+   const change=body?.feeds;if(disposed||!change||typeof change!=='object')return;
+   while(feedBusy&&!disposed)await new Promise(done=>win.setTimeout(done,200));
+   let result;try{result=await platform.setPlayerFeeds(change.player,change.config);}catch{return;}
+   if(disposed)return;
+   if(!result.current){await result.checked;return;}
+   // The player at this Cubby: their Store and library follow at once, like a save here.
+   try{await catalogChecking;}catch{}
+   await refreshCatalog();await refreshLibrary();
+   if(!disposed&&feedDialog.open&&!feedSub&&!feedBusy)try{feedConfig=await platform.feedConfig();feedStatuses=await platform.feedStatus?.()||{};if(feedDialog.open&&!feedSub&&!feedBusy)renderFeeds();}catch{}
+  });
+  phoneWork=job.catch(()=>{});return job;
+ }
  function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;tabs.options.focus();}
  function linkBack(){if(linkBusy)return;if(linkDialog.querySelector('.cancel-reset,.link-code'))renderPhones();else closeLink();}
  function renderPhones(message=''){
