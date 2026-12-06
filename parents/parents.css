@@ -58,3 +58,6 @@ button.feed-switch{flex:none;width:56px;min-height:32px;height:32px;padding:3px;
 .feeds-panel input{display:block;width:100%;font:inherit;min-height:44px;padding:8px 12px;margin-top:8px;border-radius:12px;border:1px solid var(--line);background:#1f1633;color:inherit}
 .feeds-panel input:first-of-type{margin-top:0}
 .feed-error{color:#ffb4a8}
+.players+h2{margin-top:16px}
+main:has(.with-feeds) #install-card{display:none}
+#install-card{margin-top:14px}

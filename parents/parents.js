@@ -110,7 +110,7 @@
   }
   function openFeeds(link, cubbyId) {
     if (active) return;
-    let player = null, editing = false, problem = '';
+    let player = null, editing = false;
     const cubbyNow = () => link.pairings().find(item => item.id === cubbyId && item.confirmed);
     app.replaceChildren();
     const panel = add(app, 'section', '', 'feeds-panel'), bar = add(panel, 'div', '', 'companion-bar');
@@ -129,7 +129,8 @@
     }
     const submit = add(row, 'button', 'Add feed', 'feed-submit'); submit.type = 'submit';
     const error = add(form, 'p', '', 'hint feed-error'); error.hidden = true; error.setAttribute('role', 'alert');
-    function fail(message) { problem = message; error.textContent = message; error.hidden = !message; }
+    function fail(message) { error.textContent = message; error.hidden = !message; }
+    for (const input of [url, name]) input.addEventListener('input', () => fail(''));
     function words(reason) { const text = String(reason?.message || ''); return /already added/.test(text) ? 'This Cubby already has that feed.' : /HTTPS URL/.test(text) ? 'That needs a full https:// web address.' : /feed settings/.test(text) ? 'Give the feed a name.' : 'That couldn’t be saved. Check it and try again.'; }
     // Checked here by the Cubby's own rules, so what is sent is what it will take.
     function change(feeds) {
@@ -162,8 +163,8 @@
       const edit = add(tools, 'button', 'Edit', 'quiet feed-edit'); edit.type = 'button'; edit.setAttribute('aria-label', 'Edit ' + feed.name);
       edit.addEventListener('click', () => {
         editing = true; item.replaceChildren(); fail('');
-        const newName = add(item, 'input', '', 'feed-name'), newUrl = add(item, 'input', '', 'feed-url'); newName.value = feed.name; newName.maxLength = 120; newName.setAttribute('aria-label', 'Feed name');
-        newUrl.value = feed.url; newUrl.type = 'url'; newUrl.inputMode = 'url'; newUrl.maxLength = 2048; newUrl.setAttribute('aria-label', 'Feed web address');
+        const newName = add(item, 'input', '', 'feed-name'), newUrl = add(item, 'input', '', 'feed-url'); newName.value = feed.name; newName.placeholder = 'Name'; newName.maxLength = 120; newName.setAttribute('aria-label', 'Feed name');
+        newUrl.value = feed.url; newUrl.placeholder = 'https://…'; newUrl.type = 'url'; newUrl.inputMode = 'url'; newUrl.maxLength = 2048; newUrl.setAttribute('aria-label', 'Feed web address');
         for (const input of [newName, newUrl]) { input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('autocapitalize', 'off'); }
         const acts = add(item, 'div', '', 'feed-tools'), cancel = add(acts, 'button', 'Cancel', 'quiet'), save = add(acts, 'button', 'Save'); cancel.type = save.type = 'button';
         cancel.addEventListener('click', () => { editing = false; fail(''); draw(); });
@@ -186,7 +187,7 @@
         chip.addEventListener('click', () => { player = each.id; fail(''); draw(); });
       }
       const shown = shownFeeds(cubby, player);
-      note.textContent = shown.waiting ? 'Waiting for your Cubby. It takes changes when it’s on and at its home screen.' : cubby.connected ? '' : 'Your Cubby isn’t in reach. Changes you make wait here until it is.';
+      note.textContent = shown.waiting ? (cubby.connected ? 'Waiting for your Cubby. ' : 'Your Cubby isn’t in reach. ') + 'It takes changes when it’s on and at its home screen.' : cubby.connected ? '' : 'Your Cubby isn’t in reach. Changes you make wait here until it is.';
       note.hidden = !note.textContent;
       list.replaceChildren(); shown.feeds.forEach((feed, index) => card(shown.feeds, feed, index));
       if (!shown.feeds.length) add(list, 'p', 'No feeds. This player’s Store is empty.', 'hint');
@@ -196,13 +197,15 @@
     form.addEventListener('submit', event => {
       event.preventDefault();
       const address = url.value.trim(); let title = name.value.trim();
+      // The address first: a missing one is never a naming problem.
+      try { Feeds.feedURL(address); } catch (reason) { fail(address ? words(reason) : 'Paste or type the feed’s web address.'); url.focus(); return; }
       if (!title) try { title = new URL(address).hostname.replace(/^www\./, ''); } catch (_) {}
       const feeds = JSON.parse(form.dataset.feeds || '[]');
       if (change([...feeds, {url: address, name: title || address, enabled: true}])) { url.value = ''; name.value = ''; }
     });
     const stopWatching = link.onChange(draw);
-    function close() { if (!active) return; active = null; stopWatching(); render(link); }
-    active = {close};
+    function close() { if (!active) return; active = null; stopWatching(); app.classList?.remove('with-feeds'); render(link); }
+    active = {close}; app.classList?.add('with-feeds');
     back.addEventListener('click', () => { if (win.history?.state?.cubbyCompanion) win.history.back(); else close(); });
     win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
     draw(); if (active) back.focus?.();
