@@ -222,6 +222,15 @@
       catalog,
       feedConfig: feeds ? ()=>feeds.config(profile) : undefined,
       feedStatus: feeds ? ()=>feeds.status(profile) : undefined,
+      // The feed a copy came from, as this player named it; null for a plain install. Two copies
+      // of one game share a title, so the saves page tells them apart by this.
+      copyFeed: feeds ? async(id,player=profile)=>{
+        if(!String(id).includes('~'))return null;
+        const pin=await feeds.source(id);if(!pin)return null;
+        const named=(await feeds.config(player||undefined)).feeds.find(feed=>feed.url===pin.feed_url);
+        let host=pin.feed_url;try{host=new URL(pin.feed_url).host;}catch{}
+        return {url:pin.feed_url,name:named?named.name:host};
+      } : undefined,
       setFeedConfig: feeds ? async config=>{const player=profile;const result=await feeds.setConfig(config,player);if(player===profile)offers=[];return result;} : undefined,
       updateOffer: feeds ? async id=>shown(await feeds.updateOffer(id,profile)) : undefined,
       // For a paired grown-up's phone: every player's feeds and how each last loaded.

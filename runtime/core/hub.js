@@ -239,7 +239,13 @@ function mount(host){
  function saveBack(){if(saveDialog.querySelector('.cancel-reset'))renderSaveList();else if(saveDialog.querySelector('.choose-save,.close-saves')&&saveProfile&&manyPlayers())renderSavePlayers();else closeSaveManagement();}
  function saveText(parent,tag,text,cls){const node=element(parent,tag,cls);node.textContent=text;return node;}
  function saveButton(parent,label,fn,cls){const b=saveText(parent,'button',label,cls);b.type='button';b.addEventListener('click',fn);return b;}
- function saveTitle(id){return [...library,...catalog].find(game=>game.id===id)?.title||id;}
+ // A copy's saves are named by its game and its feed: its title alone matches the plain game's row.
+ let copyNames={};
+ function saveTitle(id){
+  const copy=String(id).includes('~'),plain=copy?id.slice(0,id.indexOf('~')):id;
+  const title=[...library,...catalog].find(game=>game.id===id)?.title||[...library,...catalog].find(game=>(game.game||game.id)===plain)?.title||plain;
+  return copy?title+' · '+(copyNames[id]||'another feed'):title;
+ }
  function playerName(id){return profiles?.list().find(x=>x.id===id)?.name||'';}
  function playerFace(parent,id){const p=profiles.list().find(x=>x.id===id),face=element(parent,'span','player-face');face.innerHTML=faceArt(p.avatar,Avatars);return face;}
  function saveHeading(){saveDialog.replaceChildren();const heading=saveText(saveDialog,'h1','Game saves');if(saveProfile&&manyPlayers()){heading.textContent=playerName(saveProfile);heading.prepend?.(playerFace(heading,saveProfile));heading.classList.add('player-heading');}}
@@ -272,7 +278,11 @@ function mount(host){
  }
  async function loadSaves(player){
   saveProfile=player;saveHeading();saveText(saveDialog,'p','Loading saved games…');saveButton(saveDialog,'Back',saveBack,'close-saves').focus();
-  try{const ids=await platform.savedGames(saveProfile);if(disposed||!saveDialog.open||saveProfile!==player)return;saveIds=ids;renderSaveList();}
+  try{
+   const ids=await platform.savedGames(saveProfile),named={};
+   if(platform.copyFeed)for(const id of ids)if(id.includes('~'))try{const feed=await platform.copyFeed(id,saveProfile);if(feed)named[id]=feed.name;}catch{}
+   if(disposed||!saveDialog.open||saveProfile!==player)return;saveIds=ids;copyNames=named;renderSaveList();
+  }
   catch{if(disposed||!saveDialog.open||saveProfile!==player)return;saveHeading();saveText(saveDialog,'p','Saved games could not be loaded. Close this page and try again.','save-feedback').setAttribute('role','status');saveButton(saveDialog,'Back',saveBack,'close-saves').focus();}
  }
  function openSaveManagement(){

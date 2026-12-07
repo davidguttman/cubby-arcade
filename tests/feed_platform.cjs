@@ -17,6 +17,8 @@ test('the same game from two feeds installs side by side, each pinned to and upd
  // The host stores under the key and still checks the release against the game's own id.
  await p.install(K);assert.deepEqual(calls[0],[K,'demo','Custom']);
  await p.install('demo');assert.deepEqual(calls[1],['demo','demo','First']);
+ // The saves page names a copy by its feed, as this player called it; a plain install has none.
+ assert.deepEqual(await p.copyFeed(K),{url:custom,name:'Custom'});assert.equal(await p.copyFeed('demo'),null);
  assert.deepEqual((await p.library()).map(game=>game.id).sort(),[K,'demo'].sort());
  // Plain names stay where every earlier Cubby reads them; marked copies sit apart.
  assert.deepEqual(Object.keys(saved.sources),['demo']);assert.equal(saved.sources.demo.feed_url,DEFAULT_URL);
@@ -30,6 +32,8 @@ test('the same game from two feeds installs side by side, each pinned to and upd
  await p.setFeedConfig({schema:1,feeds:[{url:DEFAULT_URL,name:'Cubby',enabled:true}]});await p.catalog();await p.update(K);assert.equal(calls.length,5);
  assert.deepEqual((await p.library()).map(game=>game.id),['demo']);assert.equal(games.length,2);
  await assert.rejects(p.install(K),/not offered/);
+ // A feed this player no longer lists is named by its address.
+ assert.deepEqual(await p.copyFeed(K),{url:custom,name:'custom.test'});
  // Removing one copy leaves the other and its pin alone.
  await p.setFeedConfig(both(custom));await p.catalog();await p.uninstall(K);
  assert.deepEqual((await p.library()).map(game=>game.id),['demo']);assert.deepEqual(saved.copies,{});assert.equal(saved.sources.demo.feed_url,DEFAULT_URL);

@@ -596,6 +596,15 @@ test('save deletion requires adult gate and explicit confirmation; cancel preser
  assert.deepEqual(resets,['uninstalled']);assert.match(host.querySelector('.save-feedback').textContent,/deleted/);assert.equal(host.querySelectorAll('.choose-save').length,1);
  action('back');assert.equal(host.querySelector('.save-management').open,false);assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),'options');
 });
+test('a copy from a second feed has its own saves row, named by its feed',async()=>{
+ const copy=games[0].id+'~0123456789ab',gone=games[0].id+'~ba9876543210',asked=[];
+ const {host,hub}=mountedHub(games,[],{}, {savedGames:async()=>[games[0].id,copy,gone],resetGameSaves:async()=>{},copyFeed:async id=>{asked.push(id);return id===copy?{url:'https://test.example/catalog',name:'Test feed'}:null;}});await settle();hub.show('options');
+ passGate(host);host.querySelector('.manage-saves').click();await settle();
+ const title=games[0].id;
+ assert.deepEqual([...host.querySelectorAll('.choose-save')].map(row=>row.textContent),[title,title+' · Test feed',title+' · another feed']);
+ assert.deepEqual(asked,[copy,gone]);
+ host.querySelectorAll('.choose-save')[1].click();assert.ok([...host.querySelector('.save-management').children].some(node=>node.textContent===title+' · Test feed'),'the confirmation names the copy');
+});
 test('device save tile sits behind the shared gate; reset errors retain retry and cancel',async()=>{
  const {host,hub}=mountedHub(games,[],{}, {settings:[{icon:'trash',label:'Game saves',href:'#adult-saves'}],savedGames:async()=>['one'],resetGameSaves:async()=>{throw Error('denied');}});await settle();hub.show('options');passGate(host);host.querySelector('.settings-tile').click();await settle();
  host.querySelector('.choose-save').click();host.querySelector('.confirm-reset').click();await settle();
