@@ -119,9 +119,12 @@ test('game IDs cannot be coerced and prototype names never imply source ownershi
 test('an existing pin cannot be reassigned by a later install or altered source metadata',async()=>{
  const disk=memory(),manager=Feeds.createManager({...disk,fetchCatalog:async url=>[game('x',url===A?'first.example':'second.example')]});
  await manager.setConfig(config([feed(A),feed(B)]));const [first]=await manager.catalog();await manager.pin('x',first);
- await manager.setConfig(config([feed(B),feed(A)]));const [second]=await manager.catalog();await assert.rejects(manager.pin('x',second),/another source/);
+ // The other feed's `x` is its own copy: it can never be pinned under the first one's name.
+ await manager.setConfig(config([feed(B),feed(A)]));const [second]=await manager.catalog();assert.equal(second._key,Feeds.keyFor(null,B,'x'));await assert.rejects(manager.pin('x',second),/not offered/);
  await assert.rejects(manager.pin('x',{...second,_source:{...second._source,manifest_url:first.manifest_url}}),/does not match/);
- assert.equal((await manager.source('x')).feed_url,A);
+ await assert.rejects(manager.pin(second._key,first),/not offered/);
+ await manager.pin(second._key,second);
+ assert.equal((await manager.source('x')).feed_url,A);assert.equal((await manager.source(second._key)).feed_url,B);
 });
 test('invalid cached catalogs are discarded while trusted source pins remain intact',async()=>{
  const disk=memory({schema:1,config:Feeds.defaultConfig(),cache:{[A]:[{id:'x'}]},sources:{x:{feed_url:A,manifest_url:game('x').manifest_url}}});
@@ -199,7 +202,7 @@ test('a moved manifest continues only installs pinned to the feed that moved it'
  assert.equal(Feeds.updateOffer('x',source,settings,cache([A,[]],[B,[moved]])),null);
  let listed=[original];const disk=memory(),manager=Feeds.createManager({...disk,fetchCatalog:async url=>url===A?listed:[moved]});
  await manager.setConfig(settings);const [first]=await manager.catalog();await manager.pin('x',first);
- await manager.setConfig(config([feed(B),feed(A)]));const [other]=await manager.catalog();await assert.rejects(manager.pin('x',other),/another source/);
+ await manager.setConfig(config([feed(B),feed(A)]));const [other]=await manager.catalog();await assert.rejects(manager.pin('x',other),/not offered/);
  listed=[moved];await manager.catalog();const offer=await manager.updateOffer('x');await manager.pin('x',offer);
  assert.deepEqual(await manager.source('x'),{feed_url:A,manifest_url:moved.manifest_url});
 });
@@ -210,4 +213,53 @@ test('a starter pin stays visible and updatable while its feed is off for browsi
  assert.deepEqual((await manager.catalog()).map(e=>e.id),['stable']);assert.deepEqual(await manager.visible(['s']),['s']);
  fetched.length=0;await manager.catalog();assert.ok(fetched.includes(Feeds.BETA_URL));assert.equal((await manager.updateOffer('s')).id,'s');
  await manager.forget('s');assert.equal(await manager.source('s'),null);await assert.rejects(manager.starterOffer('missing'),/not offered/);
+});
+
+test('what a Cubby calls a game: the plain id for the feed that owns the name, a marked copy for any other',()=>{
+ const C='https://third.example/catalog',legacy='https://cubby.david.app/catalog',mark=Feeds.feedMark(B);
+ assert.match(mark,/^[a-f0-9]{12}$/);assert.equal(Feeds.feedMark(B),mark);assert.notEqual(Feeds.feedMark(C),mark);
+ // Unowned names are the home store's, at either of its addresses.
+ assert.equal(Feeds.keyFor(null,A,'x'),'x');assert.equal(Feeds.keyFor(null,legacy,'x'),'x');assert.equal(Feeds.keyFor(null,B,'x'),'x~'+mark);
+ // A name this Cubby already gave another feed stays that feed's; the home store's copy is then the marked one.
+ assert.equal(Feeds.keyFor(B,B,'x'),'x');assert.equal(Feeds.keyFor(B,A,'x'),'x~'+Feeds.feedMark(A));assert.equal(Feeds.keyFor(B,C,'x'),'x~'+Feeds.feedMark(C));
+ // The home store's two addresses are one owner.
+ assert.equal(Feeds.keyFor(legacy,A,'x'),'x');assert.equal(Feeds.keyFor(A,legacy,'x'),'x');
+ assert.equal(Feeds.gameOf('x~'+mark),'x');assert.equal(Feeds.gameOf('x'),'x');
+ assert.equal(Feeds.installKey('x~'+mark),true);assert.equal(Feeds.copyKey('x'),false);assert.equal(Feeds.copyKey('x~'+mark),true);
+ for(const bad of ['x~','x~ABCDEF012345','x~'+mark+'0','~'+mark,'x~'+mark+'~'+mark,'',null,'X'])assert.equal(Feeds.installKey(bad),false,String(bad));
+ assert.throws(()=>Feeds.gameOf('x~bad'),/Invalid game id/);
+ // No feed can publish another feed's key as an id.
+ assert.throws(()=>Feeds.validateEntries([{...game('x'),id:'x~'+mark}]),/Invalid Store entry/);
+});
+test('the same id from two feeds is two offers, and the home store at two addresses is one',async()=>{
+ const legacy='https://cubby.david.app/catalog',disk=memory(),manager=Feeds.createManager({...disk,fetchCatalog:async url=>[game('x',new URL(url).hostname)]});
+ await manager.setConfig(config([feed(B),feed(A),feed(legacy)]));
+ const offers=await manager.catalog();
+ assert.deepEqual(offers.map(offer=>[offer._key,offer.id,offer._source.feed_url]),[[Feeds.keyFor(null,B,'x'),'x',B],['x','x',A]]);
+ assert.deepEqual(Feeds.mergeCatalog(config([feed(A),feed(B)]),cache([A,[game('x')]],[B,[game('x')]])).map(offer=>offer._key),['x'],'without a namer, ids alone, as before');
+});
+test('an install made before copies keeps its plain name through uninstall, and saved state stays readable by an earlier Cubby',async()=>{
+ // A custom feed's game installed by an earlier Cubby: pinned under the plain id.
+ const pin={feed_url:B,manifest_url:game('x','other.example').manifest_url};
+ const disk=memory({schema:1,config:config([feed(A),feed(B)]),cache:{},sources:{x:pin}});
+ let manager=Feeds.createManager({...disk,fetchCatalog:async url=>[game('x',url===A?'games.example':'other.example')]});
+ let offers=await manager.catalog();
+ assert.deepEqual(offers.map(offer=>[offer._key,offer._source.feed_url]),[['x~'+Feeds.feedMark(A),A],['x',B]]);
+ assert.deepEqual(disk.value().claims,{x:B});
+ assert.equal((await manager.updateOffer('x'))._source.feed_url,B);
+ // Uninstalled: the name is still that feed's, so putting it back finds its saves.
+ await manager.forget('x');assert.deepEqual(disk.value().sources,{});
+ manager=Feeds.createManager({...disk,fetchCatalog:async url=>[game('x',url===A?'games.example':'other.example')]});
+ offers=await manager.catalog();const mine=offers.find(offer=>offer._source.feed_url===B),home=offers.find(offer=>offer._source.feed_url===A);
+ assert.equal(mine._key,'x');await manager.pin('x',mine);await manager.pin(home._key,home);
+ const saved=disk.value();
+ // Everything an earlier Cubby validates is exactly what it wrote: plain ids only.
+ assert.deepEqual(Object.keys(saved.sources),['x']);assert.equal(saved.schema,1);
+ assert.deepEqual(Object.keys(saved.copies),['x~'+Feeds.feedMark(A)]);
+ assert.deepEqual(await manager.visible(['x',home._key,'unknown'],'p_first'),['x',home._key,'unknown']);
+ await manager.setConfig(config([feed(A,'Feed',false),feed(B)]));assert.deepEqual(await manager.visible(['x',home._key]),['x']);
+ // Damaged or forged extra records cost one game its feed, never every feed.
+ const broken=memory({...saved,copies:{...saved.copies,'bad key':pin,'y~000000000000':{feed_url:'http://plain.example/'}},claims:{x:B,'BAD':B,y:'nope'}});
+ const again=Feeds.createManager({...broken,fetchCatalog:async()=>{throw Error('offline');}});
+ assert.equal((await again.source(home._key)).feed_url,A);assert.equal(await again.source('y~000000000000'),null);assert.equal((await again.source('x')).feed_url,B);
 });
