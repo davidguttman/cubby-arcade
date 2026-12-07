@@ -184,11 +184,12 @@ game feed and the player's adult adds it once on the device.
    feed can hold all your games.
 3. Check that the feed URL answers `200` with that JSON directly, with no
    redirect. Cubby doesn't follow redirects for feeds.
-4. Give the user the feed URL. Keep it short (for example
-   `https://my-games.example/feed.json`), because they type it on the handheld.
-5. On the Cubby: select your player, open the gear, pass the adult check, open
-   **Game feeds**, press **+**, give the feed a name and type the URL. The game
-   appears in the Store; install it and play.
+4. Give the user the feed URL.
+5. Add it for a player. From a paired phone: open Cubby's grown-ups app, choose the
+   Cubby, **Settings → Game feeds**, pick the player and paste the URL. Or on the
+   Cubby: select the player, open the gear, pass the adult check, open **Game
+   feeds**, press **+**, give the feed a name and type the URL. The game appears in
+   that player's Store; install it and play.
 
 ```json
 [
@@ -255,6 +256,23 @@ does not add it for the kids. Disabling or removing a feed hides its games in
 Store and Library without deleting installed packages or saves. This is
 visibility, not private distribution: a feed is a public URL, and installed
 packages are shared on the device.
+
+### A test feed beside your release feed
+
+Feeds are set per player, and a Cubby tells games apart by feed as well as id. So
+you can publish the same game, with the same `id`, in two feeds: the one players
+use, and a test feed you add only to your own player.
+
+- Both install side by side and show as two cards for a player who has both feeds on.
+  A player with only the release feed sees one.
+- Each copy updates only from its own feed, and removing one leaves the other.
+- Each copy keeps its own saves, per player. A test build can't touch the released
+  game's save. Your game does nothing for this: it still sees its own `id`.
+- A game with a phone companion talks to it by `id`, so two copies share that line
+  and show as one game in the grown-ups app.
+
+Keep the `id` the same in both feeds. Don't invent `my-game-test`: that is a
+different game to every Cubby, with different saves when you release it.
 
 ## Understand the launcher boundary
 

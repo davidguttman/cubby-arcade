@@ -33,6 +33,14 @@
 - Every host (desktop, browser, handheld) mounts the same hub in `runtime/core`. Behavior belongs there. A host only does what its platform forces it to: file or cache access, and when a version may safely switch. Never give one host its own copy of a behavior.
 - Game updates are the worked example. `runtime/core/hub.js` alone decides when games update and which ones; hosts never schedule. A host supplies `install`, and that alone gets it updates (`platform.update` falls back to it). `tests/game_updates.cjs` runs each host's real bridge through the shared code, so add any new host there.
 
+## One game per feed and id — invariant
+
+- An installed game is its feed and its id, never its id alone. `runtime/core/game-feeds.js` works out what this Cubby calls it (its install key: the plain id for the feed that owns that name here, otherwise the id, `~` and a mark of the feed's address) and hands that to hosts. The hub's `id` is always that key; `game` is the game's own id.
+- A host stores, serves and keeps saves under the key and never works one out. It checks the release inside is the game the key names (`gameOf`, `game_of`). Game pages still see their plain id (`link.js`), and a copy's page gets its own storage inside the player's (`profiles.js`).
+- Plain names stay in the feed state's `sources`, exactly as every earlier Cubby wrote them; copies live in `copies` and grandfathered names in `claims`, which an earlier Cubby ignores. Don't put a key with `~` anywhere an earlier Cubby validates: a handheld must read its feeds after a rollback.
+- Anything already installed keeps its plain name, through an uninstall too. Never rename an install: its saves are found by that name.
+- `tests/feed_hosts.cjs` and `tests/test_rocknix_game_updates.py` run every host's real install code with the same game from two feeds. Add a new host there.
+
 ## Adult settings and notices
 
 - Always order settings by importance and frequency: everyday settings first,
