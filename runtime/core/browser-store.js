@@ -14,6 +14,13 @@
   const SHELL_FEEDS=new Set(['/catalog','/beta/catalog']);
   const CATALOG_CACHE='cubby-discovery-v1',MAX_BYTES=128*1024*1024,MAX_MANIFEST=256*1024;
   const ID=/^[a-z0-9][a-z0-9-]{0,79}$/,VERSION=/^[a-z0-9][a-z0-9.-]{0,79}$/;
+  // What this Cubby calls an install: the id, or for a second feed's copy the id, '~'
+  // and the feed's mark (game-feeds.js owns the grammar and works keys out). Kept
+  // here too because the service worker serves installed files with only link.js and
+  // this file loaded: nothing it needs may come from the feeds module.
+  const KEY=/^[a-z0-9][a-z0-9-]{0,79}(?:~[a-f0-9]{12})?$/;
+  const installKey=value=>typeof value==='string'&&KEY.test(value);
+  const gameOf=key=>{if(!installKey(key))throw Error('Invalid game id');return key.split('~')[0];};
   const DOWNLOAD_WORKERS=6;
   // Games ship as many small files, so a serial fetch is all round trips.
   // Run a few at once; the first failure stops the rest, and this only settles
@@ -147,7 +154,7 @@
     function selectedOffer(id,offer){
       Feeds.validateEntries([offer]);const source=Feeds.sourceOf(offer);
       // id is the install key; the offer is for the game it names, from the feed it names.
-      const game=Feeds.gameOf(id);
+      const game=gameOf(id);
       if(offer.id!==game||(offer._key!==undefined&&offer._key!==id)||!(fetched.get(source.feed_url)||[]).some(entry=>entry.id===game&&entry.manifest_url===source.manifest_url))throw Error('Game source not offered');
       return offer;
     }
@@ -156,17 +163,17 @@
       async ready(){await ctx.metadata.list();if(!ctx.caches||!ctx.crypto?.subtle)throw Error('Browser game storage unavailable');},
       async library(){return (await ctx.metadata.list()).filter(record=>record.active).map(libraryEntry);},
       install(id,options={}){
-        if(!Feeds.installKey(id))return Promise.reject(Error('Invalid game id'));
+        if(!installKey(id))return Promise.reject(Error('Invalid game id'));
         return startJob(id,options);
       },
       // An uninstall or reinstall, here or in another tab, invalidates a queued update.
       async update(id,{signal,offer}={}){
-        if(!Feeds.installKey(id))throw Error('Invalid game id');
+        if(!installKey(id))throw Error('Invalid game id');
         const record=await ctx.metadata.get(id);
         if(record.active)return startJob(id,{signal,offer,generation:record.generation});
       },
       async uninstall(id){
-        if(!Feeds.installKey(id))throw Error('Invalid game id');
+        if(!installKey(id))throw Error('Invalid game id');
         if(jobs.has(id))throw Error('Game installer busy');
         state(id,'uninstalling');
         try{
@@ -195,7 +202,7 @@
       const raw=await readBytes(await ctx.fetch(url,{redirect:'error',cache:'no-store',signal}),MAX_MANIFEST);
       signal.throwIfAborted();
       // Bytes are kept and served under the key; the release must be the game it names.
-      const manifest=validateRelease(JSON.parse(new TextDecoder().decode(raw)),Feeds.gameOf(id),url);
+      const manifest=validateRelease(JSON.parse(new TextDecoder().decode(raw)),gameOf(id),url);
       // Preserve the saved pre-companion identity format for releases without it.
       const identity=m=>JSON.stringify([m.id,m.version,m.runtime,m.entrypoint,m.artwork,m.attract??null,m.screenshots??[],Object.entries(m.files).map(([path,file])=>[path,file.size,file.sha256]).sort(([a],[b])=>a.localeCompare(b)),...(m.companion?[Companions.validateCompanion(m.companion)]:[])]);
       // All retained releases remain immutable, not just the active version.
@@ -242,7 +249,7 @@
     const missing=()=>new Response('',{status:404});
     if(!['GET','HEAD'].includes(request.method))return new Response('',{status:405});
     const parts=url.pathname.slice(PREFIX.length).split('/'),id=parts.shift(),token=parts.shift();
-    if(!Feeds.installKey(id)||!token||!/^[a-f0-9]{32}$/.test(token))return missing();
+    if(!installKey(id)||!token||!/^[a-f0-9]{32}$/.test(token))return missing();
     let path;try{path=parts.map(decodeURIComponent).join('/');safePath(path);}catch{return missing();}
     const record=await ctx.metadata.get(id);
     if(!record.releases.includes(token))return missing();
