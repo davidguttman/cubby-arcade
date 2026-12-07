@@ -535,7 +535,8 @@
     let storage; try { storage = win.localStorage; } catch (_) { return null; }
     if (!storage || !win.crypto?.subtle) return null;
     const session = (() => { try { return win.sessionStorage; } catch (_) { return null; } })();
-    const match = /^\/(?:games|__cubby_games__)\/([a-z0-9][a-z0-9-]{0,79})\//.exec(win.location.pathname), game = options.game || (match && match[1]) || null;
+    // A copy from a second feed is served under its key (the id, '~', the feed's mark): the game is still its own id.
+    const match = /^\/(?:games|__cubby_games__)\/([a-z0-9][a-z0-9-]{0,79})(?:~[a-f0-9]{12})?\//.exec(win.location.pathname), game = options.game || (match && match[1]) || null;
     const role = options.role === 'parent' ? 'parent' : 'cubby';
     const player = () => { try { return role === 'cubby' && win.HandheldProfiles ? win.HandheldProfiles.current({storage, session}) : null; } catch (_) { return null; } };
     const describe = options.describe || (() => {

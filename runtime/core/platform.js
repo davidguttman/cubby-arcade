@@ -9,8 +9,11 @@
   // explicit: prefix guessing could erase unrelated application preferences.
   const legacySaveKeys = {'line-cutter': ['linecutter_run']};
   const systemIds = new Set(['favorites', 'preferences', 'account', 'tokens']);
+  // Saves are kept per installed game: its key, which for a second feed's copy of a
+  // game is the id, '~' and that feed's mark (game-feeds.js owns the grammar).
+  const COPY = /^[a-z0-9][a-z0-9-]{0,79}~[a-f0-9]{12}$/;
   function gameSaveId(id) {
-    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || systemIds.has(id)) throw Error('Invalid game save scope');
+    if (typeof id !== 'string' || !(/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || COPY.test(id)) || systemIds.has(id)) throw Error('Invalid game save scope');
     return id;
   }
   // Save management takes the player whose saves it means. Without one it means
@@ -159,7 +162,8 @@
     function localSaveKeys(id, player) {
       gameSaveId(id);
       if (!storage) { if (!nativeSaves) throw Error('Save storage unavailable'); return []; }
-      const prefix = player + 'handheld:' + id + ':', aliases = (legacySaveKeys[id] || []).map(key => player + key), keys = [];
+      // Everything in a copy's own storage is that copy's: its page saw nothing else.
+      const prefix = COPY.test(id) ? player + 'cubby:copy:' + id + ':' : player + 'handheld:' + id + ':', aliases = COPY.test(id) ? [] : (legacySaveKeys[id] || []).map(key => player + key), keys = [];
       // Snapshot before removal: Storage indexes shift after each deleted item.
       for (let i = 0; i < storage.length; i++) {
         const name = storage.key(i);
@@ -172,6 +176,8 @@
       for (let i = 0; i < storage.length; i++) {
         const name = storage.key(i) || '', match = name.startsWith(player) && /^handheld:([a-z0-9][a-z0-9-]{0,79}):[a-zA-Z0-9_-]+$/.exec(name.slice(player.length));
         if (match && !systemIds.has(match[1])) ids.add(match[1]);
+        const copy = name.startsWith(player) && /^cubby:copy:([a-z0-9][a-z0-9-]{0,79}~[a-f0-9]{12}):/.exec(name.slice(player.length));
+        if (copy) ids.add(copy[1]);
       }
       for (const [id, aliases] of Object.entries(legacySaveKeys)) if (aliases.some(key => storage.getItem(player + key) !== null)) ids.add(id);
       return ids;

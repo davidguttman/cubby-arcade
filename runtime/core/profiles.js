@@ -49,9 +49,22 @@
     if (!validId(id)) throw Error('Invalid player');
     return id === FIRST ? '' : 'cubby:profile:' + id + ':';
   }
+  // The same game from a second feed is a copy with its own key (game-feeds.js owns the
+  // grammar: id, '~', the feed's mark). A copy's page gets storage of its own inside the
+  // player's, so a test build never reads or writes the released game's saves.
+  const COPY = /^[a-z0-9][a-z0-9-]{0,79}~[a-f0-9]{12}$/;
+  function copyPrefix(key) {
+    if (typeof key !== 'string' || !COPY.test(key)) throw Error('Invalid game copy');
+    return 'cubby:copy:' + key + ':';
+  }
+  // The copy a game page belongs to, from where the host serves it; null for a plain install.
+  function copyOf(pathname) {
+    const match = /^\/(?:games|__cubby_games__)\/([a-z0-9][a-z0-9-]{0,79}~[a-f0-9]{12})\//.exec(String(pathname || ''));
+    return match ? match[1] : null;
+  }
 
-  function scopeStorage(storage, id) {
-    const pre = prefix(id);
+  function scopeStorage(storage, id, copy) {
+    const pre = prefix(id) + (copy ? copyPrefix(copy) : '');
     if (!pre || !storage) return storage;
     const name = key => { key = String(key); return SHARED_KEYS.has(key) ? key : pre + key; };
     function own() {
@@ -223,9 +236,9 @@
     let storage, session;
     try { storage = win.localStorage; session = win.sessionStorage; } catch (_) { return null; }
     if (!storage) return null;
-    const id = current({storage, session});
-    if (id === FIRST) return id;
-    const scoped = scopeStorage(storage, id);
+    const id = current({storage, session}), copy = copyOf(win.location && win.location.pathname);
+    if (id === FIRST && !copy) return id;
+    const scoped = scopeStorage(storage, id, copy);
     try { Object.defineProperty(win, 'localStorage', {configurable: true, enumerable: true, get: () => scoped}); } catch (_) {}
     // Games build their platform from these options, so their saves stay scoped
     // even if a browser refused to replace localStorage above. Hosts with their own
@@ -234,5 +247,5 @@
     return id;
   }
 
-  return {FIRST, REGISTRY_KEY, PIN_KEY, AVATARS, CUBBY, ANIMAL_NAMES, NAME_LENGTH, SHARED_KEYS, cleanName, validId, prefix, scopeStorage, readRegistry, current, createProfiles, enterGamePage};
+  return {FIRST, REGISTRY_KEY, PIN_KEY, AVATARS, CUBBY, ANIMAL_NAMES, NAME_LENGTH, SHARED_KEYS, cleanName, validId, prefix, copyPrefix, copyOf, scopeStorage, readRegistry, current, createProfiles, enterGamePage};
 });
