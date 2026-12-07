@@ -219,7 +219,7 @@
   let looked = 0, newer = null;
   async function freshen() {
     const mine = win.CubbyShell; if (!mine || !win.fetch) return;
-    if (!newer && Date.now() - looked > 60000) {
+    if (!newer && Date.now() - looked > 10000) {
       looked = Date.now();
       try { const reply = await win.fetch('shell.js', {cache: 'no-store'}), found = reply.ok && /CubbyShell='([0-9a-f]+)'/.exec(await reply.text()); if (found && found[1] !== mine) newer = found[1]; } catch (_) {}
     }
@@ -278,9 +278,11 @@
         add(feeds, 'span', 'Game feeds'); add(feeds, 'span', '›', 'chevron');
         feeds.addEventListener('click', () => openFeeds(link, cubby.id));
       } else if (win.HandheldGameFeeds && link.settings && !cubby.settings) {
-        // Nothing here would look like nothing to find: say what is missing.
+        // Nothing here would look like nothing to find. A Cubby tells its settings from its
+        // home screen, so silence is an older Cubby, one mid-game, or one not heard from since
+        // this app updated: say what makes them appear, which is true of all three.
         add(card, 'h2', 'Settings', 'settings-head');
-        add(card, 'p', 'This Cubby needs an update before you can change its settings from here. On the Cubby, open the gear tab and choose updates.', 'hint needs-update');
+        add(card, 'p', 'Settings show here once this Cubby is on its home screen with version 0.60 or newer. To update it, open its gear tab and choose updates.', 'hint needs-update');
       }
     }
     const pairingCard = add(app, 'section', '', 'card');

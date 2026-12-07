@@ -179,14 +179,14 @@ test('an app brought back from the background reloads itself once onto a newer v
   const hidden = await resumablePage({served:'bbbbbbbbbbbbbbbb'}); hidden.document.visibilityState = 'hidden'; hidden.events.pageshow(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(hidden.page.reloads, 0, 'never behind the grown-up’s back');
 });
-test('a Cubby that has not told its settings says it needs an update; one that has offers Game feeds', async () => {
+test('a Cubby that has not told its settings says what makes them appear; one that has offers Game feeds', async () => {
   const old = await resumablePage();
-  assert.ok(old.text().some(text => /needs an update before you can change its settings/.test(text)));
+  assert.ok(old.text().some(text => /Settings show here once this Cubby is on its home screen with version 0\.60 or newer/.test(text)));
   assert.ok(!old.text().includes('Game feeds'));
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const current = await resumablePage({cubby:{settings:{feeds}}});
   assert.ok(current.text().includes('Game feeds'));
-  assert.ok(!current.text().some(text => /needs an update/.test(text)));
+  assert.ok(!current.text().some(text => /Settings show here once/.test(text)));
   const pairing = await resumablePage({cubby:{confirmed:false}});
-  assert.ok(!pairing.text().some(text => /needs an update/.test(text)), 'not while still pairing');
+  assert.ok(!pairing.text().some(text => /Settings show here once/.test(text)), 'not while still pairing');
 });

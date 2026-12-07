@@ -62,3 +62,4 @@ button.feed-switch{flex:none;width:56px;min-height:32px;height:32px;padding:3px;
 main:has(.with-feeds) #install-card{display:none}
 #install-card{margin-top:14px}
 .card .needs-update{margin-top:0!important}
+.card p+h2{margin-top:16px}
