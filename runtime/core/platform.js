@@ -35,7 +35,11 @@
     function setFeedProfile(id){if(!Profiles||!Profiles.validId(id))throw Error('Invalid player');if(profile!==id){profile=id;profileEpoch++;offers=[];}}
     const feeds = Feeds && ['readFeedState','writeFeedState','fetchCatalog'].every(name => typeof native[name] === 'function')
       ? Feeds.createManager({profileIds:()=>existingProfiles,read:()=>native.readFeedState(),write:value=>native.writeFeedState(value),fetchCatalog:url=>native.fetchCatalog(url)}) : null;
+    // `offers` are the manager's own issued objects: a pin is only ever made from one of
+    // them. The hub gets a copy whose id is what this Cubby calls the game (its install
+    // key), so two feeds' copies of one game are two cards; `game` is the game's own id.
     let offers=[];
+    const shown=offer=>offer&&{...offer,id:offer._key,game:offer.id};
     const installingSources=new Map(),installJobs=new Map();
     async function rawLibrary() {
       if(native.library)return native.library();
@@ -69,7 +73,7 @@
       legacyIds?.delete(id);
     }
     async function catalog(requestOptions={}) {
-      if(feeds){const epoch=profileEpoch,player=profile,entries=await feeds.catalog(requestOptions,player);await migrate();currentEpoch(epoch);offers=entries;return entries;}
+      if(feeds){const epoch=profileEpoch,player=profile,entries=await feeds.catalog(requestOptions,player);await migrate();currentEpoch(epoch);offers=entries;return entries.map(shown);}
       if(native.catalog)return native.catalog(requestOptions);
       const response=await fetcher(options.catalogURL||'/catalog',{...requestOptions,cache:'no-store'});
       if(!response.ok)throw Error('Catalog unavailable');
@@ -88,7 +92,7 @@
         await migrate();
         currentEpoch(epoch);
         const allowed=await feeds.config(player);
-        offer=offers.find(entry=>entry.id===id);if(!offer||!allowed.feeds.some(feed=>feed.enabled&&feed.url===offer._source.feed_url))throw Error('Game not offered');
+        offer=offers.find(entry=>entry._key===id);if(!offer||!allowed.feeds.some(feed=>feed.enabled&&feed.url===offer._source.feed_url))throw Error('Game not offered');
       }
       currentEpoch(epoch);
       const pin=await feeds.source(id),selected=Feeds.sourceOf(offer);
@@ -213,7 +217,7 @@
       feedConfig: feeds ? ()=>feeds.config(profile) : undefined,
       feedStatus: feeds ? ()=>feeds.status(profile) : undefined,
       setFeedConfig: feeds ? async config=>{const player=profile;const result=await feeds.setConfig(config,player);if(player===profile)offers=[];return result;} : undefined,
-      updateOffer: feeds ? id=>feeds.updateOffer(id,profile) : undefined,
+      updateOffer: feeds ? async id=>shown(await feeds.updateOffer(id,profile)) : undefined,
       // For a paired grown-up's phone: every player's feeds and how each last loaded.
       // Players are read fresh, so one added or removed since the hub opened is right.
       feedSettings: feeds ? async()=>{

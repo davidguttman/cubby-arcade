@@ -18,6 +18,23 @@
   const ID=/^[a-z0-9][a-z0-9-]{0,79}$/;
   const copy=value=>JSON.parse(JSON.stringify(value));
   const gameId=value=>typeof value==='string'&&ID.test(value);
+  // What a Cubby calls one installed game. A game is its feed and its id, so the same
+  // id from two feeds is two games, side by side: files, saves and updates apart.
+  // The key is the plain id for the feed that owns that name on this Cubby, and the id
+  // with a mark of the feed's address for any other. No feed can publish an id with
+  // a '~', so no feed can name another's key. Hosts store and serve under the key and
+  // never work one out; a game still sees only its own id (gameOf).
+  const KEY=/^[a-z0-9][a-z0-9-]{0,79}(?:~[a-f0-9]{12})?$/,COPY=/^[a-z0-9][a-z0-9-]{0,79}~[a-f0-9]{12}$/;
+  const installKey=value=>typeof value==='string'&&KEY.test(value);
+  const copyKey=value=>typeof value==='string'&&COPY.test(value);
+  const gameOf=key=>{if(!installKey(key))throw Error('Invalid game id');return key.split('~')[0];};
+  // Two short hashes of the address. Nothing is trusted to this mark: an install is
+  // still pinned to its feed's whole address, and a clash only refuses the second.
+  function feedMark(url){
+    let a=0x811c9dc5,b=0x9747b28c;
+    for(const byte of new TextEncoder().encode(feedURL(url))){a=Math.imul(a^byte,0x01000193)>>>0;b=Math.imul(b^byte,0x5bd1e995)>>>0;b=(b^(b>>>15))>>>0;}
+    return (a.toString(16).padStart(8,'0')+b.toString(16).padStart(8,'0')).slice(0,12);
+  }
   function object(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
   function feedURL(value){
     if(typeof value!=='string'||value.length>2048||!/^https:\/\/[^/]/i.test(value)||/[\\\x00-\x20\x7f#]/.test(value)||/%(?![0-9a-f]{2})|%(?:0[0-9a-f]|1[0-9a-f]|20|7f|5c)/i.test(value))throw Error('A feed needs an absolute HTTPS URL');
@@ -74,26 +91,36 @@
     const selected=sourceOf(offer);
     return source(pin).feed_url===selected.feed_url&&continues(offer,pin);
   }
-  function sourced(entry,url){return {...copy(entry),_source:{feed_url:url,manifest_url:feedURL(entry.manifest_url)}};}
+  function sourced(entry,url,key=entry.id){return {...copy(entry),_source:{feed_url:url,manifest_url:feedURL(entry.manifest_url)},_key:key};}
+  // Cubby Arcade at its two addresses is one store: its games own their plain names
+  // unless this Cubby already gave that name to another feed's install.
+  const HOME=new Set([DEFAULT_URL,LEGACY_URL]);
+  // owner: the feed address holding the plain name here, or null for the home store.
+  function keyFor(owner,feed,id){
+    if(!gameId(id))throw Error('Invalid game id');
+    return (owner===null?HOME.has(feed):owner===feed||(HOME.has(owner)&&HOME.has(feed)))?id:id+'~'+feedMark(feed);
+  }
   function sourceOf(offer){
     const result=source(offer?._source);
     if(result.manifest_url!==feedURL(offer.manifest_url))throw Error('Game source does not match offer');
     return result;
   }
-  function mergeCatalog(config,cache){
+  // keyOf(feed address, game id): what this Cubby calls that game. Two feeds that end
+  // up with the same key (the home store's two addresses) show one, the first.
+  function mergeCatalog(config,cache,keyOf=(url,id)=>id){
     const seen=new Set(),result=[];
     for(const feed of validateConfig(config).feeds){
       if(!feed.enabled)continue;
-      for(const entry of cache[feed.url]||[]){if(seen.has(entry.id))continue;seen.add(entry.id);result.push(sourced(entry,feed.url));}
+      for(const entry of cache[feed.url]||[]){const key=keyOf(feed.url,entry.id);if(seen.has(key))continue;seen.add(key);result.push(sourced(entry,feed.url,key));}
     }
     return result;
   }
-  function updateOffer(id,pin,config,cache){
-    if(!gameId(id)||!pin)return null;
-    const selected=source(pin),enabled=selected.starter||validateConfig(config).feeds.some(feed=>feed.enabled&&feed.url===selected.feed_url);
+  function updateOffer(key,pin,config,cache){
+    if(!installKey(key)||!pin)return null;
+    const id=gameOf(key),selected=source(pin),enabled=selected.starter||validateConfig(config).feeds.some(feed=>feed.enabled&&feed.url===selected.feed_url);
     if(!enabled)return null;
     const entry=(cache[selected.feed_url]||[]).find(entry=>entry.id===id&&continues(entry,selected));
-    return entry?sourced(entry,selected.feed_url):null;
+    return entry?sourced(entry,selected.feed_url,key):null;
   }
   // Old installs only ever came from the built-in catalog. Do not let a newly
   // added custom feed claim one just because it has the same short game ID.
@@ -122,12 +149,19 @@
     // Weak keys keep provenance alive exactly as long as a host retains an
     // issued offer, without retaining an ever-growing history of old catalogs.
     const issued=new WeakMap(),outcomes=new Map();
-    function issue(offer,{starter=false}={}){if(offer)issued.set(offer,{id:offer.id,...sourceOf(offer),moved:(offer.moved_from||[]).map(feedURL),starter});return offer;}
+    function issue(offer,{starter=false}={}){if(offer)issued.set(offer,{id:offer.id,key:offer._key,...sourceOf(offer),moved:(offer.moved_from||[]).map(feedURL),starter});return offer;}
+    // Plain names live in `sources`, exactly as every earlier Cubby wrote them, so a
+    // Cubby that rolls back still reads its feeds. Marked copies live in `copies`,
+    // which an earlier Cubby neither reads nor trips over.
+    const pins=(value,key)=>copyKey(key)?value.copies:value.sources;
+    const pinOf=(value,key)=>Object.hasOwn(pins(value,key),key)?pins(value,key)[key]:null;
+    const owner=(value,id)=>Object.hasOwn(value.sources,id)?value.sources[id].feed_url:Object.hasOwn(value.claims,id)?value.claims[id]:null;
+    const keyOf=(value,feed,id)=>keyFor(owner(value,id),feed,id);
     const validate=entries=>validateEntries(options.validateCatalog?options.validateCatalog(entries):entries);
     async function load(){
       if(!loading)loading=(async()=>{
         const saved=await options.read();
-        if(saved===undefined||saved===null){state={schema:1,config:defaultConfig(),profiles:{},cache:{},sources:{}};return;}
+        if(saved===undefined||saved===null){state={schema:1,config:defaultConfig(),profiles:{},cache:{},sources:{},copies:{},claims:{}};return;}
         if(!object(saved)||saved.schema!==1||!object(saved.cache)||!object(saved.sources))throw Error('Invalid saved feeds');
         const cache={},sources={};
         for(const [url,entries] of Object.entries(saved.cache)){
@@ -155,8 +189,17 @@
           if(migrated.feeds.length&&migrated.feeds.length<MAX_FEEDS&&!migrated.feeds.some(feed=>feed.url===BETA_URL||feed.url===LEGACY_BETA_URL))migrated.feeds.push({url:beta,name:'Cubby Beta',enabled:false});
           for(const id of options.profileIds?.()||[FIRST])profiles[profileId(id)]=copy(migrated);
         }
-        state={schema:1,config,profiles,cache,sources};
-        needsPersist=migrateProfiles;
+        // Written only by this Cubby. A bad entry is one game without its feed, never
+        // a reason to lose every feed.
+        const copies={},claims={};
+        if(object(saved.copies))for(const [key,pin] of Object.entries(saved.copies))try{if(copyKey(key))copies[key]=source(pin);}catch{}
+        if(object(saved.claims))for(const [id,url] of Object.entries(saved.claims))try{if(gameId(id))claims[id]=feedURL(url);}catch{}
+        // A plain name another feed's install already holds stays that feed's, through
+        // an uninstall too, so putting the game back finds its saves.
+        let claimed=false;
+        for(const [id,pin] of Object.entries(sources))if(!HOME.has(pin.feed_url)&&claims[id]!==pin.feed_url){claims[id]=pin.feed_url;claimed=true;}
+        state={schema:1,config,profiles,cache,sources,copies,claims};
+        needsPersist=migrateProfiles||claimed;
       })();
       await loading;
     }
@@ -204,24 +247,30 @@
           pending.then(clear,clear);
         }
         await waitFor(refreshing.get(profile),signal);await waitFor(queue,signal);signal?.throwIfAborted();
-        return mergeCatalog(selected(state,profile),state.cache).map(offer=>issue(offer));
+        return mergeCatalog(selected(state,profile),state.cache,(feed,id)=>keyOf(state,feed,id)).map(offer=>issue(offer));
       },
-      async pin(id,offer){
-        if(!gameId(id)||offer?.id!==id)throw Error('Invalid game source identity');
-        const pin=sourceOf(offer);
+      async pin(key,offer){
+        if(!installKey(key)||offer?.id!==gameOf(key))throw Error('Invalid game source identity');
+        const pin=sourceOf(offer),id=offer.id;
         const offered=issued.get(offer);
-        if(!offered||offered.id!==id||offered.feed_url!==pin.feed_url||offered.manifest_url!==pin.manifest_url)throw Error('Game source was not offered');
+        if(!offered||offered.id!==id||offered.key!==key||offered.feed_url!==pin.feed_url||offered.manifest_url!==pin.manifest_url)throw Error('Game source was not offered');
         await change(next=>{
-          const previous=Object.hasOwn(next.sources,id)?next.sources[id]:null;
+          const previous=pinOf(next,key);
           if(previous&&(previous.feed_url!==pin.feed_url||(previous.manifest_url!==pin.manifest_url&&!offered.moved.includes(previous.manifest_url))))throw Error('Game already belongs to another source');
+          // The name was worked out when the offer was made. If who holds the plain
+          // name changed since, these bytes must not land under another feed's name.
+          if(!previous&&!offered.starter&&keyOf(next,pin.feed_url,id)!==key)throw Error('Game source was not offered');
           // Catalog changes/removal during install cannot erase the provenance
           // reserved for its bytes. The issued record was checked above.
-          next.sources[id]=offered.starter||previous?.starter?{...pin,starter:true}:pin;
+          pins(next,key)[key]=offered.starter||previous?.starter?{...pin,starter:true}:pin;
+          if(!copyKey(key)&&!HOME.has(pin.feed_url))next.claims[id]=pin.feed_url;
         });
       },
-      async forget(id){if(!gameId(id))throw Error('Invalid game id');await change(next=>{delete next.sources[id];});},
+      async forget(key){if(!installKey(key))throw Error('Invalid game id');await change(next=>{delete pins(next,key)[key];});},
       async migrateInstalled(ids){
-        if(!Array.isArray(ids)||ids.some(id=>!gameId(id)))throw Error('Invalid installed game ids');
+        if(!Array.isArray(ids)||ids.some(id=>!installKey(id)))throw Error('Invalid installed game ids');
+        // Only plain names predate feeds; a marked copy was always installed from one.
+        ids=ids.filter(gameId);
         await load();await queue;
         const missing=ids.filter(id=>!Object.hasOwn(state.sources,id)&&legacySource(id,state.cache));
         if(missing.length)await change(next=>{for(const id of missing)if(!Object.hasOwn(next.sources,id)){
@@ -229,8 +278,8 @@
           const pin=legacySource(id,next.cache);if(pin)next.sources[id]=pin;
         }});
       },
-      async updateOffer(id,profile=FIRST){await load();await queue;return issue(updateOffer(id,Object.hasOwn(state.sources,id)?state.sources[id]:null,selected(state,profile),state.cache));},
-      async visible(ids,profile=FIRST){await load();await queue;const enabled=new Set(selected(state,profile).feeds.filter(feed=>feed.enabled).map(feed=>feed.url));return ids.filter(id=>!Object.hasOwn(state.sources,id)||state.sources[id].starter||enabled.has(state.sources[id].feed_url));},
+      async updateOffer(key,profile=FIRST){await load();await queue;return issue(updateOffer(key,installKey(key)?pinOf(state,key):null,selected(state,profile),state.cache));},
+      async visible(keys,profile=FIRST){await load();await queue;const enabled=new Set(selected(state,profile).feeds.filter(feed=>feed.enabled).map(feed=>feed.url));return keys.filter(key=>{const pin=installKey(key)?pinOf(state,key):null;return !pin||pin.starter||enabled.has(pin.feed_url);});},
       // A host's starter game needs no adult to enable a feed. Its offer comes
       // from the player's feeds, enabled ones first, then Cubby's own feeds,
       // fetched fresh so the installer sees the same offer it would browse.
@@ -248,9 +297,9 @@
         throw Error('Starter game not offered');
       },
       async removeProfile(profile){profileId(profile);await change(next=>{delete next.profiles[profile];if(profile===FIRST)next.config=defaultConfig();});},
-      async source(id){await load();await queue;return Object.hasOwn(state.sources,id)?copy(state.sources[id]):null;}
+      async source(key){await load();await queue;const pin=installKey(key)?pinOf(state,key):null;return pin?copy(pin):null;}
     };
     return manager;
   }
-  return {DEFAULT_URL,BETA_URL,MAX_FEEDS,feedURL,defaultConfig,validateConfig,validateEntries,sourceOf,sameGame,mergeCatalog,updateOffer,legacySource,createManager};
+  return {DEFAULT_URL,BETA_URL,MAX_FEEDS,feedURL,defaultConfig,validateConfig,validateEntries,sourceOf,sameGame,mergeCatalog,updateOffer,legacySource,createManager,installKey,copyKey,gameOf,keyFor,feedMark};
 });
