@@ -118,8 +118,8 @@ test('player pictures are drawn shapes with distinct colors, one per player slot
 // Game pages: each frozen SDK copy that published releases ship, byte for byte.
 const frozen=fs.readdirSync(path.join(__dirname,'fixtures/frozen-sdk')).sort();
 const profileSource=fs.readFileSync(path.join(__dirname,'../runtime/core/profiles.js'),'utf8');
-function gamePage(real,session,{options,marked=true}={}){
- const win={sessionStorage:session,console,JSON,Error,Object,Set,Map,Proxy,String,Promise,document:{currentScript:{hasAttribute:name=>marked&&name==='data-cubby-profile'}}};win.window=win;
+function gamePage(real,session,{options,marked=true,pathname}={}){
+ const win={sessionStorage:session,console,JSON,Error,Object,Set,Map,Proxy,String,Promise,RegExp,document:{currentScript:{hasAttribute:name=>marked&&name==='data-cubby-profile'}},...(pathname?{location:{pathname}}:{})};win.window=win;
  Object.defineProperty(win,'localStorage',{configurable:true,enumerable:true,get:()=>real});
  if(options)win.HandheldPlatformOptions=options;
  const context=vm.createContext(win);vm.runInContext(profileSource,context);
@@ -132,6 +132,37 @@ function loadFrozen(page,hash){
 }
 // Exactly what each game's play.html does, minus input.
 const play=(game,legacy)=>`(()=>{const platform=HandheldPlatform.createPlatform(window.HandheldPlatformOptions);return HandheldSDK.createGameHost({platform,gameId:${JSON.stringify(game)},${legacy?'legacySaveKeys:'+JSON.stringify(legacy)+',':''}inputFactory:()=>({dispose(){}}),target:{},document:{}});})()`;
+// The same game from a second feed is a copy, served under its own key: its page gets
+// storage of its own inside the player's, without a byte of the game changing.
+for(const hash of frozen)test('frozen release SDK '+hash+' keeps a second feed\'s copy of a game in its own saves, for each player',async()=>{
+ const copy='trail-mix~0123456789ab',where='/games/'+copy+'/play.html';
+ const real=storage([['handheld:trail-mix:camp','{"level":7}'],['handheld:preferences:v1','{"p":1}']]);players(real,two);
+ const first=gamePage(real,storage([[Profiles.PIN_KEY,FIRST]]),{pathname:where});loadFrozen(first,hash);
+ const host=first.run(play('trail-mix'));assert.equal(host.saves.get('camp'),null,'The copy starts fresh');
+ host.saves.set('camp',{level:1});first.run(`localStorage.setItem('raw','{"x":1}')`);
+ assert.equal(real.getItem('cubby:copy:'+copy+':handheld:trail-mix:camp'),'{"level":1}');assert.equal(real.getItem('cubby:copy:'+copy+':raw'),'{"x":1}');
+ assert.equal(real.getItem('handheld:trail-mix:camp'),'{"level":7}','The released game\'s save is untouched');assert.equal(real.getItem('raw'),null);
+ assert.equal(first.run(`localStorage.getItem('handheld:preferences:v1')`),'{"p":1}','Cubby settings stay shared');
+ // The released game's own page, same player: exactly the storage it always had.
+ const plain=gamePage(real,storage([[Profiles.PIN_KEY,FIRST]]),{pathname:'/games/trail-mix/play.html'});loadFrozen(plain,hash);
+ assert.equal(plain.win.localStorage,real);assert.deepEqual(plain.run(play('trail-mix')).saves.get('camp'),{level:7});
+ // The web host serves a copy under its key too.
+ assert.equal(Profiles.copyOf('/__cubby_games__/'+copy+'/'+'a'.repeat(32)+'/play.html'),copy);assert.equal(Profiles.copyOf('/games/trail-mix/play.html'),null);
+ // Another player's copy is theirs alone.
+ const second=gamePage(real,storage([[Profiles.PIN_KEY,'p_second1']]),{pathname:where});loadFrozen(second,hash);
+ const theirs=second.run(play('trail-mix'));assert.equal(theirs.saves.get('camp'),null);theirs.saves.set('camp',{level:3});
+ assert.equal(real.getItem('cubby:profile:p_second1:cubby:copy:'+copy+':handheld:trail-mix:camp'),'{"level":3}');
+ assert.deepEqual(first.run(play('trail-mix')).saves.get('camp'),{level:1});
+ // Save management names the copy by its key and resets only it, for only that player.
+ const platform=createPlatform({storage:real,document:{}});
+ assert.deepEqual(await platform.savedGames(),[ 'trail-mix',copy].sort());assert.deepEqual(await platform.savedGames('p_second1'),[copy]);
+ await platform.resetGameSaves(copy);
+ assert.equal(real.getItem('cubby:copy:'+copy+':handheld:trail-mix:camp'),null);assert.equal(real.getItem('cubby:copy:'+copy+':raw'),null);
+ assert.equal(real.getItem('handheld:trail-mix:camp'),'{"level":7}');assert.equal(real.getItem('cubby:profile:p_second1:cubby:copy:'+copy+':handheld:trail-mix:camp'),'{"level":3}');
+ assert.deepEqual(await platform.savedGames(),['trail-mix']);
+ await platform.resetGameSaves('trail-mix','p_second1');assert.equal(real.getItem('cubby:profile:p_second1:cubby:copy:'+copy+':handheld:trail-mix:camp'),'{"level":3}','Resetting the released game leaves the copy');
+ for(const bad of ['trail-mix~','trail-mix~XYZ','../'+copy])await assert.rejects(platform.resetGameSaves(bad));
+});
 for(const hash of frozen)test('frozen release SDK '+hash+' saves per player in an injected game page',()=>{
  const real=storage([['handheld:trail-mix:camp','{"level":7}'],['linecutter_run','{"round":2}'],['handheld:preferences:v1','{"p":1}']]);players(real,two);
  const session=storage([[Profiles.PIN_KEY,'p_second1']]);

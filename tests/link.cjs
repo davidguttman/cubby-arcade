@@ -346,3 +346,12 @@ test('no game channel reaches Cubby settings, and a phone never takes settings c
   assert.equal(heard, 0);
   assert.equal(cubby.link.settings.waiting(room), 1, 'unacknowledged, never stored on the phone');
 });
+
+test('a game page knows its own plain id, also when it is a second feed\'s copy served under its key', () => {
+  const page = pathname => Link.install({document:{},location:{pathname,search:'',protocol:'https:'},localStorage:memoryStorage(),crypto:globalThis.crypto,CubbyLinkOptions:{transport:{on() {},async setRooms() {},async dispose() {}}}});
+  assert.equal(page('/games/good-bribes-only/index.html').game, 'good-bribes-only');
+  assert.equal(page('/games/good-bribes-only~0123456789ab/index.html').game, 'good-bribes-only');
+  assert.equal(page('/__cubby_games__/good-bribes-only~0123456789ab/' + 'a'.repeat(32) + '/index.html').game, 'good-bribes-only');
+  assert.equal(page('/games/good-bribes-only~nothex/index.html').game, null);
+  assert.equal(page('/index.html').game, null);
+});
