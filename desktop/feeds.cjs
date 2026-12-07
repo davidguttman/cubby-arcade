@@ -22,7 +22,9 @@ class FeedIO{
  }
  offer(id,value){
   Feeds.validateEntries([value]);const source=Feeds.sourceOf(value);
-  if(value.id!==id||!(this.fetched.get(source.feed_url)||[]).some(entry=>entry.id===id&&entry.manifest_url===source.manifest_url))throw Error('Game source not offered');
+  // id is the install key; the offer is for the game it names, from the feed it names.
+  const game=Feeds.gameOf(id);
+  if(value.id!==game||(value._key!==undefined&&value._key!==id)||!(this.fetched.get(source.feed_url)||[]).some(entry=>entry.id===game&&entry.manifest_url===source.manifest_url))throw Error('Game source not offered');
   return structuredClone(value);
  }
 }

@@ -3,7 +3,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),Module=require('node:module');
 const {webcrypto,createHash}=require('node:crypto');
 const {createPlatform}=require('../runtime/core/platform.js'),{sweepGameUpdates}=require('../runtime/core/hub.js');
-const {DEFAULT_URL}=require('../runtime/core/game-feeds.js'),{createBridge}=require('../runtime/core/browser-store.js');
+const Feeds=require('../runtime/core/game-feeds.js'),{DEFAULT_URL}=Feeds,{createBridge}=require('../runtime/core/browser-store.js');
 const {FeedIO}=require('../desktop/feeds.cjs'),{GameLibrary}=require('../desktop/host.cjs'),{GameInstaller}=require('../desktop/installer.cjs');
 const custom='https://other.test/catalog',origin='https://cubby.test';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -26,24 +26,42 @@ function browserStorage(){
  return {metadata,caches};
 }
 const config=feeds=>({schema:1,feeds:feeds.map(([url,enabled=true])=>({url,name:url,enabled}))});
+// What this Cubby calls the custom feed's copy of `demo`; the home store's keeps the plain id.
+const K=Feeds.keyFor(null,custom,'demo');
 async function exercise(make,d){
  let p=createPlatform({bridge:make()});
- await p.setFeedConfig(config([[custom],[DEFAULT_URL]]));assert.equal((await p.catalog())[0].title,'other.test');await p.install('demo');assert.equal((await p.library())[0].version,'1');
- await p.setFeedConfig(config([[DEFAULT_URL],[custom]]));assert.equal((await p.catalog())[0].title,'first.test');await assert.rejects(p.install('demo'),/source/);
- d.publish('other.test','2');d.requests.length=0;await sweepGameUpdates(p);assert.equal((await p.library())[0].version,'2');assert(d.requests.includes('https://other.test/manifest.json'));assert(!d.requests.includes('https://first.test/manifest.json'));
- // Recreate real adapter+platform: disk/browser raw state retains source despite reorder.
- p=createPlatform({bridge:make()});d.publish('other.test','3');await sweepGameUpdates(p);assert.equal((await p.library())[0].version,'3');
- await p.setFeedConfig(config([[DEFAULT_URL],[custom,false]]));d.publish('other.test','4');await sweepGameUpdates(p);assert.deepEqual(await p.library(),[]);assert.equal((await make().library())[0].version,'3');
- await p.setFeedConfig(config([[DEFAULT_URL]]));await sweepGameUpdates(p);assert.deepEqual(await p.library(),[]);assert.equal((await make().library())[0].version,'3');
- await p.useProfile('p_kid');assert.deepEqual((await p.feedConfig()).feeds.filter(feed=>feed.enabled).map(feed=>feed.url),[DEFAULT_URL]);assert.deepEqual(await p.library(),[]);await p.useProfile('p_first');
+ const versions=async()=>Object.fromEntries((await p.library()).map(game=>[game.id,game.version])),stored=async()=>Object.fromEntries((await make().library()).map(game=>[game.id,game.version]));
+ await p.setFeedConfig(config([[custom],[DEFAULT_URL]]));
+ assert.deepEqual((await p.catalog()).map(offer=>[offer.id,offer.game,offer.title]),[[K,'demo','other.test'],['demo','demo','first.test']]);
+ // The same game from two feeds: both install, real bytes side by side.
+ await p.install(K);assert.deepEqual(await versions(),{[K]:'1'});await p.install('demo');assert.deepEqual(await versions(),{[K]:'1',demo:'1'});
+ const copy=(await p.library()).find(game=>game.id===K),plain=(await p.library()).find(game=>game.id==='demo');
+ assert.equal(copy.game,'demo');assert.equal(plain.game,'demo');assert.ok(copy.entrypoint.includes('/'+K+'/'));assert.ok(plain.entrypoint.includes('/demo/'));
+ // Each follows only its own feed.
+ d.publish('other.test','2');d.requests.length=0;await sweepGameUpdates(p);assert.deepEqual(await versions(),{[K]:'2',demo:'1'});assert(d.requests.includes('https://other.test/manifest.json'));
+ d.publish('first.test','5');await sweepGameUpdates(p);assert.deepEqual(await versions(),{[K]:'2',demo:'5'});
+ // Recreate real adapter+platform: disk/browser raw state keeps each copy's source.
+ p=createPlatform({bridge:make()});d.publish('other.test','3');await sweepGameUpdates(p);assert.deepEqual(await versions(),{[K]:'3',demo:'5'});
+ // Its feed off, then gone: that copy is hidden and stops updating; its bytes and the other copy stay.
+ await p.setFeedConfig(config([[DEFAULT_URL],[custom,false]]));d.publish('other.test','4');await sweepGameUpdates(p);assert.deepEqual(await versions(),{demo:'5'});assert.deepEqual(await stored(),{[K]:'3',demo:'5'});
+ await p.setFeedConfig(config([[DEFAULT_URL]]));await sweepGameUpdates(p);assert.deepEqual(await versions(),{demo:'5'});assert.deepEqual(await stored(),{[K]:'3',demo:'5'});
+ await p.useProfile('p_kid');assert.deepEqual((await p.feedConfig()).feeds.filter(feed=>feed.enabled).map(feed=>feed.url),[DEFAULT_URL]);assert.deepEqual(await versions(),{demo:'5'});await p.useProfile('p_first');
  // A failed feed must not erase its independent last-good catalog.
  await p.setFeedConfig(config([[custom],[DEFAULT_URL]]));d.docs.delete(custom);assert.equal((await p.catalog())[0].title,'other.test');
- await p.uninstall('demo');await p.setFeedConfig(config([[DEFAULT_URL]]));await p.catalog();await p.install('demo');assert.equal((await p.library())[0].version,'1');
+ await sweepGameUpdates(p);assert.deepEqual(await versions(),{[K]:'4',demo:'5'});
+ // Removing one copy leaves the other; each can come back from its own feed.
+ await p.uninstall(K);assert.deepEqual(await versions(),{demo:'5'});assert.deepEqual(await stored(),{demo:'5'});
+ await p.uninstall('demo');assert.deepEqual(await p.library(),[]);await p.catalog();
+ await p.install('demo');assert.deepEqual(await versions(),{demo:'5'});await p.install(K);assert.deepEqual(await versions(),{[K]:'4',demo:'5'});
+ // A host never takes one copy's bytes under the other's name.
+ const [mine,theirs]=await p.catalog();
+ await assert.rejects(make().install('demo',{offer:JSON.parse(JSON.stringify({...mine,id:'demo'}))}),/source|offered/i);
+ await assert.rejects(make().install(K,{offer:JSON.parse(JSON.stringify({...theirs,id:'demo'}))}),/source|offered/i);
 }
-test('browser real bytes follow source pins across collision, restart, disable and removal',async()=>{
+test('browser real bytes: two feeds\' copies of one game side by side across restart, disable and removal',async()=>{
  const d=documents(),storage=browserStorage();await exercise(()=>createBridge({...storage,origin,fetch:d.fetch,crypto:webcrypto}),d);
 });
-test('desktop real preload/FeedIO/installer follow selected sources and reject unchecked URLs',async t=>{
+test('desktop real preload/FeedIO/installer: two feeds\' copies side by side, and unchecked URLs rejected',async t=>{
  const d=documents(),root=fs.mkdtempSync(path.join(os.tmpdir(),'cubby-feed-host-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const site=path.join(root,'web');fs.mkdirSync(site);fs.writeFileSync(path.join(site,'library'),'[]');const library=new GameLibrary(site,path.join(root,'games'));
  const installer=new GameInstaller(library,{fetch:d.fetch});

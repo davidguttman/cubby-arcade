@@ -6,6 +6,7 @@ const {GameInstaller}=require('./installer.cjs');
 const {FeedIO}=require('./feeds.cjs');
 const {GameLauncher}=require('./launcher.cjs');
 const {assetName,assetPath,gameScope,requireHubFrame,ProfileSaves,GameLibrary}=require('./host.cjs');
+const {gameOf}=require('../runtime/core/game-feeds.js');
 const {FIRST}=require('../runtime/core/profiles.js');
 protocol.registerSchemesAsPrivileged([{scheme:'hub',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
 const freePlaySmoke=process.argv.includes('--free-play-smoke');
@@ -78,8 +79,10 @@ app.whenReady().then(async()=>{
   ipcMain.on('hub:save',(event,message)=>{
     try{
       if(event.senderFrame!==event.sender.mainFrame)throw Error('Main game frame required');
+      // A game names itself by its own id; its saves are kept under what this Cubby
+      // calls this install, so a second feed's copy never shares the first one's.
       const game=gameScope(event.senderFrame.url);
-      if(message.game!==game)throw Error('Save scope mismatch');
+      if(message.game!==gameOf(game))throw Error('Save scope mismatch');
       if(!['get','set','remove'].includes(message.operation))throw Error('Invalid operation');
       event.returnValue={value:saves.store(player)[message.operation](game,message.key,message.value)??null};
     }catch{event.returnValue={error:'Save operation rejected'};}

@@ -9,6 +9,9 @@ const yauzl=require('yauzl');
 const {validateCatalog}=require('./cloud.cjs');
 const {safePackagePath,validatePackagePaths}=require('./host.cjs');
 const {validateCompanion}=require('../runtime/core/link.js');
+// Files, state and the active pointer are kept under the install key the core gives;
+// the release itself is always checked against the game's own id.
+const {installKey,gameOf}=require('../runtime/core/game-feeds.js');
 const MAX_BYTES=128*1024*1024,MAX_MANIFEST=256*1024;
 const idPattern=/^[a-z0-9][a-z0-9-]{0,79}$/,versionPattern=/^[a-z0-9][a-z0-9.-]{0,79}$/;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -134,15 +137,15 @@ class GameInstaller{
  status(){return structuredClone(this.states);}
  state(id,phase,details={}){this.states[id]={phase,...details};this.onChange(this.status());}
  install(id,{offer}={}){
-  if(typeof id!=='string'||!idPattern.test(id))return Promise.reject(Error('Invalid game id'));
+  if(!installKey(id))return Promise.reject(Error('Invalid game id'));
   if(this.jobs.has(id))return this.jobs.get(id);
-  const entry=offer?validateCatalog(JSON.stringify([offer]))[0]:this.catalog.find(e=>e.id===id&&e.manifest_url);if(entry&&entry.id!==id)return Promise.reject(Error('Game source mismatch'));if(!entry)return Promise.reject(Error('Game not offered'));
-  const job=this.run(entry).catch(e=>{this.state(id,'error');throw e;}).finally(()=>this.jobs.delete(id));this.jobs.set(id,job);return job;
+  const entry=offer?validateCatalog(JSON.stringify([offer]))[0]:this.catalog.find(e=>e.id===id&&e.manifest_url);if(entry&&entry.id!==gameOf(id))return Promise.reject(Error('Game source mismatch'));if(!entry)return Promise.reject(Error('Game not offered'));
+  const job=this.run(entry,id).catch(e=>{this.state(id,'error');throw e;}).finally(()=>this.jobs.delete(id));this.jobs.set(id,job);return job;
  }
  // Removal is synchronous inside this async API: navigation, update discovery,
  // and installs cannot interleave between the safety check and disk removal.
  async uninstall(id){
-  if(typeof id!=='string'||!idPattern.test(id))throw Error('Invalid game id');
+  if(!installKey(id))throw Error('Invalid game id');
   if(!this.canActivate())throw Error('Return to hub before uninstalling');
   if(this.jobs.has(id)||this.pending.has(id))throw Error('Game installer busy');
   const root=this.library.games,game=path.join(root,id);
@@ -156,13 +159,13 @@ class GameInstaller{
   catch(error){this.state(id,'error');throw error;}
   return this.library.entries();
  }
- async run(entry){
-  const id=entry.id;this.state(id,'checking');const signal=AbortSignal.timeout(120000);
-  const release=validateRelease(JSON.parse((await download(this.fetch,entry.manifest_url,MAX_MANIFEST,signal)).toString('utf8')),id,entry.manifest_url);
+ async run(entry,id=entry.id){
+  this.state(id,'checking');const signal=AbortSignal.timeout(120000);
+  const release=validateRelease(JSON.parse((await download(this.fetch,entry.manifest_url,MAX_MANIFEST,signal)).toString('utf8')),entry.id,entry.manifest_url);
   const installed=this.library.entries().find(e=>e.id===id);
   // A check runs every few minutes in the hub: an unchanged release costs one manifest.
   if(release.schema_version===2&&installed?.version===release.version&&sameInventory(this.library.release(id).manifest,fileInventory(release))){this.state(id,'installed',{version:release.version});return installed;}
-  if(release.schema_version===2)return this.stageFiles(release,signal);
+  if(release.schema_version===2)return this.stageFiles(release,signal,id);
   if(installed?.version===release.version){
    if(release.companion!==undefined&&JSON.stringify(this.library.release(id).manifest.companion===undefined?null:validateCompanion(this.library.release(id).manifest.companion))!==JSON.stringify(release.companion))throw Error('Immutable release conflict');
    this.state(id,'installed',{version:release.version});return installed;
@@ -170,22 +173,22 @@ class GameInstaller{
   this.state(id,'downloading',{received:0,total:release.package.size});
   const bytes=await download(this.fetch,release.package.url,release.package.size,signal,received=>this.state(id,'downloading',{received,total:release.package.size}));
   if(bytes.length!==release.package.size||hash(bytes)!==release.package.sha256)throw Error('Download checksum/size mismatch');
-  return this.stage(bytes,release);
+  return this.stage(bytes,release,id);
  }
- async stage(bytes,release){
-  return this.stageRelease(release,temporary=>extract(bytes,temporary,release));
+ async stage(bytes,release,id=release.id){
+  return this.stageRelease(release,temporary=>extract(bytes,temporary,release),id);
  }
- async stageFiles(release,signal){
+ async stageFiles(release,signal,id=release.id){
   const manifest=fileInventory(release),total=Object.values(release.files).reduce((sum,file)=>sum+file.size,0);let received=0;
   // Resolve only the host's active release. Individual local files are verified
   // again before reuse, even when its inventory advertises the expected hash.
-  let previous;try{previous=this.library.release(release.id);}catch{}
+  let previous;try{previous=this.library.release(id);}catch{}
   return this.stageRelease(release,async temporary=>{
-   const target=path.join(this.library.games,release.id,'releases',release.version);
+   const target=path.join(this.library.games,id,'releases',release.version);
    noSymlinks(this.library.games,target);
    if(fs.existsSync(target)&&!sameInventory(await diskManifest(this.library.games,target),manifest))throw Error('Immutable release conflict');
-   this.state(release.id,'downloading',{received,total});
-   const inflight=new Map(),report=()=>{let sum=received;for(const n of inflight.values())sum+=n;this.state(release.id,'downloading',{received:sum,total});};
+   this.state(id,'downloading',{received,total});
+   const inflight=new Map(),report=()=>{let sum=received;for(const n of inflight.values())sum+=n;this.state(id,'downloading',{received:sum,total});};
    await eachLimit(Object.entries(release.files),DOWNLOAD_WORKERS,signal,async([name,file],signal)=>{
     let bytes;
     if(previous?.manifest.files[name]===file.sha256){
@@ -202,23 +205,23 @@ class GameInstaller{
    });
    const metadata=JSON.stringify(manifest);if(Buffer.byteLength(metadata)>MAX_MANIFEST)throw Error('Manifest too large');
    await fsp.writeFile(path.join(temporary,'manifest.json'),metadata,{mode:0o444});return manifest;
-  });
+  },id);
  }
- async stageRelease(release,prepare){
+ async stageRelease(release,prepare,id=release.id){
   const root=this.library.games;await fsp.mkdir(root,{recursive:true});
   // The app owns this root; reject symlinked game/release paths before writes.
   if((await fsp.lstat(root)).isSymbolicLink())throw Error('Symlinked games root');
   const temporary=await fsp.mkdtemp(path.join(root,'.install-'));
   try{
-   const manifest=await prepare(temporary);this.state(release.id,'verifying');
-   const game=path.join(root,release.id),releases=path.join(game,'releases'),target=path.join(releases,release.version);
+   const manifest=await prepare(temporary);this.state(id,'verifying');
+   const game=path.join(root,id),releases=path.join(game,'releases'),target=path.join(releases,release.version);
    noSymlinks(root,target);await fsp.mkdir(releases,{recursive:true});
    if(fs.existsSync(target)){
     if(!sameInventory(await diskManifest(root,target),manifest))throw Error('Immutable release conflict');
     // Validate existing bytes too, rather than activating a corrupt old directory.
     for(const [name,digest] of Object.entries(manifest.files)){const existing=path.join(target,name);noSymlinks(root,existing);if(hash(await fsp.readFile(existing))!==digest)throw Error('Existing release checksum mismatch');}
    }else await fsp.rename(temporary,target);
-   this.pending.set(release.id,{game,target,release});this.state(release.id,'pending',{version:release.version});
+   this.pending.set(id,{game,target,release});this.state(id,'pending',{version:release.version});
    await this.activatePending();return manifest;
   }finally{await fsp.rm(temporary,{recursive:true,force:true});}
  }

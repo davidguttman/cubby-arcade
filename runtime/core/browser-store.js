@@ -119,7 +119,8 @@
   const releaseBase=(id,token)=>PREFIX+id+'/'+token+'/';
   function libraryEntry(record){
     const {manifest,token}=record.active,base=releaseBase(record.id,token),asset=name=>base+name.split('/').map(encodeURIComponent).join('/');
-    return {id:record.id,title:record.title||record.id,version:manifest.version,runtime:'web',entrypoint:asset(manifest.entrypoint),artwork:asset(manifest.artwork),...(manifest.attract?{attract:asset(manifest.attract)}:{}),...(manifest.companion?{companion:manifest.companion}:{})};
+    // record.id is what this Cubby calls the install (its key); the game's own id rides along.
+    return {id:record.id,game:manifest.id,title:record.title||record.id,version:manifest.version,runtime:'web',entrypoint:asset(manifest.entrypoint),artwork:asset(manifest.artwork),...(manifest.attract?{attract:asset(manifest.attract)}:{}),...(manifest.companion?{companion:manifest.companion}:{})};
   }
   function createBridge(options={}){
     const ctx=context(options),listeners=new Set(),jobs=new Map(),states={};
@@ -145,7 +146,9 @@
     }
     function selectedOffer(id,offer){
       Feeds.validateEntries([offer]);const source=Feeds.sourceOf(offer);
-      if(offer.id!==id||!(fetched.get(source.feed_url)||[]).some(entry=>entry.id===id&&entry.manifest_url===source.manifest_url))throw Error('Game source not offered');
+      // id is the install key; the offer is for the game it names, from the feed it names.
+      const game=Feeds.gameOf(id);
+      if(offer.id!==game||(offer._key!==undefined&&offer._key!==id)||!(fetched.get(source.feed_url)||[]).some(entry=>entry.id===game&&entry.manifest_url===source.manifest_url))throw Error('Game source not offered');
       return offer;
     }
     const bridge={
@@ -153,17 +156,17 @@
       async ready(){await ctx.metadata.list();if(!ctx.caches||!ctx.crypto?.subtle)throw Error('Browser game storage unavailable');},
       async library(){return (await ctx.metadata.list()).filter(record=>record.active).map(libraryEntry);},
       install(id,options={}){
-        if(typeof id!=='string'||!ID.test(id))return Promise.reject(Error('Invalid game id'));
+        if(!Feeds.installKey(id))return Promise.reject(Error('Invalid game id'));
         return startJob(id,options);
       },
       // An uninstall or reinstall, here or in another tab, invalidates a queued update.
       async update(id,{signal,offer}={}){
-        if(typeof id!=='string'||!ID.test(id))throw Error('Invalid game id');
+        if(!Feeds.installKey(id))throw Error('Invalid game id');
         const record=await ctx.metadata.get(id);
         if(record.active)return startJob(id,{signal,offer,generation:record.generation});
       },
       async uninstall(id){
-        if(typeof id!=='string'||!ID.test(id))throw Error('Invalid game id');
+        if(!Feeds.installKey(id))throw Error('Invalid game id');
         if(jobs.has(id))throw Error('Game installer busy');
         state(id,'uninstalling');
         try{
@@ -191,7 +194,8 @@
       const signal=AbortSignal.any([AbortSignal.timeout(120000),...(cancel?[cancel]:[])]),url=downloadURL(offer.manifest_url);
       const raw=await readBytes(await ctx.fetch(url,{redirect:'error',cache:'no-store',signal}),MAX_MANIFEST);
       signal.throwIfAborted();
-      const manifest=validateRelease(JSON.parse(new TextDecoder().decode(raw)),id,url);
+      // Bytes are kept and served under the key; the release must be the game it names.
+      const manifest=validateRelease(JSON.parse(new TextDecoder().decode(raw)),Feeds.gameOf(id),url);
       // Preserve the saved pre-companion identity format for releases without it.
       const identity=m=>JSON.stringify([m.id,m.version,m.runtime,m.entrypoint,m.artwork,m.attract??null,m.screenshots??[],Object.entries(m.files).map(([path,file])=>[path,file.size,file.sha256]).sort(([a],[b])=>a.localeCompare(b)),...(m.companion?[Companions.validateCompanion(m.companion)]:[])]);
       // All retained releases remain immutable, not just the active version.
@@ -238,7 +242,7 @@
     const missing=()=>new Response('',{status:404});
     if(!['GET','HEAD'].includes(request.method))return new Response('',{status:405});
     const parts=url.pathname.slice(PREFIX.length).split('/'),id=parts.shift(),token=parts.shift();
-    if(!ID.test(id)||!token||!/^[a-f0-9]{32}$/.test(token))return missing();
+    if(!Feeds.installKey(id)||!token||!/^[a-f0-9]{32}$/.test(token))return missing();
     let path;try{path=parts.map(decodeURIComponent).join('/');safePath(path);}catch{return missing();}
     const record=await ctx.metadata.get(id);
     if(!record.releases.includes(token))return missing();

@@ -3,7 +3,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {FIRST,validId}=require('../runtime/core/profiles.js');
 const {validateCompanion}=require('../runtime/core/link.js');
-const idPattern=/^[a-z0-9][a-z0-9-]{0,79}$/;
+// An installed game lives under its key: the plain id, or for a second feed's copy
+// the id, '~' and that feed's mark. The core works the key out; this host only stores
+// and serves under it, and checks the release inside is the game the key names.
+const {installKey,gameOf}=require('../runtime/core/game-feeds.js');
+const idPattern={test:installKey};
 // One portable namespace for installed files and protocol paths. NTFS aliases
 // (devices, alternate streams, trailing dots/spaces) must never bypass inventory.
 function safePackagePath(name){
@@ -42,7 +46,7 @@ function assetPath(raw,root){
   return result;
 }
 function gameScope(raw){
-  const match=/^\/games\/([a-z0-9][a-z0-9-]{0,79})\//.exec(assetName(raw));
+  const match=/^\/games\/([a-z0-9][a-z0-9-]{0,79}(?:~[a-f0-9]{12})?)\//.exec(assetName(raw));
   if(!match)throw Error('Game frame required');return match[1];
 }
 // Native system actions belong to the trusted top-level launcher, never games.
@@ -128,7 +132,7 @@ class GameLibrary{
     const manifestPath=path.join(directory,'manifest.json');
     if(fs.statSync(manifestPath).size>256*1024)throw Error('Manifest too large');
     const m=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
-    if(m.id!==id||m.schema_version!==1||m.runtime!=='web'||typeof m.version!=='string'||!(/^[a-z0-9][a-z0-9.-]{0,79}$/).test(m.version)||m.version.includes('..')||!m.files||Array.isArray(m.files)||!Object.keys(m.files).length||Object.keys(m.files).length>1000)throw Error('Invalid manifest');
+    if(m.id!==gameOf(id)||m.schema_version!==1||m.runtime!=='web'||typeof m.version!=='string'||!(/^[a-z0-9][a-z0-9.-]{0,79}$/).test(m.version)||m.version.includes('..')||!m.files||Array.isArray(m.files)||!Object.keys(m.files).length||Object.keys(m.files).length>1000)throw Error('Invalid manifest');
     safePackagePath(m.version);
     if(selectedVersion!==undefined&&m.version!==selectedVersion)throw Error('Release selector version mismatch');
     if(path.basename(directory)!==m.version)throw Error('Release selector version mismatch');
@@ -146,7 +150,7 @@ class GameLibrary{
     for(const id of fs.readdirSync(this.games).sort()){
       try{
         const {manifest:m}=this.release(id),base='/games/'+id+'/';
-        result.push({id:m.id,version:m.version,runtime:m.runtime,entrypoint:base+m.entrypoint,artwork:base+m.artwork,...(m.attract?{attract:base+m.attract}:{}),...(m.companion?{companion:m.companion}:{})});
+        result.push({id,game:m.id,version:m.version,runtime:m.runtime,entrypoint:base+m.entrypoint,artwork:base+m.artwork,...(m.attract?{attract:base+m.attract}:{}),...(m.companion?{companion:m.companion}:{})});
       }catch{/* Incomplete staging, removed or invalid packages are not discoverable. */}
     }
     return result;
@@ -154,7 +158,7 @@ class GameLibrary{
   file(raw){
     const bundled=assetPath(raw,this.site),name=assetName(raw);
     if(!name.startsWith('/games/'))return bundled;
-    const match=/^\/games\/([a-z0-9][a-z0-9-]{0,79})\/(.+)$/.exec(name);
+    const match=/^\/games\/([a-z0-9][a-z0-9-]{0,79}(?:~[a-f0-9]{12})?)\/(.+)$/.exec(name);
     if(!match)throw Error('Invalid game path');
     const {directory,manifest}=this.release(match[1]);
     if(!Object.hasOwn(manifest.files,match[2]))throw Error('Asset is not in inventory');
