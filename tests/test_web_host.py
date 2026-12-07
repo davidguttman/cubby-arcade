@@ -20,6 +20,22 @@ class WebHostTests(unittest.TestCase):
             inventory = json.loads((output / 'hub-manifest.json').read_text())['files']
             self.assertFalse(any(path.startswith('/parents/') for path in inventory))
 
+    def test_companion_export_carries_a_stamp_that_changes_with_its_shell(self):
+        import re, shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            stamp = lambda site: re.fullmatch(r"window\.CubbyShell='([0-9a-f]{16})';\n", (site / 'parents/shell.js').read_text()).group(1)
+            first = stamp(web.build(Path(tmp) / 'one', registry=[]))
+            self.assertEqual(first, stamp(web.build(Path(tmp) / 'two', registry=[])))
+            self.assertIn('<script src="shell.js"></script>', (web.HERE / 'parents/index.html').read_text())
+            self.assertIn("'/parents/shell.js'", (web.HERE / 'parents/worker.js').read_text())
+            # A changed shell file, here the shared link the app loads, is a different app.
+            copy = Path(tmp) / 'source'
+            shutil.copytree(web.HERE, copy, ignore=shutil.ignore_patterns('.git', '.cache', '.worktrees', 'node_modules', 'dist', 'output', '__pycache__'))
+            with (copy / 'runtime/core/link.js').open('a') as handle:
+                handle.write('// changed\n')
+            with patch.object(web, 'HERE', copy):
+                self.assertNotEqual(first, stamp(web.build(Path(tmp) / 'three', registry=[])))
+
     def test_beta_catalog_is_separate_and_cached_by_browser_without_breaking_native_inventory(self):
         beta = [{'id': 'early', 'title': 'Early Game',
                  'manifest_url': 'https://early.example/beta/manifest.json',

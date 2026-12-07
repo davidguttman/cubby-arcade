@@ -212,10 +212,30 @@
   }
   win.addEventListener?.('popstate', () => active?.close());
   win.addEventListener?.('pagehide', () => active?.close());
+  // A newer app is out when the site's stamp is no longer the one this page loaded. The
+  // shell is always fetched fresh, so a reload is the whole update; it happens only on
+  // the home screen, never under open game controls or a feed being typed. An app left
+  // in the background is not reloaded by the phone, so look each time it comes back.
+  let looked = 0, newer = null;
+  async function freshen() {
+    const mine = win.CubbyShell; if (!mine || !win.fetch) return;
+    if (!newer && Date.now() - looked > 60000) {
+      looked = Date.now();
+      try { const reply = await win.fetch('shell.js', {cache: 'no-store'}), found = reply.ok && /CubbyShell='([0-9a-f]+)'/.exec(await reply.text()); if (found && found[1] !== mine) newer = found[1]; } catch (_) {}
+    }
+    if (!newer || active || doc.visibilityState === 'hidden') return;
+    // Once per version: a host serving mixed copies must never spin the page.
+    try { if (win.sessionStorage.getItem('cubby:parents:reloaded') === newer) return; win.sessionStorage.setItem('cubby:parents:reloaded', newer); } catch (_) { return; }
+    win.location.reload();
+  }
+  doc.addEventListener?.('visibilitychange', () => { if (doc.visibilityState === 'visible') freshen(); });
+  win.addEventListener?.('pageshow', freshen);
+  win.setInterval?.(freshen, 15 * 60 * 1000);
   function render(link) {
     // Keep the embedded document and any in-progress edits alive while the
     // shared connection updates; the bridge pushes state into it separately.
     if (active) return;
+    if (newer) freshen();
     const cubbies = link.pairings();
     if (!cubbies.length) return unpaired();
     app.replaceChildren(); head();
@@ -257,6 +277,10 @@
         const feeds = add(card, 'button', '', 'setting'); feeds.type = 'button';
         add(feeds, 'span', 'Game feeds'); add(feeds, 'span', '›', 'chevron');
         feeds.addEventListener('click', () => openFeeds(link, cubby.id));
+      } else if (win.HandheldGameFeeds && link.settings && !cubby.settings) {
+        // Nothing here would look like nothing to find: say what is missing.
+        add(card, 'h2', 'Settings', 'settings-head');
+        add(card, 'p', 'This Cubby needs an update before you can change its settings from here. On the Cubby, open the gear tab and choose updates.', 'hint needs-update');
       }
     }
     const pairingCard = add(app, 'section', '', 'card');

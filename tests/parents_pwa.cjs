@@ -142,3 +142,51 @@ test('game controls open within the parent app using its existing link; live cha
   p.all().find(n=>n.className==='companion-back').listeners.click();
   assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,2);
 });
+// The page as a phone runs it, with the hooks a resumed app fires.
+async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}} = {}) {
+  function node(tag) { return {tag,children:[],textContent:'',remove(){},listeners:{},dataset:{},classList:{add(){},remove(){}},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; },focus() {}}; }
+  const app=node('div'), events={}, docEvents={}, session=new Map(), page={served: served ?? shell, reloads: 0, fetched: 0, now: 1e6};
+  const pairings=[{id:'first',name:'First Cubby',confirmed:true,connected:true,players:[{id:'p_first',name:'Lex',avatar:'cat'}],games:[],companions:[],settings:null,settingsDone:[],...cubby}];
+  const link={settings:{send:() => 'id', waiting:() => 0},pairings:() => pairings,onChange() { return () => {}; }};
+  const document={getElementById:() => app,createElement:node,visibilityState:'visible',addEventListener(type,fn){docEvents[type]=fn;}};
+  const window={CubbyShell:shell,HandheldGameFeeds:require('../runtime/core/game-feeds.js'),document,addEventListener(type,fn){events[type]=fn;},location:{origin:'https://cubby.example',pathname:'/parents/',hash:'',search:'',reload() { page.reloads++; }},
+    localStorage:{getItem() { return null; },setItem() {}},sessionStorage:{getItem:k => session.get(k) ?? null,setItem:(k,v) => session.set(k,v)},history:{pushState() {},state:null},
+    CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},
+    fetch:async (path, options) => { assert.equal(path,'shell.js'); assert.equal(options.cache,'no-store'); page.fetched++; if (page.offline) throw Error('offline'); return {ok:true,text:async () => "window.CubbyShell='"+page.served+"';\n"}; }};
+  const RealDate=Date; class Clock extends RealDate { static now() { return page.now; } }
+  vm.runInNewContext(read('parents/pairing.js').toString(),{window,URL,URLSearchParams,navigator:{userAgent:'Android'}});
+  vm.runInNewContext(read('parents/parents.js').toString(),{window,Date:Clock,setTimeout:() => 1,clearTimeout(){}});
+  await new Promise(resolve => setImmediate(resolve));
+  const all = (parent=app) => [parent,...parent.children.flatMap(child => all(child))];
+  const resume = async () => { page.now += 5*60*1000; docEvents.visibilitychange(); await new Promise(resolve => setImmediate(resolve)); };
+  return {page,app,all,document,events,resume,text:() => all().map(n => n.textContent).filter(Boolean)};
+}
+test('an app brought back from the background reloads itself once onto a newer version, never under an open screen', async () => {
+  const same = await resumablePage(); await same.resume();
+  assert.equal(same.page.fetched, 1); assert.equal(same.page.reloads, 0, 'the same app stays put');
+  const away = await resumablePage(); away.page.offline = true; await away.resume();
+  assert.equal(away.page.reloads, 0, 'no network is not a new version');
+  const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
+  const p = await resumablePage({served:'bbbbbbbbbbbbbbbb',cubby:{settings:{feeds}}});
+  // With the feeds screen open (something may be half typed) it waits for the home screen.
+  p.all().find(n => n.tag==='button' && n.children.some(c => c.textContent==='Game feeds')).listeners.click();
+  await p.resume(); assert.equal(p.page.reloads, 0);
+  p.events.popstate(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.page.reloads, 1, 'back on the home screen it reloads');
+  // The reload did not bring the newer app (a host serving mixed copies): it does not spin.
+  await p.resume(); await p.resume(); assert.equal(p.page.reloads, 1);
+  p.document.visibilityState = 'hidden';
+  const hidden = await resumablePage({served:'bbbbbbbbbbbbbbbb'}); hidden.document.visibilityState = 'hidden'; hidden.events.pageshow(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(hidden.page.reloads, 0, 'never behind the grown-up’s back');
+});
+test('a Cubby that has not told its settings says it needs an update; one that has offers Game feeds', async () => {
+  const old = await resumablePage();
+  assert.ok(old.text().some(text => /needs an update before you can change its settings/.test(text)));
+  assert.ok(!old.text().includes('Game feeds'));
+  const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
+  const current = await resumablePage({cubby:{settings:{feeds}}});
+  assert.ok(current.text().includes('Game feeds'));
+  assert.ok(!current.text().some(text => /needs an update/.test(text)));
+  const pairing = await resumablePage({cubby:{confirmed:false}});
+  assert.ok(!pairing.text().some(text => /needs an update/.test(text)), 'not while still pairing');
+});

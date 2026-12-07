@@ -40,6 +40,13 @@ def build(output, archives=(), base_url=DEFAULT_ORIGIN, manifest_urls=None, regi
         public_site.build(site)
         # The phone companion has its own narrowly scoped install/offline shell.
         shutil.copytree(HERE / 'parents', site / 'parents')
+        # What this copy of the phone app is. An open app compares it with the one it
+        # loaded to learn a newer app is out, and reloads itself when nothing is open.
+        shell = [*sorted(p for p in (site / 'parents').rglob('*') if p.is_file()),
+                 site / 'runtime/core/link.js', site / 'runtime/core/game-feeds.js']
+        stamp = hashlib.sha256(b''.join(
+            p.relative_to(site).as_posix().encode() + b'\0' + p.read_bytes() for p in shell)).hexdigest()[:16]
+        (site / 'parents/shell.js').write_text("window.CubbyShell='" + stamp + "';\n")
         # A catalog can discover a game whose publisher owns its live release
         # pointer. Installed game bytes remain pinned, validated and offline.
         urls = manifest_urls if manifest_urls is not None else default_manifest_urls()
