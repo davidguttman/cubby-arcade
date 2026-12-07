@@ -122,14 +122,15 @@ export includes both catalogs and validates their metadata before replacing the
 previous export; no separate backend is needed.
 
 Publish and verify the game's HTTPS release manifest and payloads before adding
-its listing. For a beta-only game, add it only to `beta-catalog.yaml`; it must not
-also appear in stable. Future beta releases update the manifest URL that beta's
-listing points to. When ready for everyone, add the listing to `catalog.yaml`.
-If stable and beta builds coexist, use separate game IDs: Cubby shares installed
-packages and pins each installed ID to its original feed, so two listings with
-the same ID are not two independently installed channels. Keep the beta listing
-available for existing beta installs until they can intentionally uninstall and
-reinstall from stable; saves remain on the device.
+its listing. A game may be listed in beta alone, or in both lists under the same
+ID. A game installed from beta is beta's own copy: it installs beside the stable
+one, updates only from beta's listing and keeps its own saves. Future beta
+releases update the manifest URL that beta's listing points to. When ready for
+everyone, add the listing to `catalog.yaml`. That is a separate install with a
+fresh save: progress made in the beta copy stays with the beta copy, so keep the
+beta listing while players still have it installed. A game installed from beta
+before Cubby 0.61.0 keeps its plain name and its saves; stable's listing of the
+same ID then installs beside it as its own copy.
 
 To opt in, select your player, open the gear, pass the adult check, then open
 **Game feeds** and enable **Cubby Beta**. The face/name at the top identifies the
