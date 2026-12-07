@@ -70,6 +70,69 @@ class DeviceIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'network identity'):
             production_image.validate_binding(plan)
 
+    def test_a_unit_from_before_identities_makes_its_own_once_beside_the_releases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for record in (None, {'device_cid': 'b'*32, 'media_identities': {}}):  # no image record at all; a bound one with no identity
+                cubby = Path(directory)/('bound' if record else 'bare')
+                cubby.mkdir()
+                if record:
+                    (cubby/'image-provenance').mkdir()
+                    (cubby/'image-provenance/device.json').write_text(json.dumps(record))
+                    before = (cubby/'image-provenance/device.json').read_bytes()
+                self.assertIsNone(identity.stored_identity(cubby))
+                first = identity.ensure_unit_identity(cubby)
+                self.assertRegex(first['serial'], r'^CB-[0-9A-F]{12}$')
+                self.assertEqual(json.loads((cubby/'identity/device.json').read_text()), first)
+                (cubby/'state').mkdir()
+                (cubby/'state').rmdir()  # Handoff clears state; the identity is not in it.
+                (cubby/'current').symlink_to('releases/next-version')
+                with patch.object(identity, 'new_identity', side_effect=AssertionError('regenerated')):
+                    self.assertEqual(identity.ensure_unit_identity(cubby), first)
+                if record:  # The audited record is never written at run time.
+                    self.assertEqual((cubby/'image-provenance/device.json').read_bytes(), before)
+
+    def test_an_identity_the_image_carries_wins_and_a_bad_one_is_never_papered_over(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cubby = Path(directory)
+            (cubby/'image-provenance').mkdir()
+            carried = identity.new_identity()
+            (cubby/'image-provenance/device.json').write_text(json.dumps({'device_cid': None, 'network_identity': carried}))
+            with patch.object(identity, 'new_identity', side_effect=AssertionError('regenerated')):
+                self.assertEqual(identity.ensure_unit_identity(cubby), carried)
+            self.assertFalse((cubby/'identity').exists())
+            (cubby/'image-provenance/device.json').write_text(json.dumps({'device_cid': 'b'*32, 'network_identity': {'serial': 'CB-ABCDEF123456', 'hostname': 'wrong'}}))
+            with self.assertRaises(ValueError):
+                identity.ensure_unit_identity(cubby)
+            self.assertFalse((cubby/'identity').exists())
+            (cubby/'image-provenance/device.json').unlink()
+            (cubby/'identity').symlink_to(directory)
+            with self.assertRaisesRegex(ValueError, 'symlink'):
+                identity.ensure_unit_identity(cubby)
+
+    def test_starting_publishes_the_serial_to_the_launcher_and_names_an_unnamed_unit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cubby, state, calls, name = Path(directory)/'cubby', Path(directory)/'cubby/state', [], ['stock']
+            state.mkdir(parents=True)
+            def run(command, **options):
+                calls.append(command)
+                if command[0] == '/usr/bin/hostname': name[0] = command[1]
+            unit = identity.start(state, cubby, run=run, current=lambda: name[0])
+            self.assertEqual(json.loads((state/'device-identity.json').read_text()), unit)
+            self.assertEqual([command[0] for command in calls], ['/bin/sh', '/usr/bin/hostname', '/usr/bin/avahi-set-host-name'])
+            self.assertEqual(calls[0][-1], unit['hostname'])
+            self.assertIn('set_setting system.hostname "$1"', calls[0][2])
+            # Already named (by the boot service, or by an earlier start): nothing is run again.
+            calls.clear()
+            self.assertEqual(identity.start(state, cubby, run=run, current=lambda: name[0]), unit)
+            self.assertEqual(calls, [])
+            # A unit that cannot be renamed still shows its serial.
+            (state/'device-identity.json').unlink()
+            def refuse(command, **options): raise OSError('read-only')
+            self.assertEqual(identity.start(state, cubby, run=refuse, current=lambda: 'stock'), unit)
+            self.assertEqual(json.loads((state/'device-identity.json').read_text())['serial'], unit['serial'])
+            with self.assertRaises(ValueError):
+                identity.apply_hostname('cubby-x; reboot', run=run, current=lambda: 'stock')
+
     def test_service_orders_after_stock_config_and_before_hostname_and_dhcp(self):
         unit = (ROOT/'rocknix/device/cubby-device-identity.service').read_text()
         self.assertIn('DefaultDependencies=no', unit)

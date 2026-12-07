@@ -449,6 +449,23 @@ def start_power(server, state_dir):
     threading.Thread(target=run, daemon=True).start()
 
 
+def start_identity(state):
+    """Every unit knows which one it is, including ones installed before the boot service that names them."""
+    here = Path(__file__).resolve()
+    candidates = [here.parents[1] / 'runtime/native/rg353v/device/identity.py', here.with_name('device') / 'identity.py']
+    path = next((p for p in candidates if p.is_file()), None)
+    if not path:
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location('cubby_identity', path)
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        return identity.start(state)
+    except Exception as error:
+        print('Cubby identity did not start:', error, file=sys.stderr)
+        return None
+
+
 def start_management():
     """Legacy signed apps can opt provisioned units into native repair access."""
     here = Path(__file__).resolve()
@@ -486,6 +503,7 @@ def main():
         threading.Thread(target=bridge_to_guarded_updates, daemon=True).start()
         threading.Thread(target=install_boot_screen_once_confirmed, daemon=True).start()
         start_power(server, args.state)
+        threading.Thread(target=start_identity, args=(args.state,), daemon=True).start()
         # chroot-run terminates this helper when its browser exits. Reap the
         # optional listener too, rather than leaving an orphan on each restart.
         previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

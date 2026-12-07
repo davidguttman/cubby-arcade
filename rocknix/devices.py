@@ -48,7 +48,7 @@ except Exception:
     found = re.search(r'/download/v([0-9.]+)/', read(base + '/current/release.json') or '')
     out['version'] = found.group(1) if found else None
 identity = None
-for path, key in ((base + '/image-provenance/device.json', 'network_identity'), (base + '/image-provenance/network-identity.json', None)):
+for path, key in ((base + '/image-provenance/device.json', 'network_identity'), (base + '/identity/device.json', None)):
     try:
         value = json.loads(read(path)); value = value[key] if key else value
         if isinstance(value, dict) and isinstance(value.get('serial'), str): identity = value; break
