@@ -10,3 +10,32 @@
     - https://linecutter.david.app/store/line-cutter/manifest.json
   artwork: https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/cover.png
   attract: https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/trailer-handheld.webm
+- id: good-bribes-only
+  ages: "4–7"
+  kind: app
+  added: "2026-11-11"
+  web_url: https://goodbribesonly.cubbyarcade.com/
+  tagline: Earn coins and spin a prize wheel.
+  teaches: letter recognition
+  title: Good Bribes Only
+  manifest_url: https://goodbribesonly.cubbyarcade.com/arcade/manifest.json
+  moved_from:
+    - https://goodbribesonly.david.app/arcade/manifest.json
+  artwork: https://goodbribesonly.cubbyarcade.com/discovery/cover.png
+  attract: https://goodbribesonly.cubbyarcade.com/discovery/trailer.webm
+  media:
+    thumbnail:
+      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-good-bribes-only-artwork-767cf040236f-W.jpg
+      size: 7263
+      sha256: 300fc41f4ede728feb9b8c70bb4915699f7f212e208525362916c27ba444e523
+      source_sha256: 767cf040236f2e8dd33332415a3507a571c87afdc7214b16dfbfa803e51ee017
+    artwork:
+      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-good-bribes-only-artwork-767cf040236f-W.jpg
+      size: 38942
+      sha256: 9f500ad0a656c1f85451af79574760183914a50ea7d343b108341286e021c78f
+      source_sha256: 767cf040236f2e8dd33332415a3507a571c87afdc7214b16dfbfa803e51ee017
+    attract:
+      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-good-bribes-only-attract-fe68e098e6ba-d.webm
+      size: 1740249
+      sha256: 4594d6b2b1ed56a96993de3f7f7c8e86e3bb2ecb9d9c6f56993218da1d42c785
+      source_sha256: fe68e098e6ba593551c06dccb967f8feebbe2ee71c0b14056b391b7bdcee28e5
