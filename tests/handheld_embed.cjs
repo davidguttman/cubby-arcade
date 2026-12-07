@@ -86,6 +86,16 @@ test('audio contexts and playing media are suspended and inactive play cannot le
  f.send({event:'active',active:false});assert.equal(media.paused,true);assert.ok(pauses);await context.resume();assert.equal(resumed,1);
 });
 
+test('a game that retries resume until its context runs cannot hang the page while the embed is away',{timeout:5000},async()=>{
+ const f=fixture();
+ f.win.AudioContext=class {constructor(){this.state='suspended';}suspend(){this.state='suspended';return Promise.resolve();}resume(){this.state='running';return Promise.resolve();}};
+ installHost(f.win);const context=new f.win.AudioContext();let asks=0;
+ // As a released game does it: ask, and ask again when the context is still not running.
+ const sync=()=>{if(context.state!=='suspended')return;asks++;context.resume().then(()=>{if(context.state==='suspended')sync();});};
+ sync();await new Promise(done=>setTimeout(done,30));assert.ok(asks<=2,'the page got a turn: '+asks+' asks');
+ f.send({event:'active',active:true});await new Promise(done=>setTimeout(done,150));assert.equal(context.state,'running');
+ const settled=asks;await new Promise(done=>setTimeout(done,150));assert.equal(asks,settled,'no more asks once it runs');
+});
 test('active audio resume and media play report autoplay rejection without swallowing it',async()=>{
  const f=fixture(),error=new DOMException('A direct gesture is required','NotAllowedError');
  f.win.AudioContext=class {constructor(){this.state='suspended';}suspend(){return Promise.resolve();}resume(){return Promise.reject(error);}};

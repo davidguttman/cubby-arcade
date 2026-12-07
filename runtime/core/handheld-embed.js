@@ -56,7 +56,9 @@
    win[name]=new Proxy(Native,{construct(Target,args){
     const context=Reflect.construct(Target,args),resume=context.resume.bind(context),suspend=context.suspend.bind(context);
     const record={context,wanted:context.state==='running',resume,suspend};contexts.add(record);
-    context.resume=()=>{record.wanted=true;return active?resume().catch(reportAudioFailure):Promise.resolve();};
+    // Away, a resume is only remembered. It settles on a timer, never at once: a game that
+    // asks again until its context runs would otherwise loop without yielding and hang the page.
+    context.resume=()=>{record.wanted=true;return active?resume().catch(reportAudioFailure):new Promise(done=>win.setTimeout(done,100));};
     context.suspend=()=>{record.wanted=false;return suspend();};
     if(!active)suspend().catch(()=>{});
     return context;
