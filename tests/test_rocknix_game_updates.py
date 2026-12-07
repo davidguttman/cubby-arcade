@@ -1,7 +1,9 @@
 """The handheld's half of game updates: real server, real downloads, real version switches."""
+import hashlib
 import http.client
 import http.server
 import json
+import shutil
 import subprocess
 from pathlib import Path
 import tempfile
@@ -120,25 +122,67 @@ class GameUpdates(unittest.TestCase):
                                     cwd=ROOT, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
+        versions = lambda games: {game['id']: game['version'] for game in games}
         with patch.object(device.catalog, 'download', side_effect=routed):
-            self.assertEqual(run('install')[0]['version'], '1')
+            # The other feed's copy: its own key, the game's own id, served under the key.
+            installed = run('install')
+            self.assertEqual(len(installed), 1)
+            copy = installed[0]['id']
+            self.assertRegex(copy, r'^demo~[a-f0-9]{12}$')
+            self.assertEqual((installed[0]['game'], installed[0]['version']), ('demo', '1'))
+            self.assertTrue(installed[0]['entrypoint'].startswith('/games/' + copy + '/'))
+            self.assertEqual(self.request('GET', installed[0]['artwork'])[0], 200)
+            self.assertTrue((self.state.games / copy / 'current' / 'manifest.json').is_file())
+            # The home store's game of the same id installs beside it under the plain name.
+            both = run('both')
+            self.assertEqual(versions(both), {copy: '1', 'demo': '9'})
+            plain = next(game for game in both if game['id'] == 'demo')
+            self.assertTrue(plain['entrypoint'].startswith('/games/demo/'))
+            self.assertEqual(self.request('GET', plain['artwork'])[0], 200)
+            # Each follows only its own feed.
             self.publisher.publish('2')
             self.publisher.requests.clear()
-            self.assertEqual(run('reorder')[0]['version'], '2')
+            self.assertEqual(versions(run('reorder')), {copy: '2', 'demo': '9'})
             self.assertIn('/manifest.json', self.publisher.requests)
-            self.assertNotIn('/first.json', self.publisher.requests)
             self.publisher.publish('3')
             for mode in ['disable', 'remove']:
                 self.publisher.requests.clear()
-                self.assertEqual(run(mode), [])
-                self.assertEqual(device.packages.library(self.state.games)[0]['version'], '2')
+                self.assertEqual(versions(run(mode)), {'demo': '9'})
+                self.assertEqual(versions(device.packages.library(self.state.games)), {copy: '2', 'demo': '9'})
                 self.assertNotIn('/manifest.json', self.publisher.requests)
             del self.publisher.documents['/other-catalog']
-            self.assertEqual(run('offline')[0]['version'], '2')
-            self.assertEqual(run('replace')[0]['version'], '9')
+            self.assertEqual(versions(run('offline')), {copy: '2', 'demo': '9'})
+            # Removing the copy leaves the plain install, its files and its pin.
+            self.assertEqual(versions(run('uninstall-copy')), {'demo': '9'})
+            self.assertFalse((self.state.games / copy).exists())
+            self.assertEqual(versions(run('replace')), {'demo': '9'})
         restarted = State(ROOT, self.state.data)
         saved = restarted.read_feed_state()
         self.assertEqual(saved['sources']['demo']['feed_url'], 'https://play.cubbyarcade.com/catalog')
+        # Plain names only where an earlier Cubby reads them; no copy is left pinned.
+        self.assertEqual(list(saved['sources']), ['demo'])
+        self.assertEqual(saved['copies'], {})
+
+    def test_an_earlier_cubby_skips_a_copy_it_cannot_name(self):
+        # After a rollback the games directory may hold a copy under its key. The check an
+        # earlier Cubby made (release id must equal the directory name) hides it, unharmed.
+        release = self.state.games / 'demo~0123456789ab' / 'releases' / '1'
+        release.mkdir(parents=True)
+        (release / 'play.html').write_text('x')
+        (release / 'art.svg').write_text('<svg/>')
+        files = {name: hashlib.sha256((release / name).read_bytes()).hexdigest() for name in ('play.html', 'art.svg')}
+        (release / 'manifest.json').write_text(json.dumps({'schema_version': 1, 'id': 'demo', 'version': '1', 'runtime': 'web',
+                                                           'entrypoint': 'play.html', 'artwork': 'art.svg', 'files': files}))
+        (release.parent.parent / 'current').symlink_to('releases/1')
+        listed = device.packages.library(self.state.games)
+        self.assertEqual([(game['id'], game['game']) for game in listed], [('demo~0123456789ab', 'demo')])
+        earlier = [game for game in listed if game['game'] == game['id']]
+        self.assertEqual(earlier, [], 'the earlier rule lists nothing for this directory')
+        # A directory whose name is no key, or names another game, is never listed.
+        for name in ('demo~bad', 'other~0123456789ab'):
+            other = self.state.games / name
+            shutil.copytree(self.state.games / 'demo~0123456789ab', other, symlinks=True)
+        self.assertEqual([game['id'] for game in device.packages.library(self.state.games)], ['demo~0123456789ab'])
 
     def test_new_release_replaces_the_installed_one(self):
         self.publisher.publish('1.0.0')
