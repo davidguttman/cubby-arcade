@@ -172,7 +172,7 @@
         newName.focus();
       });
       const remove = add(tools, 'button', 'Remove', 'quiet feed-remove'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove ' + feed.name);
-      remove.addEventListener('click', () => { if (win.confirm('Remove ' + feed.name + ' from this Cubby? Games already on it stay.')) change(feeds.filter((_, i) => i !== index)); });
+      remove.addEventListener('click', () => { const who = feedPlayers(cubbyNow() || {}).find(each => each.id === player)?.name; if (win.confirm('Remove ' + feed.name + (who ? ' from ' + who + '’s feeds' : '') + '? Games already on the Cubby stay.')) change(feeds.filter((_, i) => i !== index)); });
     }
     function draw() {
       if (editing) return;   // keep what is being typed; the list catches up on Save or Cancel
