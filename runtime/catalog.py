@@ -236,13 +236,23 @@ def load(url, developer=False):
         return validate_registry(document, developer) if isinstance(document, list) else validate(document, developer)
 
 
-def install_entry(entry, root=packages.GAMES, developer=False, update=False):
+def install_name(entry, key):
+    """Where an entry installs: its own id, or the key the hub gave for this copy."""
+    if key is None:
+        return entry['id']
+    if packages.game_of(key) != entry['id']:
+        raise ValueError('Entry is not the game this install names')
+    return key
+
+
+def install_entry(entry, root=packages.GAMES, developer=False, update=False, key=None):
     entry = resolve_entry(entry, developer)
     root = Path(root)
-    if update and not any(item['id'] == entry['id'] for item in packages.library(root)):
+    name = install_name(entry, key)
+    if update and not any(item['id'] == name for item in packages.library(root)):
         raise ValueError('Update requires an installed game; use install first')
     if entry.get('schema_version') == 2:
-        return install_files(entry, root, developer)
+        return install_files(entry, root, developer, name)
     with tempfile.TemporaryDirectory(prefix='hub-download-') as temporary:
         archive = Path(temporary) / 'game.zip'
         download(entry['url'], archive, entry['size'], developer, entry['size'], entry['sha256'])
@@ -257,7 +267,7 @@ def install_entry(entry, root=packages.GAMES, developer=False, update=False):
             raise ValueError('Release/package runtime or entrypoint mismatch')
         if 'companion' in entry and manifest.get('companion') != entry['companion']:
             raise ValueError('Release/package companion mismatch')
-        return packages.install(archive, root)
+        return packages.install(archive, root, name)
 
 
 def read_inventory(root, directory):
@@ -276,14 +286,14 @@ def comparable_inventory(document):
             for key in ('schema_version', 'id', 'version', 'runtime', 'entrypoint', 'artwork', 'attract', 'screenshots', 'companion', 'files')}
 
 
-def install_files(release, root, developer=False):
+def install_files(release, root, developer=False, key=None):
     """Adult CLI installation; callers must not update a running game."""
-    manifest = stage_files(release, root, developer)
-    activate_release(root, release['id'], release['version'])
+    manifest = stage_files(release, root, developer, key)
+    activate_release(root, install_name(release, key), release['version'])
     return manifest
 
 
-def stage_entry(entry, root, developer=False):
+def stage_entry(entry, root, developer=False, key=None):
     """Download and verify a game's current file release without activating it.
 
     Returns its inventory, or None for a legacy ZIP release, which has no separate
@@ -293,15 +303,16 @@ def stage_entry(entry, root, developer=False):
     if release.get('schema_version') != 2:
         return None
     root = Path(root).absolute()
+    name = install_name(release, key)
     manifest = file_manifest.inventory(release)
     try:
-        current = root / release['id'] / 'releases' / release['version']
-        if ((root / release['id'] / 'current').resolve(strict=True) == current.resolve(strict=True)
+        current = root / name / 'releases' / release['version']
+        if ((root / name / 'current').resolve(strict=True) == current.resolve(strict=True)
                 and comparable_inventory(read_inventory(root, current)) == comparable_inventory(manifest)):
             return manifest
     except (ValueError, OSError):
         pass
-    return stage_files(release, root, developer)
+    return stage_files(release, root, developer, name)
 
 
 def activate_release(root, game_id, version):
@@ -315,13 +326,13 @@ def activate_release(root, game_id, version):
         selector.unlink(missing_ok=True)
 
 
-def stage_files(release, root, developer=False):
+def stage_files(release, root, developer=False, key=None):
     file_manifest.validate(release, release['id'], developer)
     root = Path(root).absolute()
     file_manifest.no_symlinks(root, root)
     root.mkdir(parents=True, exist_ok=True)
     manifest = file_manifest.inventory(release)
-    game = root / release['id']
+    game = root / install_name(release, key)
     releases = game / 'releases'
     target = releases / release['version']
     file_manifest.no_symlinks(root, target)
@@ -396,7 +407,7 @@ def stage_files(release, root, developer=False):
 
 
 def remove(game_id, root=packages.GAMES):
-    if not isinstance(game_id, str) or not ID.fullmatch(game_id):
+    if not isinstance(game_id, str) or not packages.KEY.fullmatch(game_id):
         raise ValueError('Invalid game id')
     root = Path(root)
     game = root / game_id

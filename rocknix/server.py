@@ -125,7 +125,7 @@ class State:
                 manifest = packages.validate_manifest(json.loads((release / 'manifest.json').read_text()))
                 media = {}
                 for offer in offers:
-                    if offer['id'] != game['id']:
+                    if offer['id'] != game['game']:
                         continue
                     for name, item in offer.get('media', {}).items():
                         source = manifest.get('attract' if name == 'attract' else 'artwork')
@@ -262,8 +262,10 @@ class State:
             self.fetched_feeds[url] = entries
         return entries
 
-    def selected_offer(self, game_id, offer):
-        if not isinstance(offer, dict) or offer.get('id') != game_id:
+    def selected_offer(self, key, offer):
+        # key is what the hub calls this install; the offer is for the game it names.
+        game_id = packages.game_of(key)
+        if not isinstance(offer, dict) or offer.get('id') != game_id or offer.get('_key', key) != key:
             raise ValueError('Invalid selected offer')
         feed_entries([offer])
         source = offer.get('_source')
@@ -277,15 +279,15 @@ class State:
             raise ValueError('Game source not offered')
         return offer.copy()
 
-    def install(self, entry):
+    def install(self, entry, key=None):
         """Download and verify now; switch versions only outside gameplay."""
-        game_id = entry['id']
+        game_id = entry['id'] if key is None else key
         try:
             with self.lock:
                 self.status[game_id] = {'phase': 'downloading'}
-            manifest = catalog.stage_entry(entry, self.games, developer=self.developer)
+            manifest = catalog.stage_entry(entry, self.games, developer=self.developer, key=game_id)
             if manifest is None:
-                self.install_legacy(entry)
+                self.install_legacy(entry, game_id)
                 return
             with self.lock:
                 self.pending[game_id] = manifest['version']
@@ -301,19 +303,19 @@ class State:
             with self.lock:
                 self.busy = False
 
-    def install_legacy(self, entry):
+    def install_legacy(self, entry, key=None):
         """A ZIP release unpacks straight into place, so no game may run meanwhile."""
         with self.lock:
             if self.active_game:
                 raise ValueError('Game running; the next check retries')
             self.unpacking = True
         try:
-            result = catalog.install_entry(entry, self.games, developer=self.developer)
+            result = catalog.install_entry(entry, self.games, developer=self.developer, key=key)
         finally:
             with self.lock:
                 self.unpacking = False
         with self.lock:
-            self.status[entry['id']] = {'phase': 'installed', 'version': result['version']}
+            self.status[entry['id'] if key is None else key] = {'phase': 'installed', 'version': result['version']}
 
     def activate_pending(self):
         """Caller holds the lock. Launching takes it too, so a game can't start mid-switch."""
@@ -637,7 +639,7 @@ class Handler(assets.Handler):
                     or ('update' in request and request['update'] is not True)):
                 raise ValueError('Invalid game request')
             game_id = request['id']
-            if not isinstance(game_id, str) or not catalog.ID.fullmatch(game_id):
+            if not isinstance(game_id, str) or not packages.KEY.fullmatch(game_id):
                 raise ValueError('Invalid ID')
             with self.state.lock:
                 if self.state.onboarding_required:
@@ -656,7 +658,7 @@ class Handler(assets.Handler):
                         raise ValueError('Unknown publisher')
                     self.state.busy = True
                     self.state.status[game_id] = {'phase': 'checking'}
-                    threading.Thread(target=self.state.install, args=(entry,), daemon=True).start()
+                    threading.Thread(target=self.state.install, args=(entry, game_id), daemon=True).start()
                     self.json_response({'accepted': True}, 202)
                 else:
                     catalog.remove(game_id, self.state.games)

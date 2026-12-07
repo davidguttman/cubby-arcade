@@ -16,6 +16,19 @@ GAMES = Path('/var/lib/handheld/games')
 MAX_BYTES = 128 * 1024 * 1024
 
 
+# What a Cubby calls one installed game: its id, or for a second feed's copy of the
+# same game the id, '~' and that feed's mark. runtime/core/game-feeds.js works keys
+# out; here a key is only the directory a game lives in and the name it is served
+# under. The release inside is always the game the key names.
+KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,79}(?:~[a-f0-9]{12})?')
+
+
+def game_of(key):
+    if not isinstance(key, str) or not KEY.fullmatch(key):
+        raise ValueError('Invalid game id')
+    return key.split('~')[0]
+
+
 def safe_path(value):
     if not isinstance(value, str) or not value or '\\' in value:
         raise ValueError('Invalid package path')
@@ -49,7 +62,7 @@ def validate_manifest(manifest):
     return manifest
 
 
-def install(package, root=GAMES):
+def install(package, root=GAMES, key=None):
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.install-', dir=root) as temporary:
@@ -79,7 +92,9 @@ def install(package, root=GAMES):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
             (stage / 'manifest.json').write_bytes(manifest_bytes)
-        game = root / manifest['id']
+        if key is not None and game_of(key) != manifest['id']:
+            raise ValueError('Package is not the game this install names')
+        game = root / (manifest['id'] if key is None else key)
         releases = game / 'releases'
         releases.mkdir(parents=True, exist_ok=True)
         release = releases / manifest['version']
@@ -111,10 +126,12 @@ def library(root=GAMES):
             if not release.is_relative_to((game.parent / 'releases').resolve()):
                 continue
             manifest = validate_manifest(json.loads((release / 'manifest.json').read_text()))
-            if manifest['id'] != game.parent.name:
+            # id is what this Cubby calls the install; game is the game's own id.
+            key = game.parent.name
+            if manifest['id'] != game_of(key):
                 continue
-            base = '/games/' + manifest['id'] + '/'
-            result.append({k: manifest[k] for k in ('id', 'version', 'runtime')} | {
+            base = '/games/' + key + '/'
+            result.append({'id': key, 'game': manifest['id']} | {k: manifest[k] for k in ('version', 'runtime')} | {
                 'entrypoint': base + manifest['entrypoint'],
                 'artwork': base + manifest['artwork'],
                 **({'companion': manifest['companion']} if 'companion' in manifest else {}),
