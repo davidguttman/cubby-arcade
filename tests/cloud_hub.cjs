@@ -79,9 +79,9 @@ test('shared feed catalogs change independently of shell; invalid/offline retain
   const shell=fixture('unchanged');let offers=[],requests=[];
   const fetch=async(url,options)=>{requests.push([new URL(url).pathname,options]);return new URL(url).pathname==='/catalog'?new Response(JSON.stringify(offers)):transport(shell)(url);};
   const hub=new CloudHub(root,{fetch});await hub.refresh();const directory=hub.directory,io=new FeedIO(path.join(root,'feeds.json'),{fetch}),feeds=manager(io);requests=[];offers=[entry('one')];
-  assert.deepEqual((await feeds.catalog()).map(({_source,...entry})=>entry),offers);
-  offers=[entry('two')];assert.deepEqual((await feeds.catalog()).map(({_source,...entry})=>entry),offers);
-  offers=[{...entry('bad'),manifest_url:'file:///bad'}];assert.deepEqual((await feeds.catalog()).map(({_source,...entry})=>entry),[entry('two')]);
+  assert.deepEqual((await feeds.catalog()).map(({_source,_key,...entry})=>entry),offers);
+  offers=[entry('two')];assert.deepEqual((await feeds.catalog()).map(({_source,_key,...entry})=>entry),offers);
+  offers=[{...entry('bad'),manifest_url:'file:///bad'}];assert.deepEqual((await feeds.catalog()).map(({_source,_key,...entry})=>entry),[entry('two')]);
   offers=[];assert.deepEqual(await feeds.catalog(),[]);
   assert.equal(hub.directory,directory);assert.equal((await hub.read('/')).toString(),'unchanged');assert.equal((await hub.read('/catalog')).toString(),'[]');
   assert.ok(requests.every(([name,opts])=>name==='/catalog'&&opts.cache==='no-store'&&opts.redirect==='error'));

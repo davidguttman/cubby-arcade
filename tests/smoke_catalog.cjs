@@ -18,7 +18,8 @@ test('native smoke offers survive repeated catalog refreshes through validated d
   await setCatalog(io,{setCatalog:entries=>installed=entries},[entry]);
   assert.deepEqual(installed,[entry]);assert.deepEqual(original,[]);
   installed=[]; // The native registry is replaceable; discovery cannot depend on its old array.
-  const expected={...entry,_source:{feed_url:DEFAULT_URL,manifest_url:entry.manifest_url}};
+  // The hub's entry: its id is what this Cubby calls the install, `game` the game's own id.
+  const expected={...entry,_source:{feed_url:DEFAULT_URL,manifest_url:entry.manifest_url},_key:entry.id,game:entry.id};
   assert.deepEqual(await p.catalog(),[expected]);
   assert.deepEqual(await p.catalog(),[expected]);
   await assert.rejects(io.fetch('https://cubby.david.app/other'),/Smoke offline/);
