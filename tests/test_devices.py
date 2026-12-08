@@ -55,6 +55,7 @@ class DevicesTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.sys = sysfs(self.root / 'sys', [('usb0', '1d6b', '0104', FOX), ('usb1', '1d6b', '0104', LEX), ('eth9', '0bda', '8153', 'dongle')])
         patch = mock.patch.object(devices, 'CONFIG', self.root / 'config')
+        self.assertFalse((self.root / 'sys/class/net/lo').exists())
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -116,13 +117,24 @@ class DevicesTest(unittest.TestCase):
 
     def test_ssh_runs_one_command_on_the_named_unit_and_refuses_a_name_that_fits_two(self):
         run, printed = Units(), []
-        self.assertEqual(devices.main(['--identity', '/key', 'ssh', 'lex', '--', 'uptime'], run=run, out=printed.append), 0)
+        self.assertEqual(devices.main(['--identity', '/key', 'ssh', 'lex', '--', 'uptime'], run=run, out=printed.append, sysfs=self.sys), 0)
         last = run.calls[-1]
         self.assertEqual(last[-2:], ['root@%s%%usb1' % PEER, 'uptime'])
         self.assertEqual(last[last.index('-p') + 1], '22')
-        self.assertEqual(devices.main(['--identity', '/key', 'ssh', 'dad'], run=run, out=printed.append), 2)
-        self.assertEqual(devices.main(['--identity', '/key', '--json'], run=run, out=printed.append), 0)
+        self.assertEqual(devices.main(['--identity', '/key', 'ssh', 'dad'], run=run, out=printed.append, sysfs=self.sys), 2)
+        self.assertEqual(devices.main(['--identity', '/key', '--json'], run=run, out=printed.append, sysfs=self.sys), 0)
         self.assertEqual([unit['usb_serial'] for unit in json.loads(printed[-1])], [FOX, LEX])
+
+
+class NoUnitsTest(unittest.TestCase):
+    def test_a_computer_with_nothing_plugged_in_says_so(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(devices, 'CONFIG', Path(directory) / 'config'):
+            empty, printed = Path(directory) / 'sys', []
+            (empty / 'class/net').mkdir(parents=True)
+            never = lambda command, **options: self.fail('nothing to reach: %r' % (command,))
+            self.assertEqual(devices.main(['--identity', '/key'], run=never, out=printed.append, sysfs=empty), 0)
+            self.assertEqual(printed, ['No Cubby is plugged in.'])
+            self.assertEqual(devices.main(['--identity', '/key', 'ssh', 'lex'], run=never, out=printed.append, sysfs=empty), 2)
 
 
 if __name__ == '__main__':

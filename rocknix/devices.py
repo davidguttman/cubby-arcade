@@ -211,7 +211,7 @@ def default_identity():
     return None
 
 
-def main(argv=None, run=subprocess.run, out=print):
+def main(argv=None, run=subprocess.run, out=print, sysfs=Path('/sys')):
     parser = argparse.ArgumentParser(prog='python -m rocknix.devices', description='Find and reach the Cubbies plugged into this computer.')
     parser.add_argument('--identity', type=Path, help='private key (default: $CUBBY_IDENTITY or ~/.config/cubby/identity)')
     parser.add_argument('--json', action='store_true', help='print what was found as JSON')
@@ -222,7 +222,7 @@ def main(argv=None, run=subprocess.run, out=print):
     shell.add_argument('command', nargs=argparse.REMAINDER, help='after --, a command to run there')
     args = parser.parse_args(argv)
     identity = args.identity or default_identity()
-    units = discover(identity, run=run)
+    units = discover(identity, sysfs, run)
     if args.action == 'ssh':
         try:
             unit = resolve(units, args.who)
