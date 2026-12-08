@@ -977,7 +977,10 @@ function mount(host){
  if(a==='select'||a==='nextView'||a==='previousView')return;
  const padKeys=Array.from(doc.activeElement?.closest?.('.gate-pad')?.querySelectorAll('button')||[]);
  if(padKeys.length){if(a==='pause'){gateSubmit?.();return;}if(['left','right','up','down'].includes(a)){const i=padKeys.indexOf(doc.activeElement),row=i-i%3;if(a==='up'&&i<3)tabs.options.focus();else padKeys[a==='left'?row+(i+2)%3:a==='right'?row+(i+1)%3:a==='up'?i-3:(i+3)%12]?.focus();return;}}
- const active=doc.activeElement;
+ // The highlighted game is where input starts when nothing in the hub holds focus. A page that
+ // embeds the hub and owns the keyboard leaves it that way; A must still play what is highlighted.
+ let active=doc.activeElement;
+ if((!active||active===doc.body)&&state.view!=='options'&&!(state.view==='store'&&!state.detail&&body.classList.contains('all-owned'))){const card=selectedCard();if(card){card.focus({preventScroll:true});active=card;}}
  if(active?.classList.contains('game-card')&&(a==='left'||a==='right')){
   const i=cardIndexes.get(active);if(i!==undefined){const next=i+(a==='right'?1:-1),index=shelfCycle?(next+selectableCards.length)%selectableCards.length:next;selectableCards[index]?.focus({preventScroll:true});return;}
  }

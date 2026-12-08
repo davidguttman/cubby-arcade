@@ -401,6 +401,21 @@ for(const view of ['library','store'])for(const control of ['click','confirm','p
  if(view==='library')assert.equal(host.ownerDocument.defaultView.location.href,games[0].entrypoint);else assert.equal(installed,'offer-one');
  assert.equal(hub.state.view,view);
 });
+// An embedding page that owns the keyboard leaves the hub with no focused control.
+test('with no focus in the hub, A plays the highlighted game and the D-pad moves from it',async()=>{
+ const three=[games[0],{...games[0],id:'two',name:'Two',entrypoint:'/games/two/'},{...games[0],id:'three',name:'Three',entrypoint:'/games/three/'}];
+ for(const control of ['confirm','pause']){
+  const {host,hub,action}=mountedHub(three,[],{install:true});await settle();
+  const doc=host.ownerDocument,cards=host.querySelectorAll('.game-card');cards[1].focus();assert.equal(hub.state.detail.id,'two');
+  doc.activeElement=null;action(control);await settle();
+  assert.equal(doc.defaultView.location.href,'/games/two/','the highlighted game starts, not the first one');hub.dispose();
+ }
+ const {host,hub,action}=mountedHub(three,[],{install:true});await settle();
+ const doc=host.ownerDocument,cards=host.querySelectorAll('.game-card');cards[1].focus();
+ doc.activeElement=null;action('right');assert.equal(doc.activeElement,cards[2]);assert.equal(hub.state.detail.id,'three');
+ doc.activeElement=null;action('left');assert.equal(doc.activeElement,cards[1]);assert.equal(hub.state.detail.id,'two');
+ doc.activeElement=null;action('up');assert.equal(doc.activeElement,host.querySelectorAll('.view-tab')[0]);hub.dispose();
+});
 test('shoulders and Select never change pages; Up from a Library game reaches the top row',async()=>{
  const {host,hub,action}=mountedHub(games,[{...offers[0],id:'offer'}],{install:true});await settle();
  const doc=host.ownerDocument,card=host.querySelector('.is-selected');assert.equal(doc.activeElement,card);
