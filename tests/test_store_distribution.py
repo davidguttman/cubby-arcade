@@ -41,14 +41,14 @@ class StoreDistribution(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         web.default_registry()
 
-    def test_default_fallback_has_eight_offers_but_no_payloads(self):
+    def test_default_fallback_lists_every_offer_but_no_payloads(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = web.build(Path(tmp) / 'site', registry=web.default_registry())
             self.assertEqual(json.loads((site / 'library').read_text()), [])
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
-                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'good-bribes-only', 'spell-castle', 'waddle-wars', 'wonder-patch'])
+                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
             beta = json.loads((site / 'beta/catalog').read_text())
-            self.assertEqual([e['id'] for e in beta], ['line-cutter'])
+            self.assertEqual([e['id'] for e in beta], ['line-cutter', 'good-bribes-only'])
             # Adult marketing metadata is optional; its validation/round-trip
             # is covered by test_catalog_metadata. Keep discovery fields exact.
             marketing_fields = {'tagline', 'teaches', 'ages', 'web_url', 'kind', 'added'}
@@ -104,9 +104,9 @@ class StoreDistribution(unittest.TestCase):
             self.assertEqual(json.loads((site / 'library').read_text()), [])
             self.assertFalse((site / 'games').exists())
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
-                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'good-bribes-only', 'spell-castle', 'waddle-wars', 'wonder-patch'])
+                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
             self.assertEqual([e['id'] for e in json.loads((site / 'beta/catalog').read_text())],
-                             ['line-cutter'])
+                             ['line-cutter', 'good-bribes-only'])
             self.assertEqual((site / 'store/little-camp/1/little-camp-1.game.zip').read_bytes(), old.read_bytes())
             self.assertFalse((site / 'store/trail-mix').exists())
             self.assertTrue((site / 'store/line-cutter/1/line-cutter-1.game.zip').is_file())
