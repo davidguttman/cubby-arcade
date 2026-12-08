@@ -27,6 +27,22 @@
     options = options || {};
     const doc = options.document || globalThis.document;
     let storage = options.storage;
+    const DEVICE_NAME_KEY = 'cubby:name:v1';
+    function cleanDeviceName(value) {
+      if (typeof value !== 'string') throw Error('Invalid name');
+      const name = value.replace(/\s+/g, ' ').trim();
+      if (name.length > 40 || /[\x00-\x1f\x7f]/.test(name)) throw Error('Invalid name');
+      return name;
+    }
+    function deviceName() { try { return cleanDeviceName(storage?.getItem(DEVICE_NAME_KEY) || ''); } catch { return ''; } }
+    // An empty name is no name: the Cubby is "Cubby" again.
+    async function setDeviceName(value) {
+      const name = cleanDeviceName(value);
+      if (!storage) throw Error('Name storage unavailable');
+      if (name) storage.setItem(DEVICE_NAME_KEY, name); else storage.removeItem(DEVICE_NAME_KEY);
+      if (native.setDeviceName) await native.setDeviceName(name);
+      return name;
+    }
     if (!storage) { try { storage = globalThis.localStorage; } catch (_) {} }
     const fetcher = options.fetch || globalThis.fetch;
     const native = options.bridge || {};
@@ -220,6 +236,11 @@
       // Physical inventory, before per-player feed visibility. Used by the paired companion.
       installedGames: rawLibrary,
       catalog,
+      // What a grown-up calls this Cubby, so two in one house can be told apart. A paired
+      // phone sets it. The page's storage holds it on every host; a host may keep a copy
+      // outside the page (native.setDeviceName) for its own screens and tools.
+      deviceName,
+      setDeviceName,
       feedConfig: feeds ? ()=>feeds.config(profile) : undefined,
       feedStatus: feeds ? ()=>feeds.status(profile) : undefined,
       // The feed a copy came from, as this player named it; null for a plain install. Two copies

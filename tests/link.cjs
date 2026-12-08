@@ -355,3 +355,34 @@ test('a game page knows its own plain id, also when it is a second feed\'s copy 
   assert.equal(page('/games/good-bribes-only~nothex/index.html').game, null);
   assert.equal(page('/index.html').game, null);
 });
+
+test("a Cubby's own name, set from a paired phone, is the name it tells every phone", async () => {
+  const {createPlatform} = require('../runtime/core/platform.js');
+  const net = world(), storage = memoryStorage(), mirrored = [];
+  const platform = createPlatform({storage, document: {}, bridge: {setDeviceName: async name => { mirrored.push(name); }}});
+  // The Cubby's page as a host loads it: no name of its own yet, so it is "Cubby".
+  const cubby = await Link.install({document: {}, location: {pathname: '/native/index.html', search: '', protocol: 'https:'}, localStorage: storage, crypto: globalThis.crypto,
+    CubbyLinkOptions: {transport: net.transport(), setTimeout: () => {}, setInterval: () => null}}).ready;
+  // As the hub wires it: what a phone may see, and what it may change.
+  await cubby.setSettingsProvider(async () => ({name: platform.deviceName()}));
+  cubby.settings.onMessage(message => platform.setDeviceName(message.body.name.value));
+  const parent = device(net, 'parent'); await parent.link.start();
+  const room = await parent.link.acceptPairing(await cubby.beginPairing()); await settle();
+  assert.deepEqual([parent.link.pairings()[0].name, parent.link.pairings()[0].settings], ['Cubby', {name: ''}]);
+  // The phone app's rename: tell the Cubby, and show the new name here at once.
+  parent.link.settings.send({name: {value: "  Fox's   Buddy "}}, {to: room}); await parent.link.renamePairing(room, "Fox's Buddy"); await settle(); await settle();
+  assert.equal(platform.deviceName(), "Fox's Buddy");
+  assert.deepEqual(mirrored, ["Fox's Buddy"], 'the host keeps its own copy');
+  const told = parent.link.pairings()[0];
+  assert.deepEqual([told.name, told.ownName, told.label, told.settings], ["Fox's Buddy", "Fox's Buddy", "Fox's Buddy", {name: "Fox's Buddy"}]);
+  // The Cubby said the name back, so the phone lets go of its own copy: the next rename from any phone shows here.
+  await parent.link.renamePairing(room, ''); assert.deepEqual([parent.link.pairings()[0].name, parent.link.pairings()[0].label], ["Fox's Buddy", null]);
+  const second = device(net, 'parent'); await second.link.start();
+  await second.link.acceptPairing(await cubby.beginPairing()); await settle();
+  assert.equal(second.link.pairings()[0].name, "Fox's Buddy", 'a phone paired later hears it too');
+  // No name is "Cubby" again; a name that is not one short line is refused and changes nothing.
+  await platform.setDeviceName(''); assert.equal(platform.deviceName(), ''); assert.equal(storage.getItem('cubby:name:v1'), null);
+  await platform.setDeviceName('Car'); await assert.rejects(platform.setDeviceName('x'.repeat(41)), /Invalid name/); await assert.rejects(platform.setDeviceName(7), /Invalid name/);
+  assert.equal(platform.deviceName(), 'Car');
+  await cubby.dispose?.();
+});

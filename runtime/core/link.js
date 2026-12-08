@@ -133,7 +133,7 @@
     function pairing(room) { return load().pairings.find(item => item.room === room); }
     function status(room) { let value = live.get(room); if (!value) live.set(room, value = {open: false, present: false, offering: 0, tries: 0}); return value; }
     // `label` is what this device's owner calls the other one; `name` is what it calls itself.
-    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
+    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, label: item.label || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
       // A Cubby's own settings as it last told them, and which of this phone's changes it has dealt with.
       settings: item.settings || null, settingsDone: Array.isArray(item.done) ? [...item.done] : [], since: item.created}; }
     // One thing at a time: events from the transport and calls from the page share state.
@@ -546,9 +546,11 @@
         const agent = String(win.navigator?.userAgent || ''), kind = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android phone' : 'Phone';
         return {name: own || options.name || kind};
       }
-      if (!win.HandheldProfiles) return {name: options.name || 'Cubby'};
+      // A Cubby's own name, set by a grown-up from a paired phone (platform.setDeviceName).
+      let own = ''; try { own = String(storage.getItem('cubby:name:v1') || '').replace(/\s+/g, ' ').trim().slice(0, 40); } catch (_) {}
+      if (!win.HandheldProfiles) return {name: options.name || own || 'Cubby'};
       const registry = win.HandheldProfiles.readRegistry(storage);
-      return {name: options.name || 'Cubby', players: registry.profiles.map(p => ({id: p.id, name: p.name || win.HandheldProfiles.ANIMAL_NAMES[p.avatar] || '', avatar: p.avatar}))};
+      return {name: options.name || own || 'Cubby', players: registry.profiles.map(p => ({id: p.id, name: p.name || win.HandheldProfiles.ANIMAL_NAMES[p.avatar] || '', avatar: p.avatar}))};
     });
     let relay = options.relay || DEFAULT_RELAY; try { relay = storage.getItem(prefix(role) + 'relay') || relay; } catch (_) {}
     const ready = (async () => {

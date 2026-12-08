@@ -143,15 +143,15 @@ test('game controls open within the parent app using its existing link; live cha
   assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,2);
 });
 // The page as a phone runs it, with the hooks a resumed app fires.
-async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}} = {}) {
+async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}, linkExtra = {}, prompt} = {}) {
   function node(tag) { return {tag,children:[],textContent:'',remove(){},listeners:{},dataset:{},classList:{add(){},remove(){}},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; },focus() {}}; }
   const app=node('div'), events={}, docEvents={}, session=new Map(), page={served: served ?? shell, reloads: 0, fetched: 0, now: 1e6};
   const pairings=[{id:'first',name:'First Cubby',confirmed:true,connected:true,players:[{id:'p_first',name:'Lex',avatar:'cat'}],games:[],companions:[],settings:null,settingsDone:[],...cubby}];
-  const link={settings:{send:() => 'id', waiting:() => 0},pairings:() => pairings,onChange() { return () => {}; }};
+  const link={settings:{send:() => 'id', waiting:() => 0},pairings:() => pairings,onChange() { return () => {}; },...linkExtra};
   const document={getElementById:() => app,createElement:node,visibilityState:'visible',addEventListener(type,fn){docEvents[type]=fn;}};
   const window={CubbyShell:shell,HandheldGameFeeds:require('../runtime/core/game-feeds.js'),document,addEventListener(type,fn){events[type]=fn;},location:{origin:'https://cubby.example',pathname:'/parents/',hash:'',search:'',reload() { page.reloads++; }},
     localStorage:{getItem() { return null; },setItem() {}},sessionStorage:{getItem:k => session.get(k) ?? null,setItem:(k,v) => session.set(k,v)},history:{pushState() {},state:null},
-    CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},
+    CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt,
     fetch:async (path, options) => { assert.equal(path,'shell.js'); assert.equal(options.cache,'no-store'); page.fetched++; if (page.offline) throw Error('offline'); return {ok:true,text:async () => "window.CubbyShell='"+page.served+"';\n"}; }};
   const RealDate=Date; class Clock extends RealDate { static now() { return page.now; } }
   vm.runInNewContext(read('parents/pairing.js').toString(),{window,URL,URLSearchParams,navigator:{userAgent:'Android'}});
@@ -189,4 +189,33 @@ test('a Cubby that has not told its settings says what makes them appear; one th
   assert.ok(!current.text().some(text => /Settings show here once/.test(text)));
   const pairing = await resumablePage({cubby:{confirmed:false}});
   assert.ok(!pairing.text().some(text => /Settings show here once/.test(text)), 'not while still pairing');
+});
+
+test('naming a Cubby tells the Cubby when it can keep a name, and only this phone when it cannot', async () => {
+  async function rename(cubby, answer) {
+    const sent = [], renamed = [];
+    const p = await resumablePage({cubby, prompt: () => answer, linkExtra: {settings: {send: (body, to) => { sent.push([body, to]); return 'id'; }, waiting: () => 0}, renamePairing: (id, label) => { renamed.push([id, label]); }}});
+    const before = renamed.splice(0);
+    const title = p.all().find(n => n.listeners.click && n.children.some(c => c.textContent === '✎') && n.children.some(c => c.textContent === (cubby.name || 'First Cubby')));
+    title.listeners.click();
+    // The page runs in its own realm: compare what it sent by value.
+    return JSON.parse(JSON.stringify({sent, renamed, before}));
+  }
+  const feeds = {max:16,players:{p_first:[]}};
+  // A Cubby that says its name can be set: it is told, and this phone shows the new name at once.
+  let r = await rename({name:'Cubby',ownName:'Cubby',label:null,settings:{feeds,name:''}}, "  Fox's   Buddy ");
+  assert.deepEqual(r.sent, [[{name:{value:"Fox's Buddy"}}, {to:'first'}]]);
+  assert.deepEqual(r.renamed, [['first', "Fox's Buddy"]]);
+  // Back to no name of its own.
+  r = await rename({name:"Fox's Buddy",ownName:"Fox's Buddy",label:null,settings:{feeds,name:"Fox's Buddy"}}, '');
+  assert.deepEqual(r.sent, [[{name:{value:''}}, {to:'first'}]]);
+  // An older Cubby is only named on this phone, as before.
+  r = await rename({name:'Cubby',ownName:'Cubby',label:null,settings:{feeds}}, 'Kitchen');
+  assert.deepEqual([r.sent, r.renamed], [[], [['first', 'Kitchen']]]);
+  // Cancelled: nothing happens.
+  r = await rename({name:'Cubby',ownName:'Cubby',label:null,settings:{feeds,name:''}}, null);
+  assert.deepEqual([r.sent, r.renamed], [[], []]);
+  // The Cubby has said the name back: this phone lets go of its own copy without being asked.
+  r = await rename({name:"Fox's Buddy",ownName:"Fox's Buddy",label:"Fox's Buddy",settings:{feeds,name:"Fox's Buddy"}}, null);
+  assert.deepEqual(r.before, [['first', '']]);
 });

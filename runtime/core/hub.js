@@ -297,13 +297,19 @@ function mount(host){
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
   // from behind the question. Changes wait on the line until this hub is the page showing.
-  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings()}));link.settings.onMessage(message=>phoneSetting(message.body));}
+  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
+   // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
+   // computer): hand it over each time the hub opens, so a host that lost it has it again.
+   if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
   if(state.view==='options'&&settingsUnlocked&&!adult)renderOptions();});
  // One at a time and never under a save from the feeds page. A change the rules refuse is
  // dropped: the phone then shows what this Cubby really has.
  let phoneWork=Promise.resolve();
  function phoneSetting(body){
   const job=phoneWork.then(async()=>{
+   // This Cubby's name: the phone that sent it hears the new one in the announcement that follows.
+   const named=body?.name;
+   if(named&&typeof named==='object'){if(!disposed&&platform.setDeviceName)try{await platform.setDeviceName(named.value);}catch{}return;}
    const change=body?.feeds;if(disposed||!change||typeof change!=='object')return;
    while(feedBusy&&!disposed)await new Promise(done=>win.setTimeout(done,200));
    let result;try{result=await platform.setPlayerFeeds(change.player,change.config);}catch{return;}

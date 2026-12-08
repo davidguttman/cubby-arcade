@@ -242,8 +242,17 @@
     for (const cubby of cubbies) {
       const card = add(app, 'section', '', 'card'), top = add(card, 'div', '', 'top'), title = add(top, 'button', '', 'name'); title.type = 'button';
       add(title, 'span', cubby.name || 'Cubby'); add(title, 'span', '✎', 'pen'); title.setAttribute('aria-label', 'Rename ' + (cubby.name || 'Cubby'));
-      // A name of your own for each Cubby, so two in one house can be told apart. Kept on this phone.
-      title.addEventListener('click', () => { const next = win.prompt('Name this Cubby', cubby.name || 'Cubby'); if (next !== null) link.renamePairing(cubby.id, next.trim() === (cubby.ownName || '') ? '' : next); });
+      // A name for each Cubby, so two in one house can be told apart. A Cubby that can be
+      // named keeps it, so every phone, the Cubby's own updates page and a plugged-in computer
+      // show the same one; this phone shows it at once and lets go of its own copy when the
+      // Cubby says the name back. An older Cubby is only named on this phone.
+      if (cubby.label && cubby.label === cubby.ownName) link.renamePairing(cubby.id, '');
+      title.addEventListener('click', () => {
+        const next = win.prompt('Name this Cubby', cubby.name || 'Cubby'); if (next === null) return;
+        const name = next.replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (typeof cubby.settings?.name === 'string' && link.settings) try { link.settings.send({name: {value: name}}, {to: cubby.id}); } catch (_) {}
+        link.renamePairing(cubby.id, name === (cubby.ownName || '') ? '' : name);
+      });
       add(top, 'span', cubby.connected ? 'Connected' : cubby.confirmed ? 'Not in reach' : 'Pairing…', 'state' + (cubby.connected ? ' on' : ''));
       if (!cubby.confirmed) { add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); continue; }
       const players = add(card, 'ul', '', 'players');
