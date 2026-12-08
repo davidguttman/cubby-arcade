@@ -22,6 +22,8 @@
     readFeedState: () => request('/api/feeds/read', {}),
     writeFeedState: value => request('/api/feeds/write', value),
     fetchCatalog: url => request('/api/feeds/fetch', {url}),
+    // A copy outside the page, for the updates page and for tools on a plugged-in computer.
+    setDeviceName: name => request('/api/device-name', {name}),
     installStatus: status,
     async install(id, {offer} = {}) {
       await request('/api/install', offer ? {id,offer} : {id});

@@ -5,6 +5,7 @@ and direct game-frame requests cannot invoke the adult package-management API.
 """
 import http.server
 import hashlib
+import html
 import io
 import json
 import os
@@ -255,6 +256,35 @@ class State:
             temporary.write_bytes(encoded)
             temporary.replace(self.data / 'game-feeds.json')
 
+    def write_device_name(self, value):
+        """What a grown-up calls this Cubby (set from a paired phone). Kept with the
+        customer's own state: a handoff clears it with the players it names."""
+        name = device_name(value)
+        path = self.data / 'device-name.json'
+        with self.lock:
+            if name:
+                temporary = self.data / 'device-name.tmp'
+                temporary.write_text(json.dumps({'name': name}))
+                temporary.replace(path)
+            else:
+                path.unlink(missing_ok=True)
+        return name
+
+    def device_label(self):
+        """Name and serial, for a grown-up telling two units apart. Either may be missing."""
+        parts = []
+        try:
+            parts.append(device_name(json.loads((self.data / 'device-name.json').read_text())['name']))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        try:
+            serial = json.loads((self.data / 'device-identity.json').read_text())['serial']
+            if isinstance(serial, str) and re.fullmatch(r'CB-[0-9A-F]{12}', serial):
+                parts.append(serial)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return ' · '.join(part for part in parts if part)
+
     def fetch_feed(self, url):
         feed_url(url)
         entries = feed_entries(catalog.load(url))
@@ -426,6 +456,7 @@ class Handler(assets.Handler):
         if path in {'/adult/network', '/adult/updates'}:
             content = (self.state.app / ('rocknix/adult/updates.html' if path.endswith('updates') else 'rocknix/adult/network.html')).read_bytes().replace(
                 b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
+                    b'__DEVICE__', html.escape(self.state.device_label()).encode()).replace(
                     b'<head>', b'<head><script src="/rocknix/gamepad.js"></script>', 1).replace(
                     b'</head>', self.ready_script(self.state.adult_token)+b'</head>')
             self.range_length = None
@@ -623,6 +654,18 @@ class Handler(assets.Handler):
         if self.path == '/api/power':
             self.request_power()
             return
+        if self.path == '/api/device-name':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 1024:
+                    raise ValueError('Invalid name request size')
+                body = json.loads(self.rfile.read(size))
+                if not isinstance(body, dict) or set(body) != {'name'}:
+                    raise ValueError('Invalid name request')
+                self.json_response({'name': self.state.write_device_name(body['name'])})
+            except (ValueError, TypeError, OSError):
+                self.json_response({'error': 'invalid name'}, 400)
+            return
         if self.path.startswith('/api/feeds/'):
             self.feed_operation()
             return
@@ -765,6 +808,16 @@ def mark_ui_ready():
         (Path(os.environ.get('XDG_RUNTIME_DIR', '/run/host-runtime')) / 'cubby-ui-ready').touch()
     except OSError:
         pass
+
+
+def device_name(value):
+    """A short single line a person typed, or '' for no name."""
+    if not isinstance(value, str):
+        raise ValueError('Invalid device name')
+    name = ' '.join(value.split())
+    if len(name) > 40 or any(ord(char) < 32 or ord(char) == 127 for char in name):
+        raise ValueError('Invalid device name')
+    return name
 
 
 def app_version(state):
