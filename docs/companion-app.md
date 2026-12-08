@@ -57,6 +57,16 @@ an older Cubby says nothing and the card shows no settings.
   as waiting; after, it shows what the Cubby really has. The phone checks a change
   with `game-feeds.js` before sending, so a refusal means something changed meanwhile.
 
+A Cubby's own name rides the same line. A Cubby that can keep a name says so by
+telling it (`name` in its settings, an empty string when it has none), and the pen
+beside a card's title then sends `{name: {value}}` on `link.settings`. The hub keeps
+it through `platform.setDeviceName`: in the page's storage on every host
+(`cubby:name:v1`, which `link.js` reads for every announcement), and, where a host
+supplies `setDeviceName`, in a copy outside the page for that host's own screens. The
+phone shows the new name at once from its own label and drops that label when the
+Cubby says the name back, so a later rename from any phone shows on all of them. A
+Cubby that tells no `name` is only labelled on the phone that named it.
+
 To put another setting on the phone: add it to the object the hub gives
 `link.setSettingsProvider`, handle its key in `phoneSetting`, and give it a screen in
 `parents/parents.js`. Anything a phone may change must already sit behind the gear

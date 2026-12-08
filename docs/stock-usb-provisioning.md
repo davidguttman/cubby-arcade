@@ -72,6 +72,10 @@ release directories and customer state, so normal signed updates and clean
 handoff preserve it. An intentional full reflash creates a new identity. Do not
 clone a previously booted unit's disk or copy its provenance to another unit.
 
+A unit installed before this service existed has neither the record's network
+identity nor the service. It makes its own identity from a running release instead;
+see [which unit is which](rg353v-management.md#which-unit-is-which).
+
 For example, from the project root (replace the paths and commit):
 
 ```sh
