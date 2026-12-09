@@ -103,7 +103,6 @@ class NativeHost(base.NativeHost):
     def __init__(self, expected, proof, unit):
         super().__init__()
         self.expected=expected; self.proof=proof; self.unit=unit
-        self.owned_alarm=None
 
     def preflight(self):
         if not os.environ.get('INVOCATION_ID') or os.environ.get('SSH_CONNECTION'):
@@ -169,8 +168,6 @@ class NativeHost(base.NativeHost):
             text=self.log.read_text()
             if not text.startswith(initial): raise ValueError('power_log_rotation_lost_boundary')
             fresh=text[len(initial):]
-            alarm=self.alarm.read_text().strip()
-            if alarm: self.owned_alarm=alarm
             if suspended>3 and not self.closed(): raise ValueError('human_or_unknown_lid_wake_not_dark_proof')
             status=self.dark_status(mode) if 'dark wake battery=' in fresh else None
             if proof is None and status and policy_evidence(mode,suspended,before,self.counts(),fresh,status['accepted']):
@@ -195,13 +192,14 @@ class NativeHost(base.NativeHost):
         # The dry-run OFF state intentionally ignores keys. End that helper first,
         # then restore native display/audio without waiting 60s for its fallback.
         self.command('systemctl','stop','essway.service')
-        alarm=self.alarm.read_text().strip()
-        if alarm:
-            if not self.owned_alarm or alarm!=self.owned_alarm:
-                raise ValueError('unrecognized_alarm_preserved')
-            self.alarm.write_text('0')
         host=self.power.Host(dict(self.power.DEFAULTS))
         host.thaw(); host.light_up()
+        # Only the running power helper knows which alarm it armed. Merely
+        # observing a value cannot transfer that ownership to this probe.
+        # Successful runs recover through that helper and leave the alarm empty;
+        # any remaining alarm is preserved, even on a timeout or interruption.
+        if self.alarm.read_text().strip():
+            raise ValueError('unrecognized_alarm_preserved')
 
     def close(self):
         # Never base.close(): it must not clear another owner's alarm.

@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 PATH = Path(__file__).resolve().parents[1]/'rocknix/device/dark_wake_probe.py'
 
@@ -96,7 +97,55 @@ class RunTests(unittest.TestCase):
             self.assertTrue(result['passed']); self.assertTrue(result['simulated_battery'])
             self.assertFalse(result['physical_switch_verified']); self.assertFalse(h.settings.exists())
 
+    def test_foreign_alarm_fails_acceptance_but_restores_app_and_owned_settings(self):
+        m=self.module()
+        with tempfile.TemporaryDirectory() as tmp:
+            h=FakeHost(Path(tmp)); h.command=Mock()
+            awake=Mock(); h.power=Mock(DEFAULTS={}); h.power.Host.return_value=awake
+            def observe(mode):
+                h.alarm.write_text('12345')
+                return {'real_suspend':True}
+            h.observe=observe
+            h.restore=lambda:m.NativeHost.restore(h)
+            with self.assertRaisesRegex(ValueError,'unrecognized_alarm_preserved'):
+                m.run_probe(h,'resuspend')
+            self.assertEqual(h.alarm.read_text(),'12345')
+            self.assertFalse(h.settings.exists())
+            self.assertEqual(h.events,['preflight','restart','restart','close'])
+            awake.thaw.assert_called_once_with(); awake.light_up.assert_called_once_with()
+
 class ExtraGuards(unittest.TestCase):
+    def test_alarm_appearing_after_preflight_is_never_adopted_or_cleared(self):
+        m=DarkProbeTests().module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); alarm=root/'alarm'; alarm.write_text('12345')
+            log=root/'power.log'; log.write_text('')
+            h=object.__new__(m.NativeHost)
+            h.alarm=alarm; h.log=log
+            h.closed=lambda:False
+            h.command=Mock()
+            awake=Mock()
+            h.power=Mock(DEFAULTS={}); h.power.Host.return_value=awake
+            # An alarm appeared after the empty preflight check. Observing it
+            # supplies no evidence of ownership, even if it looks plausible.
+            with patch.object(m.time,'sleep',side_effect=TimeoutError('end observation')):
+                with self.assertRaises(TimeoutError): h.observe('resuspend')
+            with self.assertRaisesRegex(ValueError,'unrecognized_alarm_preserved'):
+                h.restore()
+            self.assertEqual(alarm.read_text(),'12345')
+            h.command.assert_called_once_with('systemctl','stop','essway.service')
+            awake.thaw.assert_called_once_with()
+            awake.light_up.assert_called_once_with()
+
+    def test_empty_alarm_restores_without_writing_it(self):
+        m=DarkProbeTests().module()
+        h=object.__new__(m.NativeHost); h.command=Mock()
+        h.alarm=Mock(); h.alarm.read_text.return_value=''
+        awake=Mock(); h.power=Mock(DEFAULTS={}); h.power.Host.return_value=awake
+        h.restore()
+        h.alarm.write_text.assert_not_called()
+        awake.thaw.assert_called_once_with(); awake.light_up.assert_called_once_with()
+
     def test_changed_fixture_and_settings_are_preserved(self):
         m=DarkProbeTests().module()
         with tempfile.TemporaryDirectory() as tmp:

@@ -296,8 +296,12 @@ and stopped browser processes during re-suspend. Re-suspend additionally needs
 a second real sleep interval and bright recovery. The dry-run policy is never
 allowed to invoke real shutdown. Cleanup stops the bench-configured session,
 restores display/audio, removes only unchanged owned settings/fixtures, restarts
-normal defaults and verifies no armed alarm. Changed state is preserved and
-reported as failure. Save the full result, not only the exit status.
+normal defaults and verifies no armed alarm. The probe never adopts or clears an
+alarm merely because it observes one: only the running power helper owns its
+alarms. Any alarm remaining after recovery is preserved and fails acceptance,
+while display/audio and unchanged probe settings are still restored. Changed
+state is preserved and reported as failure. Save the full result, not only the
+exit status.
 
 This verifies policy with **simulated battery readings**, not physical switches,
 real drain calibration, physical speaker quality, or complete customer parity.
