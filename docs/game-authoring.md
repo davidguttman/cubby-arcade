@@ -10,6 +10,17 @@ menus or error messages. A button glyph can supplement an action but must not
 be the only explanation. Support keyboard and standard controller input. Cubby supplies the on-screen
 virtual controller; games must not own or bundle it. Line Cutter is a technical test payload, not a UX template.
 
+## Start from the starter
+
+Begin from the [Cubby game starter](https://github.com/davidguttman/cubby-game-starter),
+a public template repository. It is a small finished game with everything this guide
+asks for already working: input as press and release, pause and quit, one save per
+player, the version on the title, sound effects made from tuned instruments, password
+links, a scripted player, contract tests, a sprite cutter and a release build that
+writes the files, manifest and feed Cubby installs from. Copy it, follow its README,
+and spend your effort on the game. The sections below explain what it does and why;
+read them either way.
+
 ## Make it look, sound and play good
 
 Getting the plumbing below right is the easy part. Games for Cubby usually fall
