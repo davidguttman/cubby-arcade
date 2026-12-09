@@ -84,6 +84,7 @@ def run(host):
 class NativeHost:
     def __init__(self, expected, artifacts):
         self.base=Path('/storage/cubby'); self.expected=expected;self.artifacts=Path(artifacts)
+        self.proc=Path('/proc')
         self.was_active=False
         if set(expected)!={'target','current','record','hashes'}:
             raise ValueError('Explicit enrolled state and hashes required')
@@ -131,10 +132,50 @@ class NativeHost:
     def stop(self):
         self.was_active=self.command('systemctl','is-active','essway')=='active'
         if not self.was_active: raise ValueError('essway must initially be active')
+        group=self.command('systemctl','show','essway','--property=ControlGroup','--value')
+        if not group.startswith('/') or group=='/' or any(p in ('','.','..') for p in group[1:].split('/')):
+            raise ValueError('Missing essway control group evidence')
         self.command('systemctl','stop','essway')
-        # systemctl stop is synchronous; no second manager can remain active.
-        state=self.command('systemctl','show','essway','--property=ActiveState','--value')
-        if state!='inactive': raise ValueError('essway did not stop')
+        # A launcher terminated by SIGTERM can leave Result=exit-code and
+        # ActiveState=failed. Preserve that diagnostic; only process absence,
+        # not reset-failed or disabling restart policy, makes staging safe.
+        def stopped():
+            raw=self.command('systemctl','show','essway',
+                '--property=ActiveState,MainPID,ControlPID,ControlGroup')
+            pairs=[line.split('=',1) for line in raw.splitlines()]
+            if (any(len(p)!=2 for p in pairs) or len(pairs)!=4
+                    or {p[0] for p in pairs}!={'ActiveState','MainPID','ControlPID','ControlGroup'}):
+                raise ValueError('Missing essway stopped-state evidence')
+            state=dict(pairs)
+            if (state['ActiveState'] not in ('inactive','failed')
+                    or state['MainPID']!='0' or state['ControlPID']!='0'
+                    or state['ControlGroup'] not in ('',group)):
+                raise ValueError('essway did not stop')
+        stopped()
+        self.require_empty_service_group(group)
+        stopped()
+
+    def require_empty_service_group(self, group):
+        # Read actual membership, including descendants, in either systemd's
+        # v1 hierarchy or unified v2. ControlGroup can disappear from systemd
+        # after stop, so compare against the captured pre-stop path.
+        observed=False
+        for process in self.proc.iterdir():
+            if not process.name.isdecimal(): continue
+            try: raw=(process/'cgroup').read_text()
+            except FileNotFoundError: continue  # The process exited during scan.
+            systemd=False
+            for line in raw.splitlines():
+                fields=line.split(':',2)
+                if len(fields)!=3 or not fields[0].isdecimal() or not fields[2].startswith('/'):
+                    raise ValueError('Invalid process cgroup evidence')
+                hierarchy,controllers,path=fields
+                if (hierarchy=='0' and not controllers) or 'name=systemd' in controllers.split(','):
+                    systemd=True;observed=True
+                    if path==group or path.startswith(group+'/'):
+                        raise ValueError('essway service process remains')
+            if not systemd: raise ValueError('Missing process systemd cgroup evidence')
+        if not observed: raise ValueError('Missing process systemd cgroup evidence')
 
     def start(self):
         if self.was_active: self.command('systemctl','start','essway')

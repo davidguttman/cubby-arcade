@@ -361,8 +361,13 @@ python3 -I /storage/cubby/bench/offline-stage/offline_stage.py \
 The artifacts directory must contain downloaded `update.json`,
 `update.json.sig` and `platform.zip`. The helper exclusively locks its own bench
 operation, pins the enrolled state, stops `essway`, and imports the **installed**
-coordinator without writing bytecode into the installed release. Only feed and
-archive transport are substituted. The installed coordinator still authenticates
+coordinator without writing bytecode into the installed release. A stopped
+`failed` state (for example, launcher exit 143 on SIGTERM) is accepted only with
+systemd reporting zero main/control PIDs and no remaining processes in the
+service's captured control group or descendants. The helper rechecks the stopped
+state after inspecting process membership; unknown evidence or a live service
+refuses staging. It does not clear failure diagnostics or change restart policy.
+Only feed and archive transport are substituted. The installed coordinator still authenticates
 signatures and checks sequence, hardware inventory, archive contents and runtime;
 the signed runtime must match that installed coordinator's pinned baseline
 `RUNTIME`. After authenticating the candidate and checking its hardware inventory,

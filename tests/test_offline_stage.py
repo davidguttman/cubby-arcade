@@ -11,6 +11,114 @@ from tests import test_update_models as models
 from rocknix import updates, update_release
 
 
+class NativeStop(unittest.TestCase):
+    def fixture(self, base, *, state='failed', main_pid='0', control_pid='0',
+                group='', processes=(), initial='active'):
+        host=offline_stage.NativeHost(dict(target={'model':'Anbernic RG34XX-SP'},
+            current='releases/old',record={},hashes={
+                'current/app/rocknix/updates.py':'a'*64,'updater/coordinator.py':'b'*64}),base)
+        host.proc=base/'proc';host.proc.mkdir()
+        for pid,membership in processes:
+            path=host.proc/str(pid);path.mkdir();(path/'cgroup').write_text(membership)
+        def command(*args):
+            if args==('systemctl','is-active','essway'):return initial
+            if args==('systemctl','show','essway','--property=ControlGroup','--value'):
+                return '/system.slice/essway.service'
+            if args==('systemctl','show','essway','--property=ActiveState,MainPID,ControlPID,ControlGroup'):
+                return f'ActiveState={state}\nMainPID={main_pid}\nControlPID={control_pid}\nControlGroup={group}'
+            if args in (('systemctl','stop','essway'),('systemctl','start','essway')):return ''
+            raise AssertionError(args)
+        host.command=mock.Mock(side_effect=command)
+        return host
+
+    def test_failed_sigterm_stop_stages_and_restores_without_resetting_failure(self):
+        # Observed launcher exit 143 leaves systemd failed, but no live manager.
+        with tempfile.TemporaryDirectory() as name:
+            host=self.fixture(Path(name),processes=[(1,'0::/init.scope\n')])
+            with mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage',return_value='staged') as stage:
+                self.assertEqual(offline_stage.run(host),'staged')
+                stage.assert_called_once_with('pinned')
+            calls=host.command.call_args_list
+            self.assertIn(mock.call('systemctl','stop','essway'),calls)
+            self.assertEqual(calls[-1],mock.call('systemctl','start','essway'))
+            self.assertFalse(any('reset-failed' in c.args for c in calls))
+
+    def test_live_or_unverified_service_never_stages_and_always_restores(self):
+        for values in ({'state':'active'},{'state':'activating'},
+                {'state':'deactivating'},{'state':'unknown'},{'main_pid':'51'},
+                {'control_pid':'52'},{'main_pid':''},{'group':'/other.service'},
+                {'processes':[(53,'0::/system.slice/essway.service\n')]},
+                {'processes':[(54,'1:name=systemd:/system.slice/essway.service/child\n')]},
+                {'processes':[(55,'not cgroup evidence\n')]},
+                {'processes':[(56,'2:cpu:/other.service\n')]}):
+            with self.subTest(values=values),tempfile.TemporaryDirectory() as name:
+                host=self.fixture(Path(name),**{'state':'inactive',**values})
+                with mock.patch.object(host,'pin',return_value='pinned'), \
+                     mock.patch.object(host,'stage') as stage:
+                    with self.assertRaises(ValueError):offline_stage.run(host)
+                    stage.assert_not_called()
+                self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_inactive_empty_cgroup_allows_stage_and_restores_after_stage_failure(self):
+        with tempfile.TemporaryDirectory() as name:
+            host=self.fixture(Path(name),state='inactive',group='/system.slice/essway.service',
+                processes=[(1,'1:name=systemd:/system.slice/other.service\n')])
+            with mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage',side_effect=ValueError('stage failed')):
+                with self.assertRaisesRegex(ValueError,'stage failed'):offline_stage.run(host)
+            self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_state_change_during_process_scan_refuses_stage_and_restores(self):
+        with tempfile.TemporaryDirectory() as name:
+            host=self.fixture(Path(name),processes=[(1,'0::/init.scope\n')])
+            original=host.command.side_effect
+            reads=0
+            def command(*args):
+                nonlocal reads
+                value=original(*args)
+                if '--property=ActiveState,MainPID,ControlPID,ControlGroup' in args:
+                    reads+=1
+                    if reads==2:return value.replace('ActiveState=failed','ActiveState=activating')
+                return value
+            host.command.side_effect=command
+            with mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage') as stage:
+                with self.assertRaisesRegex(ValueError,'did not stop'):offline_stage.run(host)
+                stage.assert_not_called()
+            self.assertEqual(reads,2)
+            self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_missing_or_unreadable_evidence_refuses_stage_and_restores(self):
+        for case in ('initial-group','stopped-properties','unreadable-process','empty-proc'):
+            with self.subTest(case=case),tempfile.TemporaryDirectory() as name:
+                host=self.fixture(Path(name),processes=[(1,'0::/init.scope\n')])
+                original=host.command.side_effect
+                def command(*args):
+                    if case=='initial-group' and '--property=ControlGroup' in args:return ''
+                    if case=='stopped-properties' and '--property=ActiveState,MainPID,ControlPID,ControlGroup' in args:
+                        return 'ActiveState=failed\nMainPID=0'
+                    return original(*args)
+                host.command.side_effect=command
+                if case=='unreadable-process':
+                    (host.proc/'1/cgroup').unlink();(host.proc/'1/cgroup').mkdir()
+                if case=='empty-proc':shutil.rmtree(host.proc/'1')
+                with mock.patch.object(host,'pin',return_value='pinned'), \
+                     mock.patch.object(host,'stage') as stage:
+                    with self.assertRaises((ValueError,OSError)):offline_stage.run(host)
+                    stage.assert_not_called()
+                self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_initially_inactive_service_is_not_started(self):
+        with tempfile.TemporaryDirectory() as name:
+            host=self.fixture(Path(name),initial='inactive')
+            with mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage') as stage:
+                with self.assertRaisesRegex(ValueError,'initially be active'):offline_stage.run(host)
+                stage.assert_not_called()
+            self.assertEqual(host.command.call_args_list,[mock.call('systemctl','is-active','essway')])
+
+
 class OfflineStage(unittest.TestCase):
     def embedded_image(self, fixture):
         """Observed first-update shape: real rootfs, no shared runtimes yet."""
