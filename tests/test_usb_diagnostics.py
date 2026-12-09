@@ -3,6 +3,8 @@ import importlib.util
 import errno
 import io
 import json
+import hashlib
+import os
 import shutil
 from pathlib import Path
 import socket
@@ -159,6 +161,50 @@ WantedBy=rocknix.target
             self.assertTrue((units/'rocknix.target.wants/cubby-recovery-management.service').is_file())
             self.assertTrue((units/'sysinit.target.wants/cubby-boot-screen.service').is_file())
             self.assertTrue((units/'sysinit.target.wants/cubby-device-identity.service').is_file())
+
+    def test_rg34_registration_survives_cubby_disabled_without_rg353v_radio_workaround(self):
+        from rocknix.image import boot_hook, image_profile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'model').write_bytes(b'Anbernic RG34XX-SP\0')
+            for name in ('usb-diagnostics', 'device-identity'):
+                destination = root/f'flash/cubby-{name}'
+                destination.mkdir(parents=True)
+                shutil.copyfile(ROOT/f'rocknix/device/cubby-{name}.service', destination/'service')
+            (root/'flash/CUBBY-DISABLED').touch()
+            hook = boot_hook(image_profile('rg34xxsp', 'ddr3', 'v2'))
+            # Splash runs elsewhere and isn't relevant to native diagnostics wiring.
+            from rocknix.boot_splash import SPLASH_HOOK
+            hook = hook.removesuffix(SPLASH_HOOK)
+            hook = hook.replace('/proc/device-tree/model', str(root/'model'))
+            for original in ('/run', '/flash'):
+                hook = hook.replace(original, str(root)+original)
+            subprocess.run(['/bin/sh', '-c', hook], check=True)
+            units = root/'run/systemd/system'
+            self.assertTrue((units/'rocknix.target.wants/cubby-usb-diagnostics.service').is_file())
+            self.assertTrue((units/'sysinit.target.wants/cubby-device-identity.service').is_file())
+            self.assertFalse((units/'essway.service.d/90-cubby.conf').exists())
+            self.assertFalse((units/'cubby-wifi-recovery.service').exists())
+
+    @unittest.skipUnless(shutil.which('7z'), 'requires 7z for pinned H700 SYSTEM inspection')
+    def test_pinned_h700_contains_native_diagnostic_transport(self):
+        from rocknix.image_profiles import H700_FIRMWARE_FILES
+        source = Path(os.environ.get('CUBBY_H700_SYSTEM', str(ROOT/'.cache/rg34-recovery-audit/SYSTEM')))
+        if not source.is_file(): self.skipTest('requires cached pinned H700 SYSTEM')
+        with source.open('rb') as stream:
+            self.assertEqual(hashlib.file_digest(stream, 'sha256').hexdigest(), H700_FIRMWARE_FILES['SYSTEM'])
+        def read(path):
+            return subprocess.check_output(['7z', 'x', '-so', str(source), path], text=True)
+        builtins = read('usr/lib/kernel-overlays/base/lib/modules/7.2.0/modules.builtin')
+        for driver in ('usb/musb/sunxi.ko', 'usb/gadget/libcomposite.ko',
+                       'usb/gadget/function/usb_f_ncm.ko'):
+            self.assertIn(driver, builtins)
+        self.assertIn('/usr/bin/usbgadget --start', read('usr/lib/autostart/common/081-usbgadget'))
+        script = read('usr/bin/usbgadget')
+        self.assertIn('169.254.170.2', script)
+        self.assertIn('"network")', script)
+        self.assertIn('usb_start cdc', script)
+        self.assertIn('NAME="gadget"', read('usr/lib/udev/rules.d/80-usbgadget.rules'))
 
     def test_startup_cooperates_with_native_boot_and_repeated_listener_starts(self):
         with tempfile.TemporaryDirectory() as directory:

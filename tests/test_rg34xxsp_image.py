@@ -104,6 +104,8 @@ class RG34XXSPImageTests(unittest.TestCase):
                 self.assertIn('RG34XXSP-'+memory.upper(), production_image.image_name(plan))
                 self.assertNotIn('cubby-wifi-recovery/service', plan['flash_files'])
                 self.assertIn('cubby-device-identity/identity.py', plan['flash_files'])
+                for name in ('start.sh', 'status.py', 'service'):
+                    self.assertIn('cubby-usb-diagnostics/' + name, plan['flash_files'])
                 self.assertIn('cubby/updater/config.json', plan['storage_files'])
                 self.assertIn('cubby/updater/coordinator.py', plan['storage_files'])
                 self.assertFalse(plan['hardware_validated'])
@@ -115,12 +117,12 @@ class RG34XXSPImageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'media identities'):
                     production_image.validate_binding(plan)
 
-    def test_rg34xxsp_boot_hook_activates_identity_and_launcher_but_not_rg353v_recovery(self):
+    def test_rg34xxsp_boot_hook_activates_usb_diagnostics_independent_of_cubby(self):
         hook = image.boot_hook(image.image_profile('rg34xxsp', 'ddr4'))
         self.assertIn('Anbernic RG34XX-SP', hook)
         self.assertIn('/storage/cubby/current/device/launch.sh', hook)
         self.assertIn('cubby-device-identity.service', hook)
-        self.assertNotIn('cubby-usb-diagnostics', hook)
+        self.assertIn('cubby-usb-diagnostics', hook.split('[ ! -e /flash/CUBBY-DISABLED ]')[0])
         self.assertNotIn('cubby-wifi-recovery', hook)
 
     def test_ddr3_plan_pins_overlay_and_matching_boot_config(self):

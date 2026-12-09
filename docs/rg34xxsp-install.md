@@ -80,8 +80,14 @@ public verification deliberately rejects any management keys.
 
 Normal management uses SSH port 2222 after Cubby starts; the FAT-backed recovery
 listener uses port 2223 independently of a working Cubby app, including when
-`CUBBY-DISABLED` is present. These optional listeners use the connected Wi-Fi;
-this does not promise an RG353V-style USB diagnostic connection. The services
+`CUBBY-DISABLED` is present. These optional listeners use connected Wi-Fi or
+native USB networking. The image also starts the read-only USB diagnostics at
+`http://169.254.170.2:8765/status` independently of Cubby, using ROCKNIX's prepared
+NCM gadget and its `gadget` interface. `CUBBY-USB-DISABLED` opts out of automatic
+USB diagnostics. The pinned H700 firmware includes the MUSB OTG controller,
+NCM/configfs support and native `usbgadget` startup; actual cable enumeration,
+status access, opt-out and recovery with Cubby stopped remain hardware gates.
+This does not apply the RG353V-specific Wi-Fi chip retry to H700. The services
 generate separate private host keys on the device, never inside a distributable
 image. `CUBBY-MANAGEMENT-DISABLED` on FAT disables both listeners. Enroll and pin
 the actual device's host keys before unattended management.

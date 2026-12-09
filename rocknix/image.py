@@ -87,12 +87,16 @@ BOOT_HOOK = BASE_BOOT_HOOK + SPLASH_HOOK
 def boot_hook(profile):
     if profile['id'] == 'rg353v':
         return BOOT_HOOK
-    # Native stock H700 services retain ownership of networking, lid and audio.
+    # Pinned H700 includes MUSB OTG, NCM/configfs and the same native usbgadget
+    # lifecycle as RG353V. Reuse its prepared gadget; never initialize it twice.
+    # Native stock H700 services retain ownership of lid and audio.
     # The identity is initialized after userconfig, just as on the RG353V.
     return '''#!/bin/sh
 # Managed by Cubby Arcade RG34XXSP image builder.
 if [ "$(tr -d '\\000' < /proc/device-tree/model)" = 'Anbernic RG34XX-SP' ]; then
-  mkdir -p /run/systemd/system/sysinit.target.wants
+  mkdir -p /run/systemd/system/sysinit.target.wants /run/systemd/system/rocknix.target.wants
+  cp /flash/cubby-usb-diagnostics/service /run/systemd/system/cubby-usb-diagnostics.service
+  ln -sf ../cubby-usb-diagnostics.service /run/systemd/system/rocknix.target.wants/cubby-usb-diagnostics.service
   cp /flash/cubby-device-identity/service /run/systemd/system/cubby-device-identity.service
   ln -sf ../cubby-device-identity.service /run/systemd/system/sysinit.target.wants/cubby-device-identity.service
   if [ -f /flash/cubby-setup/authorized_keys ] && [ -f /flash/cubby-recovery-management/service ]; then
@@ -513,15 +517,15 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
             flash.makedir('/cubby-boot-screen')
             flash.writebytes('/cubby-boot-screen/service',
                              (source_root / 'runtime/native/rg353v/boot-screen/cubby-boot-screen.service').read_bytes())
+            flash.makedir('/cubby-usb-diagnostics')
+            for source, destination in (
+                ('usb-diagnostics-start.sh', 'start.sh'),
+                ('usb-diagnostics.py', 'status.py'),
+                ('cubby-usb-diagnostics.service', 'service'),
+            ):
+                flash.writebytes('/cubby-usb-diagnostics/' + destination,
+                                 (source_root / 'rocknix/device' / source).read_bytes())
             if profile['id'] == 'rg353v':
-                flash.makedir('/cubby-usb-diagnostics')
-                for source, destination in (
-                    ('usb-diagnostics-start.sh', 'start.sh'),
-                    ('usb-diagnostics.py', 'status.py'),
-                    ('cubby-usb-diagnostics.service', 'service'),
-                ):
-                    flash.writebytes('/cubby-usb-diagnostics/' + destination,
-                                     (source_root / 'rocknix/device' / source).read_bytes())
                 flash.makedir('/cubby-wifi-recovery')
                 for source, destination in (
                     ('wifi-recovery.py', 'recover.py'),
