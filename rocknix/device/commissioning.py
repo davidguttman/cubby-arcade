@@ -175,43 +175,7 @@ class Device:
         hooks can mutate storage. Parse only suspendmode and fake-enable keys.
         """
         self.validate()
-        kernel = {}
-        for name in ('mem_sleep', 'state'):
-            path = '/sys/power/' + name
-            raw, status = power_read(self.path(path))
-            kernel[name] = dict(source=path, raw=raw, status=status)
-            if name == 'mem_sleep': kernel[name]['selected'] = None
-            if status == 'read':
-                tokens = raw.split()
-                available = [word.strip('[]') for word in tokens]
-                allowed = ('s2idle', 'shallow', 'deep') if name == 'mem_sleep' else ('freeze', 'standby', 'mem', 'disk')
-                selected = [word[1:-1] for word in tokens if re.fullmatch(r'\[[a-z0-9]+\]', word)]
-                valid = bool(tokens) and len(set(available)) == len(tokens) and all(word in allowed for word in available)
-                if name == 'mem_sleep':
-                    valid = valid and len(selected) == 1 and all(
-                        re.fullmatch(r'[a-z0-9]+|\[[a-z0-9]+\]', word) for word in tokens)
-                else:
-                    valid = valid and all(re.fullmatch(r'[a-z]+', word) for word in tokens)
-                kernel[name].update(status='read' if valid else 'malformed', available=available,
-                                    **({'selected': selected[0] if valid else None} if name == 'mem_sleep' else {}))
-        source = '/storage/.config/system/configs/system.cfg'
-        raw, status = power_read(self.path(source))
-        setting = suspendmode_evidence(raw, status)
-        setting.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspendmode')
-        fake = suspendmode_evidence(raw, status, 'system.suspend.enable', ('0', '1'))
-        fake.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspend.enable',
-                    effective=fake['value'])
-        if raw is not None and fake['status'] == 'missing':
-            fake.update(effective='1', default_source='/usr/bin/rocknix-fake-suspend')
-        try:
-            output = self.command('systemd-analyze', 'cat-config', 'systemd/sleep.conf')
-            sleep = sleep_evidence(output)
-        except (OSError, UnicodeError, subprocess.SubprocessError):
-            sleep = dict(status='unavailable', settings={})
-        sleep['source'] = 'systemd-analyze cat-config systemd/sleep.conf'
-        route, issues = power_route(kernel, setting, sleep, fake)
-        return dict(route=route, issues=issues, kernel=kernel, suspendmode=setting, sleep=sleep, fake_suspend=fake,
-                    validation=dict(suspend='unverified', rtc_wake='unverified', dark_wake='unverified'))
+        return collect_power_capabilities(self.path, self.command)
 
     def bench(self, request):
         self.validate()
@@ -315,6 +279,51 @@ def readiness_value(probe, unavailable):
     except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError,
             TimeoutError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return unavailable
+
+
+def collect_power_capabilities(read_path, command):
+    """Read-only collection shared by guarded commissioning and runtime policy.
+
+    Callers supply narrow path/command readers; this function performs no target
+    identity validation or settings changes, and never certifies hardware wakes.
+    """
+    kernel = {}
+    for name in ('mem_sleep', 'state'):
+        path = '/sys/power/' + name
+        raw, status = power_read(read_path(path))
+        kernel[name] = dict(source=path, raw=raw, status=status)
+        if name == 'mem_sleep': kernel[name]['selected'] = None
+        if status == 'read':
+            tokens = raw.split()
+            available = [word.strip('[]') for word in tokens]
+            allowed = ('s2idle', 'shallow', 'deep') if name == 'mem_sleep' else ('freeze', 'standby', 'mem', 'disk')
+            selected = [word[1:-1] for word in tokens if re.fullmatch(r'\[[a-z0-9]+\]', word)]
+            valid = bool(tokens) and len(set(available)) == len(tokens) and all(word in allowed for word in available)
+            if name == 'mem_sleep':
+                valid = valid and len(selected) == 1 and all(
+                    re.fullmatch(r'[a-z0-9]+|\[[a-z0-9]+\]', word) for word in tokens)
+            else:
+                valid = valid and all(re.fullmatch(r'[a-z]+', word) for word in tokens)
+            kernel[name].update(status='read' if valid else 'malformed', available=available,
+                                **({'selected': selected[0] if valid else None} if name == 'mem_sleep' else {}))
+    source = '/storage/.config/system/configs/system.cfg'
+    raw, status = power_read(read_path(source))
+    setting = suspendmode_evidence(raw, status)
+    setting.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspendmode')
+    fake = suspendmode_evidence(raw, status, 'system.suspend.enable', ('0', '1'))
+    fake.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspend.enable',
+                effective=fake['value'])
+    if raw is not None and fake['status'] == 'missing':
+        fake.update(effective='1', default_source='/usr/bin/rocknix-fake-suspend')
+    try:
+        output = command('systemd-analyze', 'cat-config', 'systemd/sleep.conf')
+        sleep = sleep_evidence(output)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        sleep = dict(status='unavailable', settings={})
+    sleep['source'] = 'systemd-analyze cat-config systemd/sleep.conf'
+    route, issues = power_route(kernel, setting, sleep, fake)
+    return dict(route=route, issues=issues, kernel=kernel, suspendmode=setting, sleep=sleep, fake_suspend=fake,
+                validation=dict(suspend='unverified', rtc_wake='unverified', dark_wake='unverified'))
 
 
 def power_read(path):

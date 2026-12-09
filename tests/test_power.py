@@ -920,6 +920,7 @@ class HostAudioRecoveryTests(unittest.TestCase):
             sleeps.pop(0)(seconds)
         with patch.object(power, 'Host', return_value=self.host), \
              patch.object(power, 'deep_sleep_available', return_value=False), \
+             patch.object(power, 'hardware_other_available', return_value=False), \
              patch.object(power, 'file_logger', return_value=lambda message: None), \
              patch.object(power.time, 'sleep', side_effect=sleep_once), \
              self.assertRaises(StopWatchdog):
@@ -949,6 +950,7 @@ class HostAudioRecoveryTests(unittest.TestCase):
                         raise StopWatchdog()
                 with patch.object(power, 'Host', return_value=host), \
                      patch.object(power, 'deep_sleep_available', return_value=False), \
+             patch.object(power, 'hardware_other_available', return_value=False), \
                      patch.object(power, 'file_logger', return_value=lambda message: None), \
                      patch.object(power.time, 'sleep', side_effect=resume_then_stop), \
                      self.assertRaises(StopWatchdog):

@@ -15,6 +15,7 @@ from __future__ import annotations
 import array
 import fcntl
 import glob
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -59,7 +60,8 @@ RUNTIME_DIR = '/run/0-runtime-dir'
 MARKER = '/run/cubby-power-dark'
 FROZEN = ('cog', 'WPEWebProcess', 'WPENetworkProce', 'WPEGPUProcess')
 IGNORED_INPUT = ('Motion Sensors', 'vibrator', 'Headphones', 'Headset Jack')
-EV_KEY, EV_ABS = 1, 3
+EV_KEY, EV_ABS, EV_SW = 1, 3, 5
+SW_LID = 0
 KEY_POWER = 116
 AXIS_ACTIVITY = 0.2
 
@@ -497,8 +499,9 @@ AWAKE, ASLEEP, DARK, OFF = 'awake', 'asleep', 'dark', 'off'
 
 
 class Controller:
-    def __init__(self, host, hub, settings, log=lambda message: None):
+    def __init__(self, host, hub, settings, log=lambda message: None, *, timed_wakes=True):
         self.host, self.hub, self.settings, self.log = host, hub, settings, log
+        self.timed_wakes = timed_wakes
         self.state = AWAKE
         self.plan = DrainPlan(settings)
         self.activity = host.monotonic()
@@ -549,7 +552,8 @@ class Controller:
             return
         elif self.pressed_in_dark:
             self.next_wake = PRESSED_WAKE   # Someone is waiting. Come straight back, lit.
-        self.arm(self.next_wake if self.can_be_dark else None)
+        if self.timed_wakes:
+            self.arm(self.next_wake if self.can_be_dark else None)
         self.host.release_delay_lock()
         self.state = ASLEEP
         self.asleep_at = self.host.monotonic()
@@ -558,6 +562,8 @@ class Controller:
         return self.press_at is not None and self.host.monotonic() - self.press_at < POWER_KEY_GRACE
 
     def arm(self, seconds):
+        if not self.timed_wakes:
+            return
         self.counts = self.host.wake_counts()
         self.slept_at = self.host.now()
         self.planned = seconds if seconds and self.counts and self.host.set_alarm(seconds) else None
@@ -568,7 +574,7 @@ class Controller:
 
     def our_alarm(self):
         """A dark wake needs every sign to agree. Anything else was a person, or unknown."""
-        if self.planned is None or self.pressed_in_dark or not self.counts:
+        if not self.timed_wakes or self.planned is None or self.pressed_in_dark or not self.counts:
             return False
         if self.host.now() - self.slept_at < self.planned - WAKE_EARLY_TOLERANCE:
             return False
@@ -600,7 +606,8 @@ class Controller:
     def power_off(self):
         self.state = OFF
         self.poweroff_at = self.host.monotonic()
-        self.host.clear_alarm()
+        if self.timed_wakes:
+            self.host.clear_alarm()
         # Let the session stop cleanly. The display stays off and the sink stays muted.
         self.host.thaw()
         self.log('low battery: powering off')
@@ -609,7 +616,8 @@ class Controller:
     def wake(self, reason):
         self.state = AWAKE
         self.requested_at = self.asleep_at = self.poweroff_at = None
-        self.host.clear_alarm()
+        if self.timed_wakes:
+            self.host.clear_alarm()
         self.host.thaw()
         self.host.light_up()
         self.input_activity()
@@ -711,6 +719,9 @@ class InputWatcher:
             self.on_activity()
             if code == KEY_POWER:
                 self.on_power()
+        elif kind == EV_SW and code == SW_LID and value in (0, 1):
+            # logind owns lid suspend. Activity only prevents a simultaneous idle request.
+            self.on_activity()
         elif kind == EV_ABS:
             # Sticks jitter constantly at rest, so only a real move counts.
             span = self.axis_range(fd, code) if fd is not None else 0
@@ -791,6 +802,29 @@ def deep_sleep_available():
         return False
 
 
+def collect_power_capabilities():
+    # Loaded by exact sibling path: network.py also loads this module standalone,
+    # outside the chroot and without a package import path.
+    spec = importlib.util.spec_from_file_location('cubby_power_evidence', Path(__file__).with_name('commissioning.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    def command(*args):
+        return subprocess.run(args, check=True, capture_output=True, text=True, timeout=5).stdout
+    return module.collect_power_capabilities(Path, command)
+
+
+def hardware_other_available():
+    """Only positive native hardware-route evidence permits ordinary lifecycle.
+
+    This does NOT permit timed/dark wakes. Missing evidence, fake suspend and
+    conflicting native configuration retain the stock-owned audio-only path.
+    """
+    try:
+        return collect_power_capabilities().get('route') == 'hardware_other'
+    except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def watch_audio(host):
     """Keep the audio policy when stock sleep owns all power handling."""
     while True:
@@ -804,15 +838,17 @@ def run(hub, state_dir):
     log = file_logger(state_dir)
     host = Host(settings, state_dir, log)
     host.recover_from_crash()
-    if not deep_sleep_available():
-        log('deep sleep unavailable; leaving stock behaviour')
+    timed_wakes = deep_sleep_available()
+    if not timed_wakes and not hardware_other_available():
+        log('hardware sleep route unavailable; leaving stock behaviour')
         # No inhibitors or sleep hooks: flags guard stock fake suspend, and
         # hardware suspend pauses this loop naturally.
         return watch_audio(host)
     events = queue.Queue()
     threading.Thread(target=watch_sleep_signals, args=(events,), daemon=True).start()
     time.sleep(1)   # Let the monitor subscribe before taking the lock it serves.
-    controller = Controller(host, hub, settings, log)
+    controller = (Controller(host, hub, settings, log) if timed_wakes else
+                  Controller(host, hub, settings, log, timed_wakes=False))
     watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'))
     threading.Thread(target=watcher.run, daemon=True).start()
     log(f'started idle={settings["idle_seconds"]}s')

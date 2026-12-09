@@ -180,9 +180,24 @@ These names describe a **configured route**, not verified behavior of power/lid
 buttons or a completed hardware suspend. `power.validation` always reports
 `suspend`, `rtc_wake`, and `dark_wake` as `unverified`. Runtime logind state,
 inhibitors, actual event handling, resume/display recovery, RTC alarms, wake
-attribution and battery behavior still need direct hardware evidence before
-choosing/validating a runtime adapter. Diagnostic `power` does not add a passing
+attribution and battery behavior still need direct hardware evidence. Diagnostic `power` does not add a passing
 commissioning readiness check or mark a card customer-ready.
+
+The runtime reuses this same read-only classifier when selected deep sleep is
+absent. A positively configured `hardware_other` route now receives the shared
+logind sleep/save acknowledgment, Cog freeze/thaw, idle/busy/external-power policy,
+and display/audio restoration. Lid switch transitions count as activity; logind
+still owns the lid action and native H700 post-suspend hooks remain intact.
+`configured_fake` and `unknown` remain stock-owned, without Cubby inhibitors or
+a competing suspend/shutdown timer. No settings are changed by this selection.
+
+Ordinary hardware lifecycle is separate from timed battery protection: the
+non-deep adapter **never reads IRQ counts or arms/clears RTC alarms**, never
+classifies a wake as an unattended dark wake, and always restores the session
+on resume. This is not full power parity: asleep drain estimation and low-battery
+shutdown still need a proven device-specific timed-wake path. The existing deep
+RG353V path is unchanged. Neither a route classification nor unit tests establish
+physical button/lid operation, speaker recovery, or customer readiness.
 
 The pinned H700 SYSTEM (`sha256`
 `34ffff4a7247e119ce502045771ebd8debcfb377dfdc8ea9e6eeab055c2916fd`)

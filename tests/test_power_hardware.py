@@ -1,0 +1,150 @@
+"""Ordinary logind sleep must not depend on unproven RTC/dark-wake support."""
+from pathlib import Path
+import queue
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from tests.test_power import power, FakeHost, SETTINGS, battery
+from tests import test_power_capabilities as capabilities
+from rocknix.device import commissioning
+
+
+class HardwareLifecycleTests(unittest.TestCase):
+    def controller(self):
+        host = FakeHost()
+        # Any RTC interaction is a failure, including clearing another owner's alarm.
+        host.set_alarm = Mock(side_effect=AssertionError('RTC not validated'))
+        host.clear_alarm = Mock(side_effect=AssertionError('RTC not validated'))
+        host.wake_counts = Mock(side_effect=AssertionError('IRQs not validated'))
+        hub = power.EventHub()
+        controller = power.Controller(host, hub, dict(SETTINGS), timed_wakes=False)
+        return host, hub, controller
+
+    def test_sleep_ack_precedes_freeze_and_logind_release_then_resume_is_bright(self):
+        host, hub, controller = self.controller()
+        hub.wait_ack = lambda seq, timeout: host.calls.append('ack')
+        controller.prepare_for_sleep()
+        self.assertEqual(host.calls, ['dark', 'ack', 'freeze', 'release'])
+        self.assertEqual(controller.state, power.ASLEEP)
+        host.slept += 1000
+        controller.resumed()
+        self.assertEqual(controller.state, power.AWAKE)
+        self.assertTrue(host.lit)
+        self.assertFalse(host.frozen)
+        self.assertEqual([event['type'] for event in hub.events], ['sleep', 'wake'])
+        self.assertNotIn('suspend', host.calls)
+
+    def test_idle_uses_existing_busy_and_external_power_exclusions(self):
+        for external, busy in ((True, False), (False, True), (False, False)):
+            with self.subTest(external=external, busy=busy):
+                host, hub, controller = self.controller()
+                host.reading = battery(50, external=external)
+                host.allowed = not busy
+                host.clock += SETTINGS['idle_seconds'] + 1
+                controller.tick()
+                self.assertEqual('suspend' in host.calls, not external and not busy)
+
+    def test_resume_signal_timeout_recovers_without_touching_rtc(self):
+        host, hub, controller = self.controller()
+        controller.prepare_for_sleep()
+        host.clock += power.RESUME_TIMEOUT + 1
+        controller.tick()
+        self.assertEqual(controller.state, power.AWAKE)
+        self.assertTrue(host.lit)
+        self.assertFalse(host.frozen)
+
+    def test_poweroff_failure_recovery_does_not_take_ownership_of_rtc(self):
+        host, hub, controller = self.controller()
+        controller.prepare_for_sleep()
+        controller.power_off()
+        self.assertIn('poweroff', host.calls)
+        host.clock += power.POWEROFF_TIMEOUT + 1
+        controller.tick()
+        self.assertEqual(controller.state, power.AWAKE)
+        self.assertTrue(host.lit)
+
+    def test_unvalidated_route_never_classifies_a_wake_as_its_alarm(self):
+        host, hub, controller = self.controller()
+        controller.arm(10)
+        host.wake_counts.assert_not_called()
+        host.set_alarm.assert_not_called()
+        host.clear_alarm.assert_not_called()
+        controller.planned = 1
+        controller.counts = {'power': 0, 'alarm': 0}
+        controller.slept_at = host.now() - 60
+        self.assertFalse(controller.our_alarm())
+
+    def test_lid_switch_activity_resets_idle_without_requesting_suspend(self):
+        activity, pressed = Mock(), Mock()
+        watcher = power.InputWatcher(activity, pressed)
+        watcher.handle('event-lid', None, 5, 0, 1)
+        watcher.handle('event-lid', None, 5, 0, 0)
+        self.assertEqual(activity.call_count, 2)
+        pressed.assert_not_called()
+
+
+class HardwareRouteTests(unittest.TestCase):
+    def test_shared_readonly_collector_classifies_positive_other_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            device = capabilities.PowerCapabilitiesTests().fixture(Path(directory), mem_sleep='[s2idle] deep\n')
+            command = Mock(return_value='[Sleep]\nAllowSuspend=yes\nSuspendState=mem standby freeze\n')
+            result = commissioning.collect_power_capabilities(device.path, command)
+            self.assertEqual(result['route'], 'hardware_other')
+            self.assertEqual(result['validation']['rtc_wake'], 'unverified')
+            command.assert_called_once_with('systemd-analyze', 'cat-config', 'systemd/sleep.conf')
+
+    def test_unavailable_or_malformed_runtime_probe_fails_closed(self):
+        with patch.object(power, 'collect_power_capabilities', side_effect=FileNotFoundError):
+            self.assertFalse(power.hardware_other_available())
+        for route in ('unknown', 'configured_fake', 'hardware_deep', None):
+            with self.subTest(route=route), patch.object(power, 'collect_power_capabilities', return_value={'route': route}):
+                self.assertFalse(power.hardware_other_available())
+        with patch.object(power, 'collect_power_capabilities', return_value={'route': 'hardware_other'}):
+            self.assertTrue(power.hardware_other_available())
+
+    def test_runtime_other_route_gets_lifecycle_without_timed_wakes(self):
+        host = FakeHost(); events = queue.Queue(); events.put('signals-lost')
+        with patch.object(power, 'Host', return_value=host), \
+             patch.object(power, 'deep_sleep_available', return_value=False), \
+             patch.object(power, 'hardware_other_available', return_value=True), \
+             patch.object(power, 'file_logger', return_value=lambda message: None), \
+             patch.object(power, 'Controller', wraps=power.Controller) as controller, \
+             patch.object(power.queue, 'Queue', return_value=events), \
+             patch.object(power.threading, 'Thread'), patch.object(power.time, 'sleep'), \
+             patch.object(power, 'watch_audio'):
+            power.run(power.EventHub(), '/not-used')
+        self.assertEqual(controller.call_args.kwargs, {'timed_wakes': False})
+        self.assertFalse(host.delay)
+        self.assertFalse(host.blocked)
+
+    def test_legacy_deep_runtime_never_uses_new_route_probe_or_disables_timed_wakes(self):
+        host = FakeHost(); events = queue.Queue(); events.put('signals-lost')
+        with patch.object(power, 'Host', return_value=host), \
+             patch.object(power, 'deep_sleep_available', return_value=True), \
+             patch.object(power, 'hardware_other_available') as probe, \
+             patch.object(power, 'file_logger', return_value=lambda message: None), \
+             patch.object(power, 'Controller', wraps=power.Controller) as controller, \
+             patch.object(power.queue, 'Queue', return_value=events), \
+             patch.object(power.threading, 'Thread'), patch.object(power.time, 'sleep'), \
+             patch.object(power, 'watch_audio'):
+            power.run(power.EventHub(), '/not-used')
+        probe.assert_not_called()
+        self.assertEqual(controller.call_args.kwargs, {})
+
+    def test_unknown_and_fake_routes_never_take_an_inhibitor_or_start_monitor(self):
+        host = FakeHost()
+        with patch.object(power, 'Host', return_value=host), \
+             patch.object(power, 'deep_sleep_available', return_value=False), \
+             patch.object(power, 'hardware_other_available', return_value=False), \
+             patch.object(power, 'file_logger', return_value=lambda message: None), \
+             patch.object(power.threading, 'Thread') as thread, \
+             patch.object(power, 'watch_audio') as fallback:
+            power.run(power.EventHub(), '/not-used')
+        fallback.assert_called_once_with(host)
+        thread.assert_not_called()
+        self.assertFalse(host.delay)
+        self.assertFalse(host.blocked)
+
+
+if __name__ == '__main__': unittest.main()
