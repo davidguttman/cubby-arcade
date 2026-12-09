@@ -101,6 +101,10 @@ class RG34XXSPImageTests(unittest.TestCase):
                 from rocknix.boot_splash import payload
                 for name,data in payload(ROOT,model='rg34xxsp').items():
                     self.assertEqual(plan['flash_files']['cubby-splash/'+name],hashlib.sha256(data).hexdigest())
+                for depth in (16, 32):
+                    name = f'splash-{depth}.raw'
+                    native = (ROOT / 'rocknix/splash/rg34xxsp' / name).read_bytes()
+                    self.assertEqual(plan['flash_files']['cubby-splash/' + name], hashlib.sha256(native).hexdigest())
                 self.assertIn('RG34XXSP-'+memory.upper(), production_image.image_name(plan))
                 self.assertNotIn('cubby-wifi-recovery/service', plan['flash_files'])
                 self.assertIn('cubby-device-identity/identity.py', plan['flash_files'])

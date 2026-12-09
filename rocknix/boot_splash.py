@@ -40,18 +40,31 @@ def pack(rgb: bytes, depth: int) -> bytes:
     return bytes(result)
 
 
-def find_stars(raster: bytes) -> list[tuple[int, int, int, int]]:
+def splash_layout(model: str) -> tuple[Path, int, int]:
+    if model == 'rg353v':
+        return Path('rocknix/splash'), 640, 480
+    if model == 'rg34xxsp':
+        return Path('rocknix/splash/rg34xxsp'), 720, 480
+    raise ValueError('Unsupported splash model')
+
+
+def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, int]]:
     """Where the stars are in the 32-bit art, as (x, y, width, height) boxes around each glow.
 
     A star is a small lit shape on the open sky. Everything else is left alone: the
     wordmark and rings are too big, the handheld and landscape are outside the sky,
     and the coloured pickups are filled-in and saturated.
     """
-    width, height, threshold = 640, 480, 48
+    _, width, height = splash_layout(model)
+    if len(raster) != width * height * 4:
+        raise ValueError('Unexpected star raster size')
+    threshold = 48
+    sky_bottom = 300 if model == 'rg34xxsp' else 354
+    handheld_left, handheld_right, handheld_top = (225, 485, 120) if model == 'rg34xxsp' else (225, 415, 165)
     def luma(x, y):
         offset = (y * width + x) * 4
         return (raster[offset + 2] * 299 + raster[offset + 1] * 587 + raster[offset] * 114) // 1000
-    lit = {(x, y) for y in range(345 + 10) for x in range(width) if luma(x, y) >= threshold}
+    lit = {(x, y) for y in range(sky_bottom + 1) for x in range(width) if luma(x, y) >= threshold}
     stars = []
     while lit:
         pending = [lit.pop()]
@@ -65,28 +78,35 @@ def find_stars(raster: bytes) -> list[tuple[int, int, int, int]]:
                     pending.append(near)
         xs, ys = [x for x, _ in shape], [y for _, y in shape]
         left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
-        if max(right - left, bottom - top) >= 31 or bottom >= 354 or max(luma(x, y) for x, y in shape) < 70:
+        if max(right - left, bottom - top) >= 31 or bottom >= sky_bottom or max(luma(x, y) for x, y in shape) < 70:
             continue
-        if right > 225 and left < 415 and bottom > 165:  # The handheld.
+        if right > handheld_left and left < handheld_right and bottom > handheld_top:
             continue
         colours = (raster[(y * width + x) * 4:(y * width + x) * 4 + 3] for x, y in shape)
-        if len(shape) > 40 and any(max(colour) - min(colour) > 90 for colour in colours):  # A pickup.
+        if len(shape) > (5 if model == 'rg34xxsp' else 40) and any(max(colour) - min(colour) > 90 for colour in colours):  # A pickup.
             continue
-        stars.append((max(left - 1, 0), max(top - 1, 0), right - left + 3, bottom - top + 3))
+        box = (max(left - 1, 0), max(top - 1, 0), right - left + 3, bottom - top + 3)
+        if model == 'rg34xxsp':
+            x, y, box_width, box_height = box
+            if y + box_height >= sky_bottom or (x + box_width > handheld_left and x < handheld_right
+                                                and y + box_height > handheld_top):
+                continue
+        stars.append(box)
     return sorted(stars, key=lambda star: (star[1], star[0]))
 
 
-def prepare(source: Path) -> None:
-    # source.png is the finished 4:3 composition. Only exact display-size
+def prepare(source: Path, *, model='rg353v') -> None:
+    # source.png is the finished, model-specific composition. Only exact display-size
     # sampling and pixel-format conversion happen here, with no crop/redesign.
+    relative, target_width, target_height = splash_layout(model)
     dimensions = subprocess.check_output(['magick', 'identify', '-format', '%w %h', str(source)], text=True)
     width, height = map(int, dimensions.split())
-    if width * 3 != height * 4:
-        raise ValueError('Reviewed artwork must be 4:3; refusing to crop/stretch')
-    target = ROOT / 'rocknix/splash'
-    subprocess.run(['magick', str(source), '-resize', '640x480!', '-strip', str(target / 'preview.png')], check=True)
+    if width * target_height != height * target_width:
+        raise ValueError(f'Reviewed artwork must match {target_width}:{target_height}; refusing to crop/stretch')
+    target = ROOT / relative
+    subprocess.run(['magick', str(source), '-resize', f'{target_width}x{target_height}', '-strip', str(target / 'preview.png')], check=True)
     rgb = subprocess.check_output(['magick', str(target / 'preview.png'), '-depth', '8', 'rgb:-'])
-    if len(rgb) != 640 * 480 * 3:
+    if len(rgb) != target_width * target_height * 3:
         raise ValueError('Unexpected raster size')
     for depth in (16, 32):
         name = f'splash-{depth}.raw'
@@ -95,35 +115,28 @@ def prepare(source: Path) -> None:
         (target / f'splash-{depth}.sha256').write_text(hashlib.sha256(data).hexdigest() + '  ' + name + '\n')
 
 
-def print_stars(raster_path: Path) -> None:
+def print_stars(raster_path: Path, *, model='rg353v') -> None:
     """Print the star table for boot-screen.py. Run this after replacing the art."""
     raster = raster_path.read_bytes()
-    print(f"STARS_ART_SHA256 = '{hashlib.sha256(raster).hexdigest()}'")
-    stars = find_stars(raster)
-    print('STARS = (')
+    prefix = 'RG34XXSP_' if model == 'rg34xxsp' else ''
+    print(f"{prefix}STARS_ART_SHA256 = '{hashlib.sha256(raster).hexdigest()}'")
+    stars = find_stars(raster, model=model)
+    print(f'{prefix}STARS = (')
     for start in range(0, len(stars), 5):
         print('    ' + ' '.join(f'{star},' for star in stars[start:start + 5]))
     print(')')
 
 
 def payload(source_root: Path = ROOT, *, model='rg353v') -> dict[str, bytes]:
-    if model not in ('rg353v', 'rg34xxsp'):
-        raise ValueError('Unsupported splash model')
+    relative, width, height = splash_layout(model)
     result = {'load.sh': (source_root / 'rocknix/device/boot-splash.sh').read_bytes()}
     for depth in (16, 32):
         name = f'splash-{depth}.raw'
-        data = (source_root / 'rocknix/splash' / name).read_bytes()
-        checksum = (source_root / 'rocknix/splash' / f'splash-{depth}.sha256').read_bytes()
+        data = (source_root / relative / name).read_bytes()
+        checksum = (source_root / relative / f'splash-{depth}.sha256').read_bytes()
         expected = hashlib.sha256(data).hexdigest() + '  ' + name + '\n'
-        if len(data) != 640 * 480 * depth // 8 or checksum != expected.encode():
+        if len(data) != width * height * depth // 8 or checksum != expected.encode():
             raise ValueError('Invalid checked-in splash raster: ' + name)
-        if model == 'rg34xxsp':
-            # Preserve every reviewed pixel; only center-pad for the wider panel.
-            row_bytes = 640 * depth // 8
-            padding = bytes(40 * depth // 8)
-            data = b''.join(padding + data[start:start+row_bytes] + padding
-                            for start in range(0, len(data), row_bytes))
-            checksum = (hashlib.sha256(data).hexdigest() + '  ' + name + '\n').encode()
         result[name] = data
         result[f'splash-{depth}.sha256'] = checksum
     return result
@@ -230,12 +243,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('prepare', 'install', 'remove', 'stars'))
     parser.add_argument('path', type=Path)
+    parser.add_argument('--model', choices=('rg353v', 'rg34xxsp'), default='rg353v',
+                        help='Artwork model for prepare/stars (offline install remains RG353V-only).')
     args = parser.parse_args()
     try:
         if args.action == 'stars':
-            print_stars(args.path)
+            print_stars(args.path, model=args.model)
             return
-        {'prepare': prepare, 'install': install, 'remove': remove}[args.action](args.path)
+        if args.action == 'prepare':
+            prepare(args.path, model=args.model)
+        else:
+            if args.model != 'rg353v':
+                raise ValueError('Offline installation supports RG353V only; build an RG34XXSP image instead')
+            {'install': install, 'remove': remove}[args.action](args.path)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Splash operation stopped: {error}\n')
     print('Splash ' + args.action + ' finished; hardware display remains unverified.')

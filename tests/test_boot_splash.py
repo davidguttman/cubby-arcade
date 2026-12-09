@@ -1,5 +1,7 @@
 """Early framebuffer guards and reversible, offline boot-file installation."""
 from pathlib import Path
+import hashlib
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -17,22 +19,41 @@ class SplashTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             boot_splash.pack(b'bad!', 32)
 
-    def test_rg34xxsp_payload_preserves_center_pixels_and_hashes(self):
-        import hashlib
+    def test_rg34xxsp_payload_uses_native_full_bleed_art_and_hashes(self):
         source = boot_splash.payload(ROOT)
         wide = boot_splash.payload(ROOT, model='rg34xxsp')
+        assets = ROOT / 'rocknix/splash/rg34xxsp'
+        for filename, dimensions in [('source.png', (1536, 1024)), ('preview.png', (720, 480))]:
+            self.assertEqual(struct.unpack('>II', (assets / filename).read_bytes()[16:24]), dimensions)
         for depth in (16, 32):
             name = f'splash-{depth}.raw'
             pixel = depth // 8
             self.assertEqual(len(wide[name]), 720 * 480 * pixel)
+            self.assertEqual(wide[name], (assets / name).read_bytes())
+            self.assertNotEqual(wide[name], source[name])
             for y in range(480):
                 row = wide[name][y*720*pixel:(y+1)*720*pixel]
-                self.assertEqual(row[:40*pixel], bytes(40*pixel))
-                self.assertEqual(row[40*pixel:680*pixel], source[name][y*640*pixel:(y+1)*640*pixel])
-                self.assertEqual(row[680*pixel:], bytes(40*pixel))
+                self.assertTrue(any(row[:40*pixel]), 'black left pillarbox')
+                self.assertTrue(any(row[680*pixel:]), 'black right pillarbox')
             self.assertEqual(wide[f'splash-{depth}.sha256'],
                              (hashlib.sha256(wide[name]).hexdigest()+'  '+name+'\n').encode())
+            self.assertEqual(wide[f'splash-{depth}.sha256'], (assets / f'splash-{depth}.sha256').read_bytes())
+        rgba = wide['splash-32.raw']
+        rgb = bytes(value for offset in range(0, len(rgba), 4) for value in rgba[offset:offset+3][::-1])
+        self.assertEqual(wide['splash-16.raw'], boot_splash.pack(rgb, 16))
         with self.assertRaises(ValueError): boot_splash.payload(ROOT, model='unknown')
+
+    def test_rg353v_original_artwork_is_unchanged(self):
+        expected = {'source.png': '9c4f573eb6b37ccc49a9457afe3764e3f8527b2db1c60be127f3daf9e4f705e6',
+                    'preview.png': 'ebafc24d261aa9d245950a3d76dcaa6bc93963a7a9896829c9f27b8b09291a64',
+                    'splash-16.raw': '597f67455407f5f321f10fcb043773a4c7ea3787092f210f3eb56308f2898c45',
+                    'splash-32.raw': '8e63b06b54ea253f5216037b3e7ee9c2522b7bd33c3eee51d7fc2c634402c5cc'}
+        original = boot_splash.payload(ROOT)
+        for filename, digest in expected.items():
+            data = (ROOT / 'rocknix/splash' / filename).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+            if filename.endswith('.raw'):
+                self.assertEqual(original[filename], data)
 
     def fixture(self, root):
         from rocknix import image

@@ -158,17 +158,49 @@ class RG34XXSPDisplayTests(unittest.TestCase):
                      if op==0 and len(body)==24 and body[12:16]==struct.pack('<i',480)]
             self.assertEqual(buffers[0][2:5],(720,480,2880))
             self.assertEqual(set(mmap.mmap(compositor.pool,len(raw))[3::4]),{255})
+            damage = {struct.unpack('<iiii', body) for _, opcode, body in compositor.requests
+                      if opcode == 2 and len(body) == 16}
+            self.assertIn(boot_screen.BAR_BOX, damage)
+            self.assertTrue(damage & set(boot_screen.RG34XXSP_STARS))
 
 
     def tearDown(self):
         if hasattr(boot_screen, 'configure_display'): boot_screen.configure_display('rg353v')
 
-    def test_padded_art_stars_bar_and_framebuffer_use_720_geometry(self):
+    def test_native_art_stars_bar_and_framebuffer_use_720_geometry(self):
         boot_screen.configure_display('rg34xxsp')
         raw = boot_splash.payload(ROOT, model='rg34xxsp')['splash-32.raw']
         self.assertEqual(boot_screen.STRIDE, 2880)
         self.assertEqual(boot_screen.BAR_X, 210)
-        self.assertEqual(boot_screen.stars_for(raw), tuple((x+40,y,w,h) for x,y,w,h in boot_screen.STARS))
+        stars = boot_screen.stars_for(raw)
+        self.assertEqual(stars, boot_screen.RG34XXSP_STARS)
+        self.assertEqual(list(stars), boot_splash.find_stars(raw, model='rg34xxsp'))
+        self.assertGreater(len(stars), 50)
+        self.assertEqual(boot_screen.RG34XXSP_STARS_ART_SHA256,
+                         (ROOT / 'rocknix/splash/rg34xxsp/splash-32.sha256').read_text().split()[0])
+        self.assertNotEqual(stars, tuple((x+40,y,w,h) for x,y,w,h in boot_screen.STARS))
+        # A matching hash only activates the table for its own panel/model.
+        self.assertEqual(boot_screen.stars_for(TwinkleTests.REAL_RAW), ())
+        self.assertEqual(boot_screen.stars_for(raw[:-1] + b'!'), ())
+        boot_screen.configure_display('rg353v')
+        self.assertEqual(boot_screen.stars_for(raw), ())
+        self.assertEqual(boot_screen.stars_for(TwinkleTests.REAL_RAW), boot_screen.STARS)
+        boot_screen.configure_display('rg34xxsp')
+        art = boot_screen.opaque(raw)
+        for x, y, width, height in stars:
+            self.assertLessEqual(x + width, 720)
+            self.assertLess(y + height, 300)
+            self.assertFalse(x + width > 225 and x < 485 and y + height > 120, 'on handheld/orbits')
+            star = boot_screen.Star(art, (x, y, width, height))
+            for row, (offset, pixels) in enumerate(star.at(boot_screen.TWINKLE_REST)):
+                self.assertEqual(offset, (y + row) * 2880 + x * 4)
+                self.assertEqual(pixels, art[offset:offset + width * 4])
+            for _, pixels in star.at(0):
+                self.assertEqual(set(pixels[3::4]), {255})
+        for index, (x, y, width, height) in enumerate(stars):
+            for other_x, other_y, other_width, other_height in stars[index + 1:]:
+                self.assertFalse(x < other_x + other_width and other_x < x + width
+                                 and y < other_y + other_height and other_y < y + height)
         bar = boot_screen.Bar(boot_screen.opaque(raw))
         self.assertEqual(bar.at(10)[3][0], 453*2880+210*4)
         with tempfile.TemporaryDirectory() as name:
@@ -181,6 +213,25 @@ class RG34XXSPDisplayTests(unittest.TestCase):
             (root/'stride').write_text('2560')
             with self.assertRaises(ValueError): boot_screen.Framebuffer(device,root)
         with self.assertRaises(ValueError): boot_screen.configure_display('unknown')
+
+    def test_native_art_progress_and_twinkle_animate_before_wayland(self):
+        boot_screen.configure_display('rg34xxsp')
+        raw = boot_splash.payload(ROOT, model='rg34xxsp')['splash-32.raw']
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / 'art.raw').write_bytes(raw)
+            args = arguments(root); args.profile = 'rg34xxsp'; args.no_framebuffer = False
+            ready = root / 'cubby-ui-ready'; clock = Clock([(9, ready.touch)])
+            framebuffer = mock.Mock()
+            with mock.patch.object(boot_screen, 'Framebuffer', return_value=framebuffer), \
+                 mock.patch.object(boot_screen, 'unbind_text_console'):
+                self.assertTrue(boot_screen.run(args, now=clock, sleep=clock.sleep))
+            framebuffer.show.assert_called_once_with(boot_screen.opaque(raw))
+            drawn = dict(row for call in framebuffer.draw.call_args_list for row in call.args[0])
+            self.assertTrue(set(drawn) & {(y * 720 + x) * 4 for x, y, _, _ in boot_screen.RG34XXSP_STARS})
+            offset, pixels = boot_screen.Bar(boot_screen.opaque(raw)).at(300)[3]
+            self.assertEqual(drawn[offset], pixels)
+            framebuffer.close.assert_called_once()
 
 
 class ProgressTests(unittest.TestCase):

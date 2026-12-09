@@ -128,6 +128,11 @@ The native snapshot and host `validate_snapshot()` support this expected record;
 the existing `rocknix/commission.py` CLI's stock-provision journal workflow still
 requires an RG353V internal-install checkpoint and is **not** an RG34 installer
 or automatic commissioning entry point. Do not fabricate that checkpoint.
+RG34 boot images use the separate full-bleed 3:2 composition and 720×480 rasters in
+`rocknix/splash/rg34xxsp/`, not a padded/stretched RG353V splash. Progress and
+model-specific stars animate on both framebuffer and Wayland; see
+`rocknix/splash/README.md` for deterministic asset regeneration. Physical boot
+appearance still needs checking on the built image.
 RG34 artwork presence checks use 720×480 and management checks test the local
 listener rather than assuming an RG353V USB address. Listener, input/audio device
 presence and updater-idle checks are not proof of remote reachability, working
