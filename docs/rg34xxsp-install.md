@@ -267,3 +267,39 @@ leaves `dark_wake_verified: false`: this first characterization does not certify
 dark battery measurements, physical switches, or complete power parity. Preserve
 its recorded evidence and run the remaining human-wake, dark-wake, battery and
 audio/display acceptance checks before customer handoff.
+
+### Opt-in dark-wake policy bench probe
+
+`rocknix/device/dark_wake_probe.py` is an acceptance tool, not an automatic
+commissioning checkpoint. Run only after installing a reviewed compatible
+runtime and retaining this unit's successful RTC-only bright-restoration proof.
+Supply `--reviewed-runtime` JSON containing exact SHA-256 values for
+`rocknix/network.py`, `runtime/native/rg353v/device/power.py`, and its sibling
+`commissioning.py`; `--rtc-proof` points to the retained native sleep-probe JSON.
+The installed runtime must match these values, including the probe's power and
+commissioning siblings. It does not modify signed release files.
+
+Start `preflight` or `run` with `--mode resuspend` or `--mode low-battery` under a
+separate systemd service with `RuntimeMaxSec=150` (or 180) and pass its exact name
+with `--unit`. Keep the lid open initially. After the emitted
+`ready_for_physical_lid_close` stage, **physically close the lid**; the probe must
+capture real closed-switch evidence before the first suspend. Never inject or
+override lid state. Kernel RTC failure cannot be recovered by a userspace timer;
+the retained prior proof is mandatory and a physical recovery path must remain
+available.
+
+The probe temporarily creates exclusive settings and simulated battery fixtures:
+70%, discharging for re-suspend; 9%, discharging for low-battery **dry run**. It
+uses only the runtime-owned RTC alarm. Success requires real suspended-time and
+RTC-only IRQ evidence, the corresponding policy log, actual dark/muted state,
+and stopped browser processes during re-suspend. Re-suspend additionally needs
+a second real sleep interval and bright recovery. The dry-run policy is never
+allowed to invoke real shutdown. Cleanup stops the bench-configured session,
+restores display/audio, removes only unchanged owned settings/fixtures, restarts
+normal defaults and verifies no armed alarm. Changed state is preserved and
+reported as failure. Save the full result, not only the exit status.
+
+This verifies policy with **simulated battery readings**, not physical switches,
+real drain calibration, physical speaker quality, or complete customer parity.
+The tool deliberately refuses old installed runtimes and unavailable evidence;
+copying a new power helper beside the probe is not a runtime update.
