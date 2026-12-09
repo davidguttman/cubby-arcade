@@ -123,6 +123,15 @@ class PowerCapabilitiesTests(unittest.TestCase):
             sleep += '# /etc/systemd/sleep.conf.d/override.conf\n[Sleep]\nSuspendState=freeze mem\n'
             self.assertEqual(self.probe(device, sleep)['route'], 'unknown')
 
+    def test_continued_sleep_directives_are_unknown_never_configured_fake(self):
+        for directive in ('SuspendState=mem', 'AllowSuspend=no', 'Unrelated=value'):
+            with self.subTest(directive=directive), tempfile.TemporaryDirectory() as directory:
+                device = self.fixture(Path(directory), mode='off')
+                sleep = '[Sleep]\n' + directive + ' \\\nAllowSuspend=no\n'
+                result = self.probe(device, sleep)
+                self.assertEqual(result['route'], 'unknown')
+                self.assertIn('sleep_continued', result['issues'])
+
     def test_rg353v_snapshot_does_not_add_power_probes_or_change_shape(self):
         from tests import test_commission
         with tempfile.TemporaryDirectory() as directory:

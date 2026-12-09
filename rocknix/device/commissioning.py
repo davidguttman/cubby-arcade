@@ -354,12 +354,16 @@ def sleep_evidence(output):
 
     Keep provenance, not the full config. Repeated differing assignments or
     unfamiliar syntax stay unknown instead of guessing systemd list semantics.
+    Continued directives are unsupported: the next physical line need not be
+    an independent assignment, even when it looks like one of our keys.
     Defaults/comments are deliberately not evidence of an effective route.
     """
     settings = {}; section = ''; source = None; conflict = False
     allowed = ('AllowSuspend', 'SuspendState', 'MemorySleepMode')
     for line in output.splitlines():
         line = line.strip()
+        if line.endswith('\\') and not line.startswith(('#', ';')):
+            return dict(status='continued', settings={})
         if line.startswith('# /'):
             source = line[2:]; section = ''
         elif line.startswith('[') and line.endswith(']'):
