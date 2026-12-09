@@ -10,6 +10,92 @@ menus or error messages. A button glyph can supplement an action but must not
 be the only explanation. Support keyboard and standard controller input. Cubby supplies the on-screen
 virtual controller; games must not own or bundle it. Line Cutter is a technical test payload, not a UX template.
 
+## Make it look, sound and play good
+
+Getting the plumbing below right is the easy part. Games for Cubby usually fall
+short on taste: shapes drawn in code, beeping sound effects, a tiny player on a
+big screen, a mechanic with no game around it. These rules come from the games
+that worked. Read them before you pitch anything.
+
+### Pick the game first
+
+- Start from a named, popular, proven game (a SNES, Game Boy or GBA classic works
+  well) and make it far easier. Write the pitch in one paragraph: the game it is
+  based on, what you keep, what you cut so a child who can't read yet can play
+  it, the one skill it teaches, and why using that skill is how you win. A quiz
+  standing in front of a door is not a game.
+- Check that the pitch is still fun with the lesson taken out.
+- Nobody can lose. Setbacks are fine; game over, lives and timers that end play
+  are not. Any hidden help only ever helps the player.
+- Use the D-pad, A, B and Start only. Chance uses things a child can see, like
+  dice or coin flips. Don't make winning depend on tactics or on combining two
+  things.
+- Make a game, not a mechanic: a goal the child can see, progression (new places,
+  creatures, tools) and a story told in wordless comic panels. Don't shrink the
+  world to one screen to save work.
+- Every level asks for something no earlier level did. If two levels need the
+  same input, cut one.
+- Only the thing to act on moves or glows. Nothing seen or heard may change when
+  an answer is right before the child commits to it, or they learn to watch for
+  that tell instead of learning the skill.
+
+### Show pictures before code
+
+- Before writing code, generate a few rough images of the core moment at the real
+  4:3 game size, side by side, and show them to your user with one question.
+- Then build one screen with real art and the core action looping. Add menus,
+  story and levels only after that screen is fun to play.
+- Keep all content (levels, rounds, enemies) in one data list with a fixed shape,
+  and write the rules as short "always true" lines before building them.
+
+### Art
+
+- Every picture comes from an image model: characters, backgrounds, menus, icons,
+  the title and the pause screen. Never ship shapes drawn in code, emoji or
+  placeholder boxes. If you can't generate images, stop and tell your user
+  instead of drawing in code.
+- Name the look as a console or a shipped game ("GBA, like Advance Wars"). Pass
+  the first approved image to every later image job as the style reference,
+  along with one shared style prompt.
+- Frame big and close: the player should be large on a 640 by 480 screen. Keep a
+  size table relative to the player sprite. Use a canvas that divides 640 by 480
+  by a whole number (320 by 240, 160 by 120) and scale up by whole numbers so the
+  pixels stay crisp.
+- Draw all of a character's poses on one sheet at one scale. Look at every cut
+  sprite at game size on a contrasting color before using it. Draw things lower
+  on the screen last.
+- Give the game its own title lettering and pause art.
+
+### Sound
+
+- Use real music from the first build: generated or licensed tracks, never a tune
+  sequenced from oscillators in code. One song per area, changing rarely.
+- If you make sound effects in code, model real instruments (marimba, xylophone,
+  glockenspiel, kalimba): a few partials with a struck attack, tuned to the key of
+  the music. Never a bare square or sine beep. Keep effects few and soft, with
+  none on cursor moves or story panels.
+- You can't hear. Record the game's audio output and measure it: loudness,
+  clipping, hiss, and what plays when. Tell your user it was measured, not heard.
+- Start audio with the game. Stop it on pause, the system menu, lost focus and
+  quit.
+
+### Check it like a player
+
+- Play it yourself in a real browser at real speed after a normal reload. Bots
+  that teleport don't count.
+- Run two scripted players: one that never touches the controls (the game must
+  stay alive and nobody loses) and one that only uses the simplest action (it must
+  still be able to finish). Check that every button does something visible in
+  every state you can reach.
+- Add password links (a URL hash) that rebuild a point in the game from its rules,
+  so you, your tests and a trailer can jump anywhere without touching the
+  player's save.
+- Put a screenshot of every screen at game size beside your approved image. If it
+  looks like a prototype, it isn't done.
+- Give your user a short video with sound, plus separate lists of what you
+  played, what only tests covered and what you didn't check. Don't ask them to
+  test it for you.
+
 ## Build an offline web game
 
 Ship static HTML, JavaScript, styles, artwork and audio with relative asset
@@ -292,6 +378,7 @@ must also be replaced to gain the file installer.
 
 ## Before handing off
 
+Run the checks under "Check it like a player" above.
 Check the title screen shows the version being released, readable on the real art.
 Test a fresh offline install, keyboard/controller input, pause/resume, return to
 library, save/restart and an update from a prior version. Verify all payload URLs
