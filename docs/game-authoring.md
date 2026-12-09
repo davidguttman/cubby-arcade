@@ -41,9 +41,9 @@ that worked. Read them before you pitch anything.
 - Use the D-pad, A, B and Start only. Chance uses things a child can see, like
   dice or coin flips. Don't make winning depend on tactics or on combining two
   things.
-- Make a game, not a mechanic: a goal the child can see, progression (new places,
-  creatures, tools) and a story told in wordless comic panels. Don't shrink the
-  world to one screen to save work.
+- Small is fine; broken is not. The first build should be something that looks
+  finished and plays right away, even if it is short: a goal the child can see and
+  one core action that feels good. Your user grows it from there.
 - Every level asks for something no earlier level did. If two levels need the
   same input, cut one.
 - Only the thing to act on moves or glows. Nothing seen or heard may change when
@@ -59,7 +59,32 @@ that worked. Read them before you pitch anything.
 - Keep all content (levels, rounds, enemies) in one data list with a fixed shape,
   and write the rules as short "always true" lines before building them.
 
-### Art
+### Art: make it pixel art
+
+Make the game pixel art: chunky 16-bit pixels like a SNES or Game Boy Advance
+game. Image models do it well when the result is shrunk by whole numbers, and it
+looks sharp on the handheld's small screen. Paintings, 3D renders and cut-paper
+styles turn soft and muddy at 320 by 240.
+
+Make the art in this order. The starter's README has each step in detail, and its
+sample game was made exactly this way.
+
+1. **Mock.** Generate rough pictures of the core moment and pick one with your
+   user. The mock sets the look and is never used as a game picture: never crop
+   it, shrink it or draw sprites over it.
+2. **Layout.** Write every position the code uses in one file, and for each
+   screen a list of flat-colour blocks (sky, floor, path, walls) with outlined
+   boxes where sprites will stand. The code draws only from these numbers.
+3. **Block sketch.** Draw those blocks as a flat-colour picture.
+4. **Paint each screen** with the block sketch and the mock as reference
+   pictures, the sketch for the layout and the mock for the style, then shrink it
+   to the canvas size. One painted picture per screen, so the paths, floors and
+   open spaces land exactly where the code puts the sprites.
+5. **Sprites** separately, on a flat background colour that appears nowhere in
+   them, one per cell in an even grid at one scale, cut and shrunk to game size.
+6. **Look.** Put every screen at game size on one page beside the mock. Anything
+   broken, misplaced, smeared, cut off or unlike the mock is a bug, even when
+   every test passes. Fix it before you show anyone.
 
 - Every picture comes from an image model: characters, backgrounds, menus, icons,
   the title and the pause screen. Never ship shapes drawn in code, emoji or
