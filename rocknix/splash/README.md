@@ -14,7 +14,9 @@ uv run python rocknix/boot_splash.py prepare rocknix/splash/source.png
 
 ### RG34XXSP: native 3:2 artwork
 
-`rg34xxsp/source.png` is the separate, reviewed 1536×1024 composition, and
+`rg34xxsp/source.png` is the separate, reviewed 1536×1024 composition with a polymer-clay
+open RG34XXSP-style device (gray body and colored face buttons) against the original
+illustrated sky, wordmark, orbits and landscape, and
 `rg34xxsp/preview.png` is its exact 720×480 sampling. It fills the panel without
 black side padding, cropping or stretching the RG353V's 4:3 art. The original
 RG353V source, preview, rasters and browser artwork remain unchanged.
