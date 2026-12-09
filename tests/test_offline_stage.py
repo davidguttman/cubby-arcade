@@ -8,10 +8,95 @@ from unittest import mock
 
 from rocknix.device import offline_stage
 from tests import test_update_models as models
-from rocknix import updates
+from rocknix import updates, update_release
 
 
 class OfflineStage(unittest.TestCase):
+    def embedded_image(self, fixture):
+        """Observed first-update shape: real rootfs, no shared runtimes yet."""
+        image='image-0.62.1-d1ee73539f1d'
+        (fixture.base/'releases/old').rename(fixture.base/'releases'/image)
+        (fixture.base/'current').unlink()
+        (fixture.base/'current').symlink_to('releases/'+image)
+        record={'version':'0.62.1','sequence':620002}
+        updates.atomic(fixture.manager.dir/'record.json',record)
+        updates.atomic(fixture.base/'current/image.json',{
+            'schema':1,'kind':'image','product':'cubby-rg353v',**record,
+            'source_commit':'d1ee73539f1d'+'0'*28,'runtime_sha256':updates.RUNTIME})
+        manifest={**fixture.manifest,'version':'0.62.1-rg34bench.1','sequence':620003}
+        update_release.sign(manifest,fixture.output/'update.json',fixture.key)
+        return manifest
+
+    def test_first_signed_update_migrates_observed_embedded_image_runtime(self):
+        fixture=models.ModelUpdates();fixture.setUp()
+        try:
+            with fixture.fixture():
+                manifest=self.embedded_image(fixture)
+                root=fixture.base/'current/rootfs'
+                self.assertFalse(root.is_symlink())
+                self.assertFalse((fixture.base/'runtimes').exists())
+                runtime_inode=root.stat().st_ino
+                before=(fixture.base/'current').readlink()
+                record=(fixture.manager.dir/'record.json').read_bytes()
+                image=(fixture.base/'current/image.json').read_bytes()
+                trust={p.name:p.read_bytes() for p in (fixture.base/'updater').glob('*') if p.is_file()}
+                transport=offline_stage.Transport((fixture.output/'update.json').read_bytes(),
+                    (fixture.output/'update.json.sig').read_bytes(),fixture.output/'platform.zip')
+                with mock.patch.object(updates,'fetch',transport.fetch), \
+                     mock.patch.object(updates,'fetch_file',side_effect=AssertionError('runtime download')), \
+                     mock.patch.object(fixture.manager,'layout',wraps=fixture.manager.layout) as layout:
+                    result=offline_stage.stage_manager(fixture.manager,transport,baseline_runtime=updates.RUNTIME)
+                self.assertEqual(result['phase'],'staged')
+                self.assertTrue(root.is_symlink())
+                self.assertEqual(root.resolve(),fixture.base/'runtimes'/updates.RUNTIME)
+                self.assertEqual(root.stat().st_ino,runtime_inode)
+                self.assertGreaterEqual(layout.call_count,1)
+                self.assertEqual((fixture.base/'current').readlink(),before)
+                self.assertEqual((fixture.manager.dir/'record.json').read_bytes(),record)
+                self.assertEqual((fixture.base/'current/image.json').read_bytes(),image)
+                self.assertEqual(trust,{p.name:p.read_bytes() for p in (fixture.base/'updater').glob('*') if p.is_file()})
+                self.assertEqual((fixture.base/'state/save').read_bytes(),b'keep')
+                resumed=updates.Manager(fixture.base,openssl=['openssl'],model_path=fixture.base/'model')
+                self.assertEqual(resumed.phase,'staged')
+                self.assertEqual(resumed.status()['version'],manifest['version'])
+                self.assertFalse((fixture.base/'updates/pending.json').exists())
+                self.assertFalse((fixture.base/'boot/activate.json').exists())
+        finally:fixture.doCleanups()
+
+    def test_invalid_candidate_does_not_migrate_embedded_image(self):
+        for case in ('signature','model','replay','rejected','runtime'):
+            with self.subTest(case=case):
+                fixture=models.ModelUpdates();fixture.setUp()
+                try:
+                    with fixture.fixture():
+                        manifest=self.embedded_image(fixture)
+                        if case=='model':
+                            spec=manifest['files'].pop(updates.HARDWARE_FILE)
+                            manifest['archive']['unpacked_size']-=spec['size']
+                            update_release.sign(manifest,fixture.output/'update.json',fixture.key)
+                        if case=='runtime':
+                            manifest['runtime']={'sha256':'a'*64,'url':'https://updates.example/runtime.tar.xz',
+                                'size':1,'unpacked_size':1}
+                            update_release.sign(manifest,fixture.output/'update.json',fixture.key)
+                        if case=='replay':
+                            updates.atomic(fixture.manager.dir/'record.json',{'sequence':manifest['sequence']})
+                        if case=='rejected':
+                            updates.atomic(fixture.manager.dir/'record.json',{'sequence':620002,
+                                'rejected':[fixture.manager.release_id(manifest)]})
+                        signature=(fixture.output/'update.json.sig').read_bytes() if case!='signature' else b'0'*64
+                        transport=offline_stage.Transport((fixture.output/'update.json').read_bytes(),
+                            signature,fixture.output/'platform.zip')
+                        root=fixture.base/'current/rootfs';inode=root.stat().st_ino
+                        with mock.patch.object(fixture.manager,'layout',wraps=fixture.manager.layout) as layout:
+                            with self.assertRaises(ValueError):
+                                offline_stage.stage_manager(fixture.manager,transport,baseline_runtime=updates.RUNTIME)
+                        layout.assert_not_called()
+                        self.assertFalse(root.is_symlink())
+                        self.assertEqual(root.stat().st_ino,inode)
+                        self.assertFalse((fixture.base/'runtimes').exists())
+                        self.assertIsNone(transport.url)
+                finally:fixture.doCleanups()
+
     def test_existing_pinned_runtime_allows_real_signed_platform_stage(self):
         fixture=models.ModelUpdates();fixture.setUp()
         try:
@@ -21,14 +106,13 @@ class OfflineStage(unittest.TestCase):
                 runtime.mkdir(parents=True)
                 (runtime/'usr/bin').mkdir(parents=True)
                 (runtime/'usr/bin/cog').write_bytes(b'fixture')
-                import shutil
                 shutil.rmtree(fixture.base/'current/rootfs')
                 (fixture.base/'current/rootfs').symlink_to('../../runtimes/'+manifest['runtime']['sha256'])
                 transport=offline_stage.Transport((fixture.output/'update.json').read_bytes(),
                     (fixture.output/'update.json.sig').read_bytes(),fixture.output/'platform.zip')
                 trust={p.name:p.read_bytes() for p in (fixture.base/'updater').glob('*') if p.is_file()}
                 with mock.patch.object(updates,'fetch',transport.fetch):
-                    offline_stage.stage_manager(fixture.manager,transport)
+                    offline_stage.stage_manager(fixture.manager,transport,baseline_runtime=updates.RUNTIME)
                 self.assertEqual(fixture.manager.phase,'staged')
                 self.assertEqual(trust,{p.name:p.read_bytes() for p in (fixture.base/'updater').glob('*') if p.is_file()})
                 self.assertEqual((fixture.base/'current').readlink(),Path('releases/old'))
@@ -43,6 +127,38 @@ class OfflineStage(unittest.TestCase):
             self.assertFalse((Path(name)/'__pycache__').exists())
             with self.assertRaisesRegex(ValueError,'source changed'):
                 offline_stage.load(path,'offline_test','0'*64)
+
+    def test_native_stage_uses_loaded_baseline_and_restores_fetch(self):
+        with tempfile.TemporaryDirectory() as name:
+            base=Path(name)
+            for path,body in {'update.json':b'feed','update.json.sig':b'0'*64,
+                              'platform.zip':b'archive'}.items():
+                (base/path).write_bytes(body)
+            hashes={'current/app/rocknix/updates.py':'a'*64,'updater/coordinator.py':'b'*64}
+            host=offline_stage.NativeHost(dict(target={'model':'Anbernic RG34XX-SP'},
+                current='releases/old',record={},hashes=hashes),base)
+            host.base=base
+            module=mock.Mock();module.RUNTIME='c'*64
+            manager=module.Manager.return_value
+            manager.verify.return_value={'runtime':{'sha256':module.RUNTIME}}
+            original=module.fetch
+            for fails in (False,True):
+                with self.subTest(fails=fails), \
+                     mock.patch.object(offline_stage,'load',return_value=module) as load, \
+                     mock.patch.object(offline_stage,'stage_manager',return_value='staged',
+                        side_effect=ValueError('stage failed') if fails else None) as stage, \
+                     mock.patch.object(host,'pin',return_value='pinned') as pin:
+                    if fails:
+                        with self.assertRaisesRegex(ValueError,'stage failed'):host.stage('pinned')
+                        pin.assert_not_called()
+                    else:
+                        self.assertEqual(host.stage('pinned'),'staged')
+                        pin.assert_called_once_with(allowed_candidate=manager.release_id.return_value)
+                    load.assert_called_once_with(base/'current/app/rocknix/updates.py',
+                        'cubby_installed_offline_updates',hashes['current/app/rocknix/updates.py'])
+                    self.assertEqual(stage.call_args.args[0],manager)
+                    self.assertEqual(stage.call_args.kwargs,{'baseline_runtime':module.RUNTIME})
+                    self.assertIs(module.fetch,original)
 
     def test_native_pin_requires_enrollment_hashes_state_and_no_foreign_trial(self):
         with tempfile.TemporaryDirectory() as name:
@@ -86,12 +202,12 @@ class OfflineStage(unittest.TestCase):
             transport.fetch('https://unexpected.example/runtime',100)
 
     def test_real_signed_model_staging_and_failures(self):
-        for case in ('good','signature','archive','model','replay','runtime','inventory','rejected'):
+        for case in ('good','signature','archive','model','replay','inventory','rejected'):
             with self.subTest(case=case):
                 fixture=models.ModelUpdates();fixture.setUp()
                 try:
                     with fixture.fixture(None if case=='model' else 'compatible'):
-                        if case not in ('runtime','model'):
+                        if case!='model':
                             runtime=fixture.base/'runtimes'/fixture.manifest['runtime']['sha256']
                             (runtime/'usr/bin').mkdir(parents=True)
                             (runtime/'usr/bin/cog').write_bytes(b'fixture')
@@ -105,7 +221,6 @@ class OfflineStage(unittest.TestCase):
                         if case=='inventory':
                             manifest=json.loads(raw);manifest['files']['runtime/index.html']['sha256']='0'*64
                             target=fixture.output/'bad-inventory.json'
-                            from rocknix import update_release
                             update_release.sign(manifest,target,fixture.key)
                             raw=target.read_bytes();sig=target.with_name(target.name+'.sig').read_bytes()
                         if case=='rejected':
@@ -117,11 +232,11 @@ class OfflineStage(unittest.TestCase):
                         before=(fixture.base/'current').readlink()
                         with mock.patch.object(updates,'fetch',transport.fetch):
                             if case=='good':
-                                offline_stage.stage_manager(fixture.manager,transport)
+                                offline_stage.stage_manager(fixture.manager,transport,baseline_runtime=updates.RUNTIME)
                                 self.assertEqual(fixture.manager.phase,'staged')
                             else:
                                 with self.assertRaises(ValueError):
-                                    offline_stage.stage_manager(fixture.manager,transport)
+                                    offline_stage.stage_manager(fixture.manager,transport,baseline_runtime=updates.RUNTIME)
                         self.assertEqual((fixture.base/'current').readlink(),before)
                         self.assertEqual((fixture.base/'state/save').read_bytes(),b'keep')
                 finally: fixture.doCleanups()

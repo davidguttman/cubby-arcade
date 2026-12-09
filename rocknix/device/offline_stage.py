@@ -46,14 +46,19 @@ class Transport:
         return self.archive.read_bytes()
 
 
-def stage_manager(manager, transport):
+def stage_manager(manager, transport, *, baseline_runtime):
     # Authenticate first, then authorize this ONE archive URL. Never parse an
     # unauthenticated URL to broaden the transport mapping.
     manifest=manager.verify(transport.raw,transport.signature)
     runtime=manifest.get('runtime')
     if (manifest.get('schema')!=2 or not runtime
-            or not isinstance(runtime.get('sha256'),str)):
+            or runtime.get('sha256')!=baseline_runtime):
         raise ValueError('Pinned existing runtime required')
+    # Reject incompatible inventory before changing the installed layout. An
+    # untouched composed image still embeds its baseline runtime: only the exact
+    # installed coordinator may migrate it, using its ordinary layout policy.
+    manager.require_hardware_inventory(manifest)
+    manager.layout()
     if (not (manager.base/'runtimes'/runtime['sha256']).is_dir()
             or (manager.base/'current/rootfs').resolve()!=(manager.base/'runtimes'/runtime['sha256']).resolve()):
         raise ValueError('Pinned existing runtime required')
@@ -146,7 +151,7 @@ class NativeHost:
         original=module.fetch
         try:
             module.fetch=transport.fetch
-            result=stage_manager(manager,transport)
+            result=stage_manager(manager,transport,baseline_runtime=module.RUNTIME)
         finally: module.fetch=original
         if self.pin(allowed_candidate=manager.release_id(manifest))!=pinned: raise ValueError('Installed state changed before activation')
         return result

@@ -364,9 +364,17 @@ operation, pins the enrolled state, stops `essway`, and imports the **installed*
 coordinator without writing bytecode into the installed release. Only feed and
 archive transport are substituted. The installed coordinator still authenticates
 signatures and checks sequence, hardware inventory, archive contents and runtime;
-the signed runtime must already be the active shared runtime. Unknown downloads,
-pending trials, and unrelated staged candidates are refused. `essway` is restarted
-even when staging fails; existing inactive applications are not started.
+the signed runtime must match that installed coordinator's pinned baseline
+`RUNTIME`. After authenticating the candidate and checking its hardware inventory,
+the helper calls the installed coordinator's normal `Manager.layout()` policy.
+This permits a composed image's first update to migrate its existing embedded
+`current/rootfs` into `runtimes/<RUNTIME>` and replace it with the ordinary shared
+runtime link. It does not fetch a runtime or manually edit release metadata,
+`current`, or trust. The helper then requires that exact shared runtime to remain
+active before normal staging. Already-shared baselines use the same path.
+Unknown downloads, pending trials, and unrelated staged candidates are refused.
+`essway` is restarted even when staging fails; existing inactive applications
+are not started.
 
 A successful result only means **staged**. The normal restarted coordinator must
 reconstruct the candidate, and the ordinary update socket's `apply` action must
