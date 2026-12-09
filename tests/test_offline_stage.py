@@ -18,6 +18,13 @@ class NativeStop(unittest.TestCase):
             current='releases/old',record={},hashes={
                 'current/app/rocknix/updates.py':'a'*64,'updater/coordinator.py':'b'*64}),base)
         host.proc=base/'proc';host.proc.mkdir()
+        (host.proc/'self').mkdir()
+        hierarchy=base/'cgroup';hierarchy.mkdir()
+        (hierarchy/'cgroup.controllers').write_text('cpu memory\n')
+        (hierarchy/'system.slice/essway.service').mkdir(parents=True)
+        (hierarchy/'system.slice/essway.service/cgroup.events').write_text('populated 0\nfrozen 0\n')
+        (host.proc/'self/mountinfo').write_text(
+            f'36 27 0:34 / {hierarchy} rw - cgroup2 cgroup2 rw\n')
         for pid,membership in processes:
             path=host.proc/str(pid);path.mkdir();(path/'cgroup').write_text(membership)
         def command(*args):
@@ -117,6 +124,100 @@ class NativeStop(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'initially be active'):offline_stage.run(host)
                 stage.assert_not_called()
             self.assertEqual(host.command.call_args_list,[mock.call('systemctl','is-active','essway')])
+
+    def test_forked_child_missed_by_proc_scan_is_rejected_by_kernel_population(self):
+        with tempfile.TemporaryDirectory() as name:
+            base=Path(name)
+            host=self.fixture(base,processes=[(1,'0::/init.scope\n'),
+                (53,'0::/system.slice/essway.service\n')])
+            original=Path.iterdir
+            def enumeration(path):
+                result=list(original(path))
+                if path==host.proc:
+                    # Snapshot has parent 53 but not its new child 54. The
+                    # parent exits before /proc/53/cgroup can be opened.
+                    shutil.rmtree(host.proc/'53')
+                    (host.proc/'54').mkdir()
+                    (host.proc/'54/cgroup').write_text('0::/system.slice/essway.service/child\n')
+                    (base/'cgroup/system.slice/essway.service/cgroup.events').write_text('populated 1\nfrozen 0\n')
+                return iter(result)
+            with mock.patch.object(Path,'iterdir',enumeration), \
+                 mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage') as stage:
+                with self.assertRaisesRegex(ValueError,'populat'):offline_stage.run(host)
+                stage.assert_not_called()
+            self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_native_population_evidence_must_be_present_unambiguous_and_empty(self):
+        for case in ('populated','missing-event','missing-populated','duplicate',
+                     'missing-hierarchy','missing-mount','ambiguous','non-root','symlink'):
+            with self.subTest(case=case),tempfile.TemporaryDirectory() as name:
+                base=Path(name);host=self.fixture(base,processes=[(1,'0::/init.scope\n')])
+                root=base/'cgroup';events=root/'system.slice/essway.service/cgroup.events'
+                mountinfo=host.proc/'self/mountinfo'
+                if case=='populated':events.write_text('populated 1\n')
+                if case=='missing-event':events.unlink()
+                if case=='missing-populated':events.write_text('frozen 0\n')
+                if case=='duplicate':events.write_text('populated 0\npopulated 0\n')
+                if case=='missing-hierarchy':(root/'cgroup.controllers').unlink()
+                if case=='missing-mount':mountinfo.write_text('')
+                if case=='ambiguous':mountinfo.write_text(mountinfo.read_text()*2)
+                if case=='non-root':mountinfo.write_text(mountinfo.read_text().replace(' / ',' /nested ',1))
+                if case=='symlink':
+                    target=root/'system.slice/essway.service'
+                    target.rename(root/'other');target.symlink_to('../other')
+                with mock.patch.object(host,'pin',return_value='pinned'), \
+                     mock.patch.object(host,'stage') as stage:
+                    with self.assertRaises((ValueError,OSError)):offline_stage.run(host)
+                    stage.assert_not_called()
+                self.assertEqual(host.command.call_args_list[-1],mock.call('systemctl','start','essway'))
+
+    def test_removed_kernel_group_is_safe_in_either_verified_hierarchy(self):
+        for kind in ('cgroup2','cgroup'):
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as name:
+                base=Path(name);host=self.fixture(base,processes=[(1,'0::/init.scope\n')])
+                root=base/'cgroup'
+                if kind=='cgroup':
+                    (host.proc/'self/mountinfo').write_text(
+                        f'36 27 0:34 / {root} rw - cgroup cgroup rw,name=systemd\n')
+                    (root/'cgroup.procs').write_text('1\n')
+                    with self.assertRaisesRegex(ValueError,'Retained v1'):
+                        host.require_native_empty_group('/system.slice/essway.service')
+                shutil.rmtree(root/'system.slice/essway.service')
+                with mock.patch.object(host,'pin',return_value='pinned'), \
+                     mock.patch.object(host,'stage',return_value='staged'):
+                    self.assertEqual(offline_stage.run(host),'staged')
+
+    def test_new_population_after_second_systemd_check_is_rejected(self):
+        with tempfile.TemporaryDirectory() as name:
+            base=Path(name);host=self.fixture(base,processes=[(1,'0::/init.scope\n')])
+            original=host.command.side_effect;reads=0
+            def command(*args):
+                nonlocal reads
+                value=original(*args)
+                if '--property=ActiveState,MainPID,ControlPID,ControlGroup' in args:
+                    reads+=1
+                    if reads==2:
+                        (base/'cgroup/system.slice/essway.service/cgroup.events').write_text('populated 1\n')
+                return value
+            host.command.side_effect=command
+            with mock.patch.object(host,'pin',return_value='pinned'), \
+                 mock.patch.object(host,'stage') as stage:
+                with self.assertRaisesRegex(ValueError,'populat'):offline_stage.run(host)
+                stage.assert_not_called()
+
+    def test_mount_change_during_native_read_is_rejected(self):
+        with tempfile.TemporaryDirectory() as name:
+            base=Path(name);host=self.fixture(base,processes=[(1,'0::/init.scope\n')])
+            original=Path.read_text
+            def read(path,*args,**kwargs):
+                result=original(path,*args,**kwargs)
+                if path.name=='cgroup.events':
+                    (host.proc/'self/mountinfo').write_text('')
+                return result
+            with mock.patch.object(Path,'read_text',read):
+                with self.assertRaisesRegex(ValueError,'changed'):
+                    host.require_native_empty_group('/system.slice/essway.service')
 
 
 class OfflineStage(unittest.TestCase):

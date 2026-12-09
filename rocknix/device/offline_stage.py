@@ -154,6 +154,7 @@ class NativeHost:
         stopped()
         self.require_empty_service_group(group)
         stopped()
+        self.require_native_empty_group(group)
 
     def require_empty_service_group(self, group):
         # Read actual membership, including descendants, in either systemd's
@@ -176,6 +177,57 @@ class NativeHost:
                         raise ValueError('essway service process remains')
             if not systemd: raise ValueError('Missing process systemd cgroup evidence')
         if not observed: raise ValueError('Missing process systemd cgroup evidence')
+        self.require_native_empty_group(group)
+
+    def require_native_empty_group(self, group):
+        # /proc PID enumeration alone misses a parent that forks and exits
+        # during the scan. v2 populated is a kernel aggregate over descendants.
+        # v1 has no equivalent atomic aggregate: only a removed group is proof;
+        # retained v1 groups fail closed even if a PID listing appears empty.
+        mountinfo=self.proc/'self/mountinfo'
+        raw=mountinfo.read_text()
+        mounts=[]
+        def unescape(value):
+            return re.sub(r'\\([0-7]{3})',lambda m:chr(int(m[1],8)),value)
+        for line in raw.splitlines():
+            fields=line.split()
+            if '-' not in fields: raise ValueError('Invalid cgroup mount evidence')
+            split=fields.index('-')
+            if split<6 or len(fields)!=split+4:
+                raise ValueError('Invalid cgroup mount evidence')
+            kind,options=fields[split+1],fields[split+3].split(',')
+            if kind=='cgroup2' or (kind=='cgroup' and 'name=systemd' in options):
+                mounts.append((kind,unescape(fields[3]),Path(unescape(fields[4]))))
+        if len(mounts)!=1 or mounts[0][1]!='/':
+            raise ValueError('Missing or ambiguous native cgroup hierarchy')
+        kind,_,root=mounts[0]
+        if not root.is_absolute() or root.resolve()!=root:
+            raise ValueError('Unsafe native cgroup hierarchy')
+        initial=root.stat()
+        # Reading the mounted hierarchy's native control file distinguishes an
+        # absent service group from an unavailable/unmounted hierarchy.
+        (root/('cgroup.controllers' if kind=='cgroup2' else 'cgroup.procs')).read_text()
+        target=root/group.lstrip('/')
+        if target.resolve()!=target: raise ValueError('Unsafe native service group')
+        try: target.stat()
+        except FileNotFoundError: pass  # The kernel cannot remove a populated group.
+        else:
+            if kind!='cgroup2':
+                raise ValueError('Retained v1 service group population is unverified')
+            try: events=(target/'cgroup.events').read_text()
+            except FileNotFoundError:
+                # A disappearing control file is safe only if the whole group
+                # was removed, not if native evidence is merely unavailable.
+                if target.exists(): raise ValueError('Missing native population evidence')
+            else:
+                populated=[line.split() for line in events.splitlines()
+                           if line.split() and line.split()[0]=='populated']
+                if populated!=[['populated','0']]:
+                    raise ValueError('Service group populated or population unverified')
+        final=root.stat()
+        if ((initial.st_dev,initial.st_ino)!=(final.st_dev,final.st_ino)
+                or mountinfo.read_text()!=raw):
+            raise ValueError('Native cgroup hierarchy changed during verification')
 
     def start(self):
         if self.was_active: self.command('systemctl','start','essway')
