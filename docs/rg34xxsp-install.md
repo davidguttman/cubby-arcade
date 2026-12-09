@@ -234,3 +234,32 @@ Remove only commissioning-owned games, saves, profiles and bench network data
 before handoff, preserving any deliberate customer setup. Record exact source,
 image checksum, device/panel and observed results; do not call an untested card
 customer-ready.
+
+
+### H700 timed-wake characterization gate
+
+The observed RG34XXSP exposes system-time `rtc0` (`rtc-pcf8563`) without a
+wakealarm, and a separate `rtc1` (`sun6i-rtc 7000000.rtc`) with one. The shared
+native power/probe adapter selects the **unique alarm-capable RTC**, pins its
+name/resolved sysfs identity, uses relative `+seconds` alarms despite the RTC's
+incorrect calendar, and clears only its own unchanged alarm. Existing foreign
+alarms are preserved. Missing/ambiguous RTC or characterized IRQ sources disable
+timed-wake classification; IRQ counts include CPU columns only.
+
+For H700, `rtc_wake_verified` defaults to **false** in `power.json`; only the
+literal JSON boolean `true` enables runtime alarms. Enable it only after a
+successful bounded RTC wake characterization on **this same unit**, recorded
+with pre/post RTC/power/lid IRQ and boottime evidence. Selected `[deep]`, an empty
+wakealarm, or an accepted alarm write are not that proof. Until then ordinary
+logind lifecycle/idle sleep remains available but asleep battery protection is
+not certified.
+
+The opt-in detached `sleep_probe.py` uses the same RTC adapter and verifies the
+opened `KEY_POWER` input descriptor rather than requiring an RG353V input name.
+On H700 it separately owns a 30-second recovery alarm while runtime alarms stay
+gated off, and requires an actual suspend interval plus a new RTC IRQ without
+power/lid IRQ changes. Its output includes `rtc_wake_evidence` and explicitly
+leaves `dark_wake_verified: false`: this first characterization does not certify
+dark battery measurements, physical switches, or complete power parity. Preserve
+its recorded evidence and run the remaining human-wake, dark-wake, battery and
+audio/display acceptance checks before customer handoff.

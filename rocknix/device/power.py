@@ -38,6 +38,7 @@ DEFAULTS = {
     'event_window_seconds': 2.0,
     'power_supply_dir': '/sys/class/power_supply',
     'poweroff_dry_run': False,
+    'rtc_wake_verified': False,
 }
 SETTINGS_FILE = 'power.json'
 LOG_FILE = 'power.log'
@@ -219,6 +220,76 @@ class EventHub:
         raise ValueError('Invalid system event request')
 
 
+class WakeAlarm:
+    """One positively selected RTC. Never clear an alarm this instance did not arm."""
+    def __init__(self, root=Path('/sys/class/rtc')):
+        candidates = [p for p in Path(root).glob('rtc*') if (p/'wakealarm').exists()]
+        if len(candidates) != 1:
+            raise ValueError('exactly_one_alarm_capable_rtc_required')
+        self.rtc = candidates[0]
+        self.name = (self.rtc/'name').read_text().strip()
+        self.resolved = self.rtc.resolve()
+        self.path = self.rtc/'wakealarm'
+        self.kind = 'h700' if self.name == 'sun6i-rtc 7000000.rtc' else 'legacy'
+        self.owned = None
+
+    def unchanged(self):
+        return self.rtc.resolve() == self.resolved and (self.rtc/'name').read_text().strip() == self.name
+
+    def arm(self, seconds):
+        try:
+            if type(seconds) not in (int, float) or not 0 < seconds <= DEFAULTS['max_wake_seconds']:
+                return False
+            if not self.unchanged(): return False
+            current = self.path.read_text().strip()
+            if current and current != self.owned: return False
+            if current: self.path.write_text('0')
+            self.owned = None
+            self.path.write_text(f'+{int(seconds)}')
+            self.owned = self.path.read_text().strip() or None
+            return bool(self.owned)
+        except (OSError, ValueError):
+            return False
+
+    def clear(self):
+        try:
+            if self.owned and self.unchanged() and self.path.read_text().strip() == self.owned:
+                self.path.write_text('0')
+        except OSError:
+            pass
+        finally:
+            self.owned = None
+
+
+def parse_wake_counts(text, kind):
+    """Only CPU counters count; IRQ numbers and controller identifiers do not."""
+    lines = text.splitlines()
+    if not lines: return None
+    cpus = lines[0].split()
+    if not cpus or any(not word.startswith('CPU') or not word[3:].isdigit() for word in cpus):
+        return None
+    counts = dict(power=0, alarm=0, **({'lid':0} if kind == 'h700' else {}))
+    required = ({'axp20x-pek-dbr', 'axp20x-pek-dbf', '7000000.rtc', 'Lid Switch'}
+                if kind == 'h700' else {'power','alarm'})
+    seen = set()
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) < len(cpus)+2 or not fields[0].endswith(':'): continue
+        values = fields[1:len(cpus)+1]
+        if not all(value.isdigit() for value in values): continue
+        tail = ' '.join(fields[len(cpus)+1:])
+        if kind == 'h700':
+            label = next((label for label in required if tail.endswith(' ' + label)), None)
+            key = ('alarm' if label == '7000000.rtc' else 'lid' if label == 'Lid Switch' else 'power')
+        else:
+            label = 'alarm' if tail.endswith('RTC alarm') else 'power' if 'pwrkey' in tail else None
+            key = label
+        if label:
+            if label in seen: return None  # Ambiguous inventory fails bright.
+            seen.add(label); counts[key] += sum(map(int, values))
+    return counts if seen == required else None
+
+
 class Host:
     """Everything that touches the device, so the controller can be tested without one."""
     def __init__(self, settings, state_dir='/storage/cubby/state', log=None):
@@ -230,6 +301,7 @@ class Host:
         self.recovery_pending = False
         self.delay = self.block = None
         self.frozen = []
+        self.rtc = None
         self.audio_checked_at = None
         self.audio_reported = False
         self.env = dict(os.environ, LC_ALL='C', XDG_RUNTIME_DIR=RUNTIME_DIR,
@@ -435,36 +507,29 @@ class Host:
     def battery(self):
         return read_battery(self.settings['power_supply_dir'])
 
+    def alarm_device(self):
+        if self.rtc is None:
+            self.rtc = WakeAlarm()
+        return self.rtc
+
     def set_alarm(self, seconds):
-        """True only if the clock took it. Relative, so a wrong wall clock doesn't matter."""
         try:
-            alarm = Path('/sys/class/rtc/rtc0/wakealarm')
-            alarm.write_text('0')
-            alarm.write_text(f'+{int(seconds)}')
-            return bool(alarm.read_text().strip())
-        except OSError:
+            rtc = self.alarm_device()
+            if rtc.kind == 'h700' and self.settings['rtc_wake_verified'] is not True: return False
+            return rtc.arm(seconds)
+        except (OSError, ValueError):
             return False
 
     def clear_alarm(self):
-        try:
-            Path('/sys/class/rtc/rtc0/wakealarm').write_text('0')
-        except OSError:
-            pass
+        if self.rtc is not None:
+            self.rtc.clear()
 
-    @staticmethod
-    def wake_counts():
-        counts = {'power': 0, 'alarm': 0}
+    def wake_counts(self):
         try:
-            for line in Path('/proc/interrupts').read_text().splitlines():
-                fields = line.split()
-                total = sum(int(f) for f in fields[1:] if f.isdigit())
-                if 'pwrkey' in line:
-                    counts['power'] += total
-                elif line.rstrip().endswith('RTC alarm'):
-                    counts['alarm'] += total
-        except OSError:
+            rtc = self.alarm_device()
+            return parse_wake_counts(Path('/proc/interrupts').read_text(), rtc.kind)
+        except (OSError, ValueError):
             return None
-        return counts
 
     def request_suspend(self):
         try:
@@ -590,7 +655,8 @@ class Controller:
         if self.host.now() - self.slept_at < self.planned - WAKE_EARLY_TOLERANCE:
             return False
         counts = self.host.wake_counts()
-        return bool(counts and counts['power'] == self.counts['power'] and counts['alarm'] > self.counts['alarm']
+        return bool(counts and counts['power'] == self.counts['power']
+                    and counts.get('lid') == self.counts.get('lid') and counts['alarm'] > self.counts['alarm']
                     and self.dark_wake_allowed())
 
     def resumed(self):
@@ -606,7 +672,7 @@ class Controller:
         reading = self.host.battery()
         # Battery I/O can outlast delivery of a human wake. Reconcile current
         # kernel switch state again before either shutdown or another suspend.
-        if not self.dark_wake_allowed():
+        if not self.our_alarm():
             self.wake('other')
             return
         action, seconds = self.plan.after_wake(reading, self.host.now())
