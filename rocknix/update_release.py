@@ -19,7 +19,9 @@ from pathlib import Path
 import stat
 import subprocess
 import zipfile
-from rocknix.updates import DEVICE_BUNDLE, DEVICE_REQUIRED, RUNTIME, app_path, validate_manifest
+from rocknix.updates import (DEVICE_BUNDLE, DEVICE_REQUIRED, RUNTIME, app_path,
+                            validate_manifest, HARDWARE_FILE, RG34XXSP_MODEL,
+                            RG34XXSP_SUPPORT, validate_hardware)
 
 VERSION_FILE='runtime/version.json'
 # Image-building and on-card material, none of it read by a running device.
@@ -93,6 +95,29 @@ def runtime_spec(source):
     return json.loads(path.read_text())
 
 
+def validate_hardware_source(source, runtime):
+    """Bind a deliberate model-support claim to reviewed source, not text heuristics.
+
+    Updating the bound code requires refreshing and reviewing hardware.json.
+    The current pinned runtime was audited for Panfrost, EGL/GBM and libmanette;
+    a different runtime needs an explicit new support audit before release.
+    """
+    path=source/HARDWARE_FILE
+    if not path.exists(): return  # Legacy RG353V-only source is still releasable.
+    declaration=json.loads(path.read_bytes())
+    files={}
+    for name in RG34XXSP_SUPPORT:
+        actual=name.replace(DEVICE_BUNDLE+'/', 'rocknix/device/')
+        candidate=source/actual
+        if candidate.is_symlink() or not candidate.is_file():
+            raise ValueError('Missing hardware support source: '+actual)
+        files[name]={'sha256':hashlib.sha256(candidate.read_bytes()).hexdigest()}
+    manifest={'schema':2, 'runtime':runtime, 'files':files}
+    validate_hardware(declaration,manifest,RG34XXSP_MODEL)
+    if runtime['sha256'] != RUNTIME:
+        raise ValueError('RG34XXSP runtime hardware components require a new support audit')
+
+
 def build(source,output,version,sequence,url,key,trust=None,fallback=False):
     source,output,key=Path(source),Path(output),Path(key)
     if key.resolve().is_relative_to(source.resolve()):
@@ -101,6 +126,7 @@ def build(source,output,version,sequence,url,key,trust=None,fallback=False):
     if any((output/name).exists() for name in ['app.zip','manifest.json','manifest.json.sig','platform.zip','update.json','update.json.sig']):
         raise ValueError('Refusing to overwrite immutable release output')
     runtime=runtime_spec(source)
+    validate_hardware_source(source,runtime)
     common={'channel':'stable','sequence':sequence,'version':version,'architecture':'aarch64',
             'rocknix':'20261101','product':'cubby-rg353v'}
     legacy=None

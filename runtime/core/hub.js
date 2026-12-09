@@ -65,7 +65,7 @@ async function prepareStarter(platform,{id,storage}={}){
 // This sensor belongs to the device host, not browser games or their packages.
 function startBattery(indicator,win){
  indicator.hidden=true;
- if(win.CubbyDeviceProfile!=='rg353v')return ()=>{};
+ if(!['rg353v','rg34xxsp'].includes(win.CubbyDeviceProfile))return ()=>{};
  let stopped=false,timer=null,controller=null,deadline=null;
  async function refresh(){
   controller=new win.AbortController();
@@ -127,7 +127,7 @@ function mount(host){
  host.innerHTML='<header class="topbar"><div class="brand">'+brand+'</div><nav class="view-nav" aria-label="Views"><span class="nav-pill" aria-hidden="true"></span></nav><div class="hud"></div></header>'+
   '<section class="view-body"><div class="hero"><div class="hero-backdrop" aria-hidden="true"></div><aside class="detail" hidden></aside><div class="hero-rest" aria-hidden="true"><div class="stage"><img class="rest-media" alt=""></div><div class="rest-hint">'+icon('pick')+'</div><div class="rest-done">'+icon('check')+icon('library')+'</div></div></div><div class="shelf-rail"><div class="shelf"></div></div></section>'+
   '<section class="options-panel" hidden></section><dialog class="adult-setup" aria-label="Adult keyboard setup"></dialog>';
- const device=win.CubbyDeviceProfile==='rg353v';host.classList.toggle('device-hub',device||!!win.CubbyHandheldEmbed);
+ const device=['rg353v','rg34xxsp'].includes(win.CubbyDeviceProfile);host.classList.toggle('device-hub',device||!!win.CubbyHandheldEmbed);
  const nav=host.querySelector('.view-nav'),body=host.querySelector('.view-body'),backdrop=host.querySelector('.hero-backdrop'),restArt=host.querySelector('.hero-rest img'),shelf=host.querySelector('.shelf'),detail=host.querySelector('.detail'),options=host.querySelector('.options-panel'),dialog=host.querySelector('dialog.adult-setup');
  function button(parent,name,label,fn,cls){const b=doc.createElement('button');b.type='button';b.className=cls||'';b.setAttribute('aria-label',label);b.innerHTML=icon(name);b.addEventListener('click',fn);parent.appendChild(b);return b;}
  function element(parent,tag,cls){const e=doc.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e;}

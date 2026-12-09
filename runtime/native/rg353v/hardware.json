@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "models": {
+    "Anbernic RG34XX-SP": {
+      "runtime_sha256": [
+        "e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92"
+      ],
+      "files": {
+        "runtime/native/rg353v/device/chroot-run.sh": "9d270a6c105c80ae62fda08a898d5a77da16c224501564c3736b3dadba9476ed",
+        "runtime/native/rg353v/hardware.py": "fe1c6712b9be210a3c2a48ebcc0dd2651a8611cc7c4aaeb5ab650ccba933668d",
+        "rocknix/server.py": "47aea01a220b6c7d66dfa709d04bdbd713eb8fba13ac65d207f0f8e4368ab47d",
+        "runtime/core/preferences.js": "798a64d7c741b93b00bd3a0e96a125d85066c8967498c3da08c649c586554e89",
+        "runtime/core/hub.js": "8c577edeef7e2af9266e1d68bb89814f6692baf44b069f5f37c72dbd4c558fd2",
+        "rocknix/updates.py": "416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422"
+      }
+    }
+  }
+}

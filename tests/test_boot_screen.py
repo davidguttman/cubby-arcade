@@ -27,11 +27,12 @@ REAL_SELECT = boot_screen.select.select
 class FakeCompositor(threading.Thread):
     """Just enough of a compositor to see what the overlay asks for."""
 
-    def __init__(self, path, close_first=False):
+    def __init__(self, path, close_first=False, width=640):
         super().__init__(daemon=True)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(str(path))
         self.listener.listen()
+        self.width = width
         self.close_first = close_first
         self.requests = []
         self.pool = None
@@ -99,7 +100,7 @@ class FakeCompositor(threading.Thread):
                         layer = None
                     else:
                         self.configured = True
-                        client.sendall(boot_screen.message(layer, 0, struct.pack('<III', 77, 640, 480)))
+                        client.sendall(boot_screen.message(layer, 0, struct.pack('<III', 77, self.width, 480)))
                 elif obj == layer and opcode == 6:
                     self.acked = struct.unpack('<I', body)[0]
 
@@ -110,7 +111,7 @@ class FakeCompositor(threading.Thread):
 def arguments(directory, limit=30.0):
     return argparse.Namespace(art=str(directory / 'art.raw'), runtime_dir=str(directory),
                               seconds_file=str(directory / 'seconds'), limit=limit,
-                              relative=False, no_framebuffer=True)
+                              relative=False, no_framebuffer=True, model_file=str(directory / 'model'))
 
 
 class Clock:
@@ -127,6 +128,59 @@ class Clock:
         self.time += seconds
         while self.at and self.at[0][0] <= self.time:
             self.at.pop(0)[1]()
+
+
+class RG34XXSPDisplayTests(unittest.TestCase):
+    def test_main_detects_native_model_and_rejects_unknown_before_rendering(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);args=arguments(root)
+            model=Path(args.model_file)
+            model.write_bytes(b'Anbernic RG34XX-SP\0')
+            with mock.patch.object(boot_screen.argparse.ArgumentParser,'parse_args',return_value=args), mock.patch.object(boot_screen,'run') as run:
+                boot_screen.main()
+                self.assertEqual(run.call_args.args[0].profile,'rg34xxsp')
+
+    def test_rg34xxsp_overlay_requests_native_width_and_height(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            raw=boot_splash.payload(ROOT,model='rg34xxsp')['splash-32.raw']
+            (root/'art.raw').write_bytes(raw)
+            compositor=FakeCompositor(root/'wayland-1',width=720)
+            self.addCleanup(compositor.close)
+            args=arguments(root);args.profile='rg34xxsp'
+            ready=root/'cubby-ui-ready';clock=Clock([(9,ready.touch)])
+            def waited(r,w,x,timeout):
+                clock.sleep(timeout)
+                return REAL_SELECT(r,w,x,.01)
+            with mock.patch.object(boot_screen.select,'select',waited):
+                self.assertTrue(boot_screen.run(args,now=clock,sleep=clock.sleep))
+            buffers=[struct.unpack('<IiiiiI',body) for _,op,body in compositor.requests
+                     if op==0 and len(body)==24 and body[12:16]==struct.pack('<i',480)]
+            self.assertEqual(buffers[0][2:5],(720,480,2880))
+            self.assertEqual(set(mmap.mmap(compositor.pool,len(raw))[3::4]),{255})
+
+
+    def tearDown(self):
+        if hasattr(boot_screen, 'configure_display'): boot_screen.configure_display('rg353v')
+
+    def test_padded_art_stars_bar_and_framebuffer_use_720_geometry(self):
+        boot_screen.configure_display('rg34xxsp')
+        raw = boot_splash.payload(ROOT, model='rg34xxsp')['splash-32.raw']
+        self.assertEqual(boot_screen.STRIDE, 2880)
+        self.assertEqual(boot_screen.BAR_X, 210)
+        self.assertEqual(boot_screen.stars_for(raw), tuple((x+40,y,w,h) for x,y,w,h in boot_screen.STARS))
+        bar = boot_screen.Bar(boot_screen.opaque(raw))
+        self.assertEqual(bar.at(10)[3][0], 453*2880+210*4)
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            for key,value in {'virtual_size':'720,480','bits_per_pixel':'32','stride':'2880','pan':'0,0','rotate':'0'}.items():
+                (root/key).write_text(value)
+            device=root/'fb';device.write_bytes(bytes(len(raw)))
+            fb=boot_screen.Framebuffer(device,root);fb.show(raw);fb.close()
+            self.assertEqual(device.read_bytes(),raw)
+            (root/'stride').write_text('2560')
+            with self.assertRaises(ValueError): boot_screen.Framebuffer(device,root)
+        with self.assertRaises(ValueError): boot_screen.configure_display('unknown')
 
 
 class ProgressTests(unittest.TestCase):
@@ -234,7 +288,7 @@ class TwinkleTests(unittest.TestCase):
 
 class FramebufferTests(unittest.TestCase):
     def sysfs(self, root, **overrides):
-        values = {'virtual_size': '640,480', 'bits_per_pixel': '32', 'stride': '2560', 'pan': '0,0'}
+        values = {'virtual_size': '640,480', 'bits_per_pixel': '32', 'stride': '2560', 'pan': '0,0', 'rotate':'0'}
         for name, value in (values | overrides).items():
             (root / name).write_text(value + '\n')
         return root
@@ -254,7 +308,7 @@ class FramebufferTests(unittest.TestCase):
             self.assertEqual(device.read_bytes()[offset:offset + len(pixels)], pixels)
 
     def test_refuses_any_other_layout(self):
-        for overrides in ({'bits_per_pixel': '16'}, {'stride': '1280'}, {'pan': '0,480'}, {'virtual_size': '640,960'}):
+        for overrides in ({'rotate': '1'}, {'bits_per_pixel': '16'}, {'stride': '1280'}, {'pan': '0,480'}, {'virtual_size': '640,960'}):
             with tempfile.TemporaryDirectory() as name:
                 root = self.sysfs(Path(name), **overrides)
                 (root / 'fb0').write_bytes(b'')
@@ -353,6 +407,7 @@ class OverlayTests(unittest.TestCase):
     def test_runs_without_art_rather_than_failing_boot(self):
         (self.directory / 'art.raw').unlink()
         args = arguments(self.directory)
+        (self.directory/'model').write_bytes(b'Anbernic RG353V\0')
         with mock.patch.object(boot_screen.argparse.ArgumentParser, 'parse_args', return_value=args):
             boot_screen.main()
 

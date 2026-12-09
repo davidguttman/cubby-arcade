@@ -10,6 +10,11 @@ one image, insert the card, and power on. ROCKNIX, WPE and Cubby startup are
 preinstalled, with an empty Library and a stock-launcher recovery path. VM
 results are not a substitute for testing on the handheld.
 
+For the **RG34XXSP**, the model-specific [maintainer image and commissioning
+guide](docs/rg34xxsp-install.md) describes the separate H700/DDR4 candidate.
+It is not an RG-SP or RG353V image; physical acceptance is required before
+customer handoff.
+
 Repository: https://github.com/davidguttman/cubby-arcade . See `MIGRATION.md`
 for preserved profile, game-package and prepared-VM compatibility, plus
 deployment boundaries.

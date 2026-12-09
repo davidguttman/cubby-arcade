@@ -121,6 +121,9 @@ class Device(unittest.TestCase):
         shutil.copy2(ROOT / 'hosting/catalog.yaml', source / 'hosting/catalog.yaml')
         stub = source / 'rocknix/device/chroot-run.sh'
         stub.write_text(session); stub.chmod(0o755)
+        # These process fixtures replace real GPU/model support with a stub;
+        # they must not claim the production RG34XXSP hardware capability.
+        (source/updates.HARDWARE_FILE).unlink()
         return source
 
     def install_today(self):

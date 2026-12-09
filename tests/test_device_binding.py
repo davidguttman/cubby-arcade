@@ -91,6 +91,8 @@ class DeviceBindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); fat=root/'fat'; storage=root/'ext4'; seed=root/'seed'
             (seed/'cubby').mkdir(parents=True)
+            (seed/'cubby/releases/image-test').mkdir(parents=True)
+            (seed/'cubby/current').symlink_to('releases/image-test')
             image.provision_media_identity(seed/'cubby',plan)
             (seed/'cubby/image-provenance/build.json').write_text(json.dumps({
                 'media_identities':ids,'product_version':plan['version'],'source_commit':plan['source_commit']}))

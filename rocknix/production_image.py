@@ -9,6 +9,7 @@ import argparse
 import gzip
 import importlib.util
 import socket
+import stat
 import threading
 import hashlib
 import json
@@ -26,6 +27,8 @@ from rocknix import image
 from rocknix.boot_splash import payload
 from rocknix.device.management import valid_keys
 from rocknix.device.identity import new_identity, validate_identity
+from rocknix.image_profiles import (H700_FIRMWARE_FILES,
+                                   profile_from_plan, rg34xxsp_boot_config)
 from release_automation import package_version
 
 
@@ -76,7 +79,8 @@ def validate_updater(root):
             thread.join(timeout=6)
 
 
-def source_plan(root, expected_version=None):
+def source_plan(root, expected_version=None, *, model='rg353v', memory=None, panel=None):
+    profile = image.image_profile(model, memory, panel)
     root = Path(root)
     info = image.source_provenance(root)
     if not info['source_commit'] or info['source_dirty'] is not False:
@@ -88,6 +92,11 @@ def source_plan(root, expected_version=None):
     if expected_version is not None and version != expected_version:
         raise ValueError('Checkout version does not equal requested version')
     validate_updater(root)
+    if model == 'rg34xxsp':
+        from rocknix.update_release import validate_hardware_source, runtime_spec
+        if not (root/'runtime/native/rg353v/hardware.json').is_file():
+            raise ValueError('RG34XXSP image requires hardware compatibility declaration')
+        validate_hardware_source(root, runtime_spec(root))
     # Read/validate every mandatory file before starting an expensive build.
     app = {name: digest((root/name).read_bytes()) for name in (
         'rocknix/updates.py', 'rocknix/network.py', 'rocknix/gamepad.js',
@@ -116,21 +125,40 @@ def source_plan(root, expected_version=None):
                            ('device-identity-start.sh', 'start.sh'),
                            ('cubby-device-identity.service', 'service')]:
         flash['cubby-device-identity/' + target] = digest((root/'rocknix/device'/source).read_bytes())
+    if profile['id'] == 'rg34xxsp':
+        flash = {name:sha for name,sha in flash.items() if name.startswith(('cubby-device-identity/', 'cubby-splash/', 'cubby-boot-screen/'))}
+        flash.update({'cubby-splash/'+name: digest(data) for name,data in payload(root, model='rg34xxsp').items()})
+        flash.update({'post-sysroot.sh':digest(image.boot_hook(profile).encode()),
+                      'dtb.img':profile['dtb_sha256'],
+                      profile['dtb'].lstrip('/'):profile['dtb_sha256'],
+                      **H700_FIRMWARE_FILES})
     identity = image.image_update_identity({'version': version, **info})
     release_id = 'image-' + version + '-' + info['source_commit'][:12]
     identity_files = {'cubby/releases/' + release_id + '/image.json': identity,
                       'cubby/updates/record.json': {key: identity[key] for key in ('version', 'sequence')}}
-    return {'schema':1, 'product':'cubby-arcade', 'model':'RG353V', 'version':version,
-            **info, 'rocknix_sha256':image.ROCKNIX_SHA256,
+    plan = {'schema':1, 'product':'cubby-arcade', 'model':profile['model'], 'version':version,
+            **info, 'rocknix_sha256':profile['rocknix_sha256'],
             'runtime_sha256':image.ROOTFS_SHA256, 'hardware_validated':False,
             'flash_files':flash, 'app_files':app,
+            'device_modes':{name.removeprefix('rocknix/device/'): stat.S_IMODE((root/name).stat().st_mode)
+                            for name in app if name.startswith('rocknix/device/')},
             'storage_files':{'cubby/updater/coordinator.py':digest((root/'rocknix/updates.py').read_bytes()),
                              'cubby/updater/release-key.pem':digest((root/'rocknix/device/release-key.pem').read_bytes()),
                              **{name: digest(json.dumps(value, sort_keys=True).encode())
                                 for name, value in identity_files.items()}}}
+    if profile['id'] == 'rg34xxsp':
+        plan.update(memory=profile['memory'], panel=profile['panel'], partition_format='mbr',
+                    boot_gap_sha256=profile['boot_gap_sha256'])
+        # The public image must really contain enabled production trust, not
+        # just an updater executable with an unconfigured UI.
+        plan['storage_files']['cubby/updater/config.json'] = digest(json.dumps(
+            {'feed':image.DEFAULT_UPDATE_FEED, 'public_key':'release-key.pem'}, sort_keys=True).encode())
+    return plan
 
 
 def validate_binding(plan, *, public=False):
+    if public and 'cubby-setup/authorized_keys' in plan.get('flash_files', {}):
+        raise ValueError('Public image contains provisioned management keys')
     cid = plan.get('device_cid')
     if cid is not None and (not isinstance(cid, str) or not re.fullmatch('[a-f0-9]{32}', cid)):
         raise ValueError('Invalid device CID binding')
@@ -145,15 +173,24 @@ def validate_binding(plan, *, public=False):
     ids = plan.get('media_identities')
     if ids is not None:
         try:
-            if set(ids) != {'boot_label', 'storage_label', 'fat_serial', 'storage_uuid', 'disk_guid', 'partition_guids'}:
+            profile = profile_from_plan(plan)
+            common = {'boot_label', 'storage_label', 'fat_serial', 'storage_uuid'}
+            extra = {'disk_guid', 'partition_guids'} if profile['format'] == 'gpt' else {'mbr_disk_signature'}
+            if set(ids) != common | extra:
                 raise ValueError()
             if (not re.fullmatch(r'CB[A-F0-9]{8}', ids['boot_label'])
                     or not re.fullmatch(r'CS[A-F0-9]{8}', ids['storage_label'])
-                    or not re.fullmatch(r'[A-F0-9]{8}', ids['fat_serial'])
-                    or len(ids['partition_guids']) != 2):
+                    or not re.fullmatch(r'[A-F0-9]{8}', ids['fat_serial'])):
                 raise ValueError()
-            guids = [ids['storage_uuid'], ids['disk_guid'], *ids['partition_guids']]
-            if len(set(guids)) != 4 or any(str(uuid.UUID(g)) != g for g in guids):
+            guids = [ids['storage_uuid']]
+            if profile['format'] == 'gpt':
+                if len(ids['partition_guids']) != 2:
+                    raise ValueError()
+                guids += [ids['disk_guid'], *ids['partition_guids']]
+            elif (not re.fullmatch('[a-f0-9]{8}', ids['mbr_disk_signature'])
+                  or ids['mbr_disk_signature'] == '00000000'):
+                raise ValueError()
+            if len(set(guids)) != len(guids) or any(str(uuid.UUID(g)) != g for g in guids):
                 raise ValueError()
         except (TypeError, KeyError, ValueError, AttributeError) as error:
             raise ValueError('Invalid media identities') from error
@@ -165,6 +202,9 @@ def validate_binding(plan, *, public=False):
 
 
 def bind_plan(plan, device_cid, keys):
+    profile = profile_from_plan(plan)
+    if profile['id'] == 'rg34xxsp' and device_cid is not None:
+        raise ValueError('RG34XXSP is SD-only and does not accept an eMMC CID')
     if device_cid is not None:
         if not keys:
             raise ValueError('Device CID binding requires a management public key')
@@ -172,7 +212,9 @@ def bind_plan(plan, device_cid, keys):
             raise ValueError('Invalid device CID binding')
         plan['device_cid'] = device_cid
         plan['network_identity'] = new_identity()
-    plan['media_identities'] = image.media_identities()
+    plan['media_identities'] = image.media_identities(profile['format'])
+    if profile['id'] == 'rg34xxsp':
+        plan['flash_files']['EXTLINUX/extlinux.conf'] = digest(rg34xxsp_boot_config(profile, plan['media_identities']).encode())
     record = image.media_identity_record(plan)
     plan['storage_files']['cubby/image-provenance/device.json'] = digest(
         json.dumps(record, sort_keys=True).encode())
@@ -182,7 +224,9 @@ def bind_plan(plan, device_cid, keys):
 
 def image_name(plan):
     suffix = '-device-' + plan['device_cid'][:12] if plan.get('device_cid') else ''
-    return f"Cubby-Arcade-RG353V-v{plan['version']}-{plan['source_commit'][:12]}{suffix}.img.gz"
+    profile = profile_from_plan(plan)
+    model = profile['model'] + ('-'+profile['memory'].upper()+'-'+profile['panel'].upper() if profile['id'] == 'rg34xxsp' else '')
+    return f"Cubby-Arcade-{model}-v{plan['version']}-{plan['source_commit'][:12]}{suffix}.img.gz"
 
 
 def audit_gpt_identities(layout, plan):
@@ -222,8 +266,20 @@ def check_hash(actual, expected, name):
         raise ValueError('Packaged file does not match production manifest: '+name)
 
 
+def audit_rg34xxsp_flash(flash, profile):
+    image.validate_rg34xxsp_boot(profile, flash.readbytes('/dtb.img'),
+        flash.readbytes(profile['overlay']) if profile['overlay'] else None,
+        flash.readtext('/EXTLINUX/extlinux.conf'))
+    # Mandatory pins do not disappear when a receipt omits an inventory entry.
+    for name, expected in H700_FIRMWARE_FILES.items():
+        with flash.openbin('/'+name) as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+                raise ValueError('Unexpected pinned RG34XXSP firmware: '+name)
+
+
 def audit_partitions(fat, storage, release_id, plan, *, public=False):
     """Read actual constructed filesystems, not just the pre-filesystem source tree."""
+    profile = profile_from_plan(plan)
     validate_binding(plan, public=public)
     if 'media_identities' in plan:
         audit_filesystem_identities(fat, storage, plan)
@@ -232,7 +288,11 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
         if public and flash.exists('/cubby-setup/authorized_keys'):
             raise ValueError('Public image contains provisioned management keys')
         for name, expected in plan['flash_files'].items():
-            check_hash(flash.readbytes('/'+name), expected, name)
+            with flash.openbin('/'+name) as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+                    raise ValueError('Packaged file does not match production manifest: '+name)
+        if profile['id'] == 'rg34xxsp':
+            audit_rg34xxsp_flash(flash, profile)
     def entries(name):
         result = subprocess.run(['debugfs', '-R', 'ls -p '+name, str(storage)],
                                 capture_output=True, text=True, check=True)
@@ -251,11 +311,43 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 found[fields[5]] = int(fields[2], 8)
         return found
     image.validate_customer_contents(entries)
+    if not stat.S_ISLNK(entries('/cubby').get('current', 0)):
+        raise ValueError('Missing active current release symlink')
+    result = subprocess.run(['debugfs', '-R', 'stat /cubby/current', str(storage)],
+                            capture_output=True, text=True, check=True)
+    match = re.search(r'^Fast link dest: "([^"\n]*)"$', result.stdout, re.M)
+    if match:
+        target = match[1]
+    else:
+        # ext4 stores long symlinks in data blocks rather than the inode.
+        with tempfile.TemporaryDirectory(prefix='cubby-link-audit-') as directory:
+            link = Path(directory)/'current'
+            subprocess.run(['debugfs', '-R', f'dump /cubby/current "{link}"', str(storage)],
+                           capture_output=True, check=True)
+            target = link.read_text() if link.is_file() else None
+    if target != 'releases/'+release_id:
+        raise ValueError('Active current release symlink differs from expected release')
+    device_files = {name.removeprefix('rocknix/device/'): expected
+                    for name, expected in plan['app_files'].items()
+                    if name.startswith('rocknix/device/')}
+    modes = plan.get('device_modes', {})
+    if set(modes) != set(device_files):
+        raise ValueError('Missing or stale active device mode inventory')
+    if device_files:
+        actual_modes = entries('/cubby/releases/'+release_id+'/device')
+        for name, mode in modes.items():
+            if (not isinstance(mode, int) or mode < 0 or mode > 0o7777
+                    or actual_modes.get(name) != (stat.S_IFREG | mode)):
+                raise ValueError('Active device file mode differs: device/'+name)
     with tempfile.TemporaryDirectory(prefix='cubby-image-audit-') as directory:
         destination = Path(directory)/'entry'
         files = {'cubby/releases/'+release_id+'/app/'+name: expected
                  for name, expected in plan['app_files'].items()}
         files.update(plan.get('storage_files', {}))
+        # Boot runs this separate copy, not app/rocknix/device. Derive its
+        # mandatory hashes from app inventory so storage omissions cannot skip it.
+        files.update({'cubby/releases/'+release_id+'/device/'+name: expected
+                      for name, expected in device_files.items()})
         for name, expected in files.items():
             destination.unlink(missing_ok=True)
             source = '/'+name
@@ -280,12 +372,18 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                     or provenance.get('product_version') != plan['version']
                     or provenance.get('source_commit') != plan['source_commit']):
                 raise ValueError('Actual build provenance differs from receipt')
+            if profile['id'] == 'rg34xxsp' and (provenance.get('model') != 'RG34XXSP'
+                    or provenance.get('memory') != profile['memory']
+                    or provenance.get('panel') != profile['panel']
+                    or provenance.get('partition_format') != 'mbr'
+                    or provenance.get('rocknix_sha256') != profile['rocknix_sha256']):
+                raise ValueError('Actual model/memory provenance differs from receipt')
 
 
 def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_version=None,
-          management_key=None, storage_gib=6, device_cid=None):
+          management_key=None, storage_gib=6, device_cid=None, model='rg353v', memory=None, panel=None):
     root = Path(source_root)
-    plan = source_plan(root, expected_version)
+    plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel)
     original_plan = json.loads(json.dumps(plan))
     keys = public_keys(management_key)
     bind_plan(plan, device_cid, keys)
@@ -303,12 +401,12 @@ def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_vers
         raise ValueError('Refusing existing production manifest')
     image.build(Path(upstream), Path(rootfs), destination, storage_gib,
                 source_root=root, source_info={k:plan[k] for k in ('source_commit','source_dirty')},
-                production_plan=plan, management_keys=keys)
+                production_plan=plan, management_keys=keys, model=model, memory=memory, panel=panel)
     with destination.open('rb') as stream:
         plan['image'] = {'filename':destination.name, 'size':destination.stat().st_size,
                          'sha256':hashlib.file_digest(stream,'sha256').hexdigest()}
     # Rechecking catches tracked edits made while constructing the image.
-    if source_plan(root, expected_version) != original_plan:
+    if source_plan(root, expected_version, model=model, memory=memory, panel=panel) != original_plan:
         raise ValueError('Source changed during production image build; do not distribute image')
     with sidecar.open('x') as stream:
         json.dump(plan, stream, indent=2); stream.write('\n')
@@ -333,7 +431,8 @@ def verify(artifact, manifest, *, expected_version, expected_commit=None, public
         raise ValueError('Image is not the requested version/commit')
     if plan['source_dirty'] is not False or not plan['source_commit']:
         raise ValueError('Image did not come from clean committed source')
-    if plan['rocknix_sha256'] != image.ROCKNIX_SHA256 or plan['runtime_sha256'] != image.ROOTFS_SHA256:
+    profile = profile_from_plan(plan)
+    if plan['rocknix_sha256'] != profile['rocknix_sha256'] or plan['runtime_sha256'] != image.ROOTFS_SHA256:
         raise ValueError('Unexpected pinned firmware/runtime')
     with artifact.open('rb') as stream:
         actual = hashlib.file_digest(stream,'sha256').hexdigest()
@@ -345,11 +444,20 @@ def verify(artifact, manifest, *, expected_version, expected_commit=None, public
         with gzip.open(artifact,'rb') as source, raw.open('wb') as destination:
             shutil.copyfileobj(source,destination,8*1024*1024)
         with raw.open('rb') as stream:
-            layout = image.generated_gpt_layout(stream)
-        audit_gpt_identities(layout, plan)
+            if profile['format'] == 'gpt':
+                layout = image.generated_gpt_layout(stream)
+            else:
+                layout = image.generated_mbr_layout(stream)
+                image.audit_boot_prefix(stream, profile)
+        if profile['format'] == 'gpt':
+            audit_gpt_identities(layout, plan)
+        elif layout[0][440:444].hex() != plan['media_identities']['mbr_disk_signature']:
+            raise ValueError('MBR disk signature differs from receipt')
         fat, storage = root/'flash.fat', root/'storage.ext4'
         for destination, (start,count) in zip((fat,storage),layout[3]):
             image.copy_range(raw,destination,start*512,count*512)
+        image.run('fsck.fat', '-n', str(fat))
+        image.run('e2fsck', '-f', '-n', str(storage))
         audit_partitions(fat,storage,'image-'+plan['version']+'-'+plan['source_commit'][:12],plan,public=public)
     return plan
 
@@ -362,8 +470,10 @@ if __name__ == '__main__':
         parser.add_argument('--manifest',type=Path,required=True)
         parser.add_argument('--expect-version',required=True)
         parser.add_argument('--expect-commit')
+        parser.add_argument('--public', action='store_true', help='Reject provisioned device credentials')
         args=parser.parse_args()
-        print(json.dumps(verify(args.image,args.manifest,expected_version=args.expect_version,expected_commit=args.expect_commit),indent=2))
+        print(json.dumps(verify(args.image,args.manifest,expected_version=args.expect_version,
+                               expected_commit=args.expect_commit,public=args.public),indent=2))
         sys.exit(0)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rocknix', type=Path, required=True)
@@ -372,8 +482,12 @@ if __name__ == '__main__':
     parser.add_argument('--expect-version', required=True)
     parser.add_argument('--management-public-key', type=Path)
     parser.add_argument('--storage-gib', type=int, default=6)
+    parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
+    parser.add_argument('--memory', choices=['ddr4'])
+    parser.add_argument('--panel', choices=['standard', 'v2'])
     parser.add_argument('--device-cid', help='Bind provisioned image to this eMMC CID')
     args=parser.parse_args()
     print(build(args.rocknix.resolve(), args.rootfs.resolve(), args.output_directory.absolute(),
                 expected_version=args.expect_version, management_key=args.management_public_key,
-                storage_gib=args.storage_gib, device_cid=args.device_cid))
+                storage_gib=args.storage_gib, device_cid=args.device_cid,
+                model=args.model, memory=args.memory, panel=args.panel))

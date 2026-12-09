@@ -40,6 +40,7 @@ class ProductionImageTests(unittest.TestCase):
         self.assertFalse(plan['hardware_validated'])
         self.assertIn('cubby-splash/load.sh', plan['flash_files'])
         self.assertIn('rocknix/updates.py', plan['app_files'])
+        self.assertEqual(plan['device_modes']['launch.sh'], 0o755)
         self.assertIn('runtime/native/rg353v/boot-screen/boot-screen.py', plan['app_files'])
         self.assertIn(plan['version'], module.image_name(plan))
         release_id = 'image-' + plan['version'] + '-' + plan['source_commit'][:12]
@@ -99,6 +100,59 @@ class ProductionImageTests(unittest.TestCase):
 
     @unittest.skipUnless(PyFatFS and all(shutil.which(tool) for tool in ('mkfs.vfat', 'mkfs.ext4', 'debugfs')),
                          'requires pyfatfs, dosfstools and e2fsprogs')
+    def test_active_device_and_current_pointer_are_audited(self):
+        module = self.module()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); fat = root/'flash.fat'; storage = root/'storage.ext4'
+            with fat.open('wb') as stream: stream.truncate(16*1024**2)
+            subprocess.run(['mkfs.vfat', str(fat)], check=True, capture_output=True)
+            seed = root/'seed'; cubby = seed/'cubby'; release = cubby/'releases/image-test'
+            source = release/'app/rocknix/device'; source.mkdir(parents=True)
+            active = release/'device'; active.mkdir()
+            launcher = b'#!/bin/sh\nexit 0\n'
+            for path in (source/'launch.sh', active/'launch.sh'):
+                path.write_bytes(launcher); path.chmod(0o755)
+            current = cubby/'current'; current.symlink_to('releases/image-test')
+            plan = {'flash_files':{}, 'app_files':{'rocknix/device/launch.sh':module.digest(launcher)},
+                    'device_modes':{'launch.sh':0o755}}
+            def audit(release_id="image-test"):
+                with storage.open('wb') as stream: stream.truncate(16*1024**2)
+                subprocess.run(['mkfs.ext4','-q','-F','-d',str(seed),str(storage)],
+                               check=True, capture_output=True)
+                module.audit_partitions(fat, storage, release_id, plan)
+            audit()
+            # Neither an empty nor an omitted storage inventory can bypass the active copy.
+            for inventory in (None, {}):
+                if inventory is not None: plan['storage_files'] = inventory
+                (active/'launch.sh').write_bytes(b'broken launcher')
+                with self.assertRaisesRegex(ValueError, 'device/launch.sh'): audit()
+                (active/'launch.sh').write_bytes(launcher)
+            (active/'launch.sh').chmod(0o644)
+            with self.assertRaisesRegex(ValueError, 'mode'): audit()
+            (active/'launch.sh').chmod(0o755)
+            plan.pop('device_modes')
+            with self.assertRaisesRegex(ValueError, 'mode inventory'): audit()
+            plan['device_modes'] = {'launch.sh':0o755}
+            (active/'launch.sh').unlink()
+            (active/'launch.sh').symlink_to('../app/rocknix/device/launch.sh')
+            with self.assertRaisesRegex(ValueError, 'mode'): audit()
+            (active/'launch.sh').unlink(); (active/'launch.sh').write_bytes(launcher)
+            (active/'launch.sh').chmod(0o755)
+            for target in ('releases/missing', '/cubby/releases/image-test', 'releases/image-test/../image-test'):
+                current.unlink(); current.symlink_to(target)
+                with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'current'): audit()
+            current.unlink(); current.write_text('releases/image-test')
+            with self.assertRaisesRegex(ValueError, 'current'): audit()
+            current.unlink()
+            with self.assertRaisesRegex(ValueError, 'current'): audit()
+            # Exercise ext4's block-backed (not fast-inode) symlink encoding too.
+            long_id = 'image-' + 'a'*80
+            release.rename(release.with_name(long_id))
+            current.symlink_to('releases/'+long_id)
+            audit(long_id)
+
+    @unittest.skipUnless(PyFatFS and all(shutil.which(tool) for tool in ('mkfs.vfat', 'mkfs.ext4', 'debugfs')),
+                         'requires pyfatfs, dosfstools and e2fsprogs')
     def test_filesystem_audit_detects_actual_packaged_corruption(self):
         module=self.module()
         with tempfile.TemporaryDirectory() as directory:
@@ -107,6 +161,7 @@ class ProductionImageTests(unittest.TestCase):
             subprocess.run(['mkfs.vfat',str(fat)],check=True,capture_output=True)
             with PyFatFS(str(fat)) as filesystem:filesystem.writebytes('/post-sysroot.sh',b'good hook')
             seed=root/'seed'; app=seed/'cubby/releases/image-test/app/runtime'; app.mkdir(parents=True)
+            (seed/'cubby/current').symlink_to('releases/image-test')
             (app/'version.json').write_bytes(b'{"version":"1.0.0"}')
             with storage.open('wb') as stream:stream.truncate(16*1024**2)
             subprocess.run(['mkfs.ext4','-q','-F','-d',str(seed),str(storage)],check=True,capture_output=True)
@@ -138,6 +193,7 @@ class ProductionImageTests(unittest.TestCase):
             subprocess.run(['mkfs.vfat', str(fat)], check=True, capture_output=True)
             seed = root/'seed'; cubby = seed/'cubby'; release = cubby/'releases/image-test'
             release.mkdir(parents=True)
+            (cubby/'current').symlink_to('releases/image-test')
             module.image.provision_image_identity(cubby, release,
                                                  {'version':'0.35.0', 'source_commit':'a'*40})
             names = ('cubby/updates/record.json', 'cubby/releases/image-test/image.json')
@@ -168,6 +224,8 @@ class ProductionImageTests(unittest.TestCase):
             with fat.open('wb') as stream: stream.truncate(16*1024**2)
             subprocess.run(['mkfs.vfat', str(fat)], check=True, capture_output=True)
             seed = root/'seed'; (seed/'cubby/state').mkdir(parents=True)
+            (seed/'cubby/releases/image-test').mkdir(parents=True)
+            (seed/'cubby/current').symlink_to('releases/image-test')
             # Required updater records are not customer state.
             (seed/'cubby/updates').mkdir()
             (seed/'cubby/updates/record.json').write_text('{"version":"0.35.0"}')

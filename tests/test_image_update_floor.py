@@ -43,7 +43,11 @@ class ImageUpdateFloorTests(TestCase):
             self.assertEqual(manager.status()['sequence'], sequence('0.35.0'))
             self.assertFalse((fixture.base/'current/release.json').exists())
             self.feed('0.34.0')
-            with self.assertRaisesRegex(ValueError, 'Replayed'): manager.check()
+            self.assertEqual(manager.check()['phase'], 'idle')
+            raw, signature = self.signed('0.34.0')
+            with self.assertRaisesRegex(ValueError, 'Replayed'):
+                manager.verify(raw, signature)
+            self.assertEqual(manager.status()['sequence'], sequence('0.35.0'))
             self.feed('0.35.0')
             self.assertEqual(manager.check()['phase'], 'idle')
             self.assertFalse((manager.dir/'platform-candidate.json').exists())
