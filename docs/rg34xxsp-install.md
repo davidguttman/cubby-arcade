@@ -307,3 +307,28 @@ This verifies policy with **simulated battery readings**, not physical switches,
 real drain calibration, physical speaker quality, or complete customer parity.
 The tool deliberately refuses old installed runtimes and unavailable evidence;
 copying a new power helper beside the probe is not a runtime update.
+### Signed bench acceptance candidates
+
+The existing **Cubby builds and releases** Actions workflow has an opt-in manual
+`bench` mode, restricted to `rg34xxsp-customer` and an exact reviewed
+`approved_sha`. It builds three **good-code** signed temporary acceptance
+candidates (`0.62.1-rg34bench.1`–`.3`, sequences 620003–620005), not product
+releases or a second release counter. A normal 0.63.0 release remains newer.
+The mode does not run desktop signing, create tags/releases, or advance stable.
+It refuses a changed base version until this narrow acceptance plan is reviewed.
+
+The existing Actions signing secret stays in a private runner temporary file,
+is checked against the tracked release public key, and is removed on exit.
+Artifacts contain only signed archives/manifests and source/hash receipts.
+Artifacts in this public repository are **not private**: authenticated repository
+readers may download them. Do not put credentials or deliberately broken software
+in these builds. Exercise failed-trial recovery by interrupting the good
+candidate's session on the bench unit, never by publishing a broken stable build.
+
+The archive URLs deliberately use `bench.invalid`; they are not a delivery feed.
+Authenticated Actions downloads require a separate signed-offline acceptance
+harness retaining the updater's normal signature, inventory, sequence, staging
+and rollback checks. This does **not** prove normal feed transport. Customer
+acceptance still requires a genuinely newer compatible release through the
+normal trusted production route, persisted saves, rollback, and a subsequent
+good update. Never edit signed installed files or trust to force bench access.

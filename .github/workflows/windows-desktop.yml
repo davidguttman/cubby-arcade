@@ -4,6 +4,15 @@ on:
     branches: [main, windows-desktop]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      bench:
+        description: Build good-only signed RG34 acceptance artifacts (no publication)
+        type: boolean
+        default: false
+      approved_sha:
+        description: Exact reviewed 40-character source SHA required in bench mode
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -11,6 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
+    if: ${{ !inputs.bench }}
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.plan.outputs.release }}
@@ -26,6 +36,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 release_automation.py plan
+  bench:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.bench }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.7'
+      - name: Require exact approved branch source before accessing signing secret
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          uv run python -c 'import os; from pathlib import Path; from rocknix.bench_release import validate_context, checkout_sha; validate_context(os.environ["GITHUB_EVENT_NAME"],os.environ["GITHUB_REF"],os.environ["APPROVED_SHA"],os.environ["GITHUB_SHA"],checkout_sha(Path(".")))'
+      - name: Update and hardware-binding regressions
+        run: |
+          uv run python -m unittest tests.test_bench_release tests.test_update_models tests.test_update_publish -q
+          uv run python -c 'from pathlib import Path; from rocknix.update_release import validate_hardware_source,runtime_spec; validate_hardware_source(Path("."),runtime_spec(Path(".")))'
+      - name: Build three good signed acceptance candidates without publication
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          CUBBY_DEVICE_SIGNING_KEY: ${{ secrets.CUBBY_DEVICE_SIGNING_KEY }}
+        run: uv run python -m rocknix.bench_release --source . --output dist/rg34-bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CubbyArcade-rg34-bench-${{ github.sha }}
+          path: |
+            dist/rg34-bench/candidate-*/*.zip
+            dist/rg34-bench/candidate-*/*.json
+            dist/rg34-bench/candidate-*/*.sig
+            dist/rg34-bench/bench-receipt.json
+          if-no-files-found: error
+          retention-days: 7
   windows:
     needs: validate
     runs-on: windows-latest
