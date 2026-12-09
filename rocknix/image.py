@@ -635,7 +635,7 @@ if __name__ == '__main__':
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--storage-gib', type=int, default=6)
     parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
-    parser.add_argument('--memory', choices=['ddr4'])
+    parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--panel', choices=['standard', 'v2'])
     parser.add_argument('--wifi-profile', choices=[WIFI_PROFILE, 'stock'], default=WIFI_PROFILE)
     parser.add_argument('--disable-updates', action='store_true', help='Build without production update trust')

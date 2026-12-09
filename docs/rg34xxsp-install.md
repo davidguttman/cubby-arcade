@@ -1,6 +1,7 @@
 # Cubby Arcade on Anbernic RG34XXSP
 
-The **RG34XXSP** has a 720×480 panel and LPDDR4 memory. Its ROCKNIX device-tree
+The **RG34XXSP** has a 720×480 panel. Memory revisions must be checked on the
+actual unit. Its ROCKNIX device-tree
 identity is `Anbernic RG34XX-SP`. It is not the RG-SP, RG35XXSP, or RG353V.
 Those images and the RG353V eMMC/USB provisioning procedures do not apply.
 Cubby runs from the TF1/OS microSD card; retain a complete backup of the original
@@ -9,25 +10,44 @@ Flashing erases the selected card.
 
 ## Compose an exact-source candidate
 
-The model is explicit and DDR3 is rejected. The default `standard` panel uses
+The model and memory are explicit. Both `ddr3` (LPDDR3) and `ddr4`
+(LPDDR4) are supported using separately pinned official ROCKNIX images. The
+default `standard` panel uses
 `sun50i-h700-anbernic-rg34xx-sp.dtb`. The separate `--panel v2` profile uses
 `sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb`. Select from the working firmware
 or confirmed panel revision, not the case or screen dimensions. Original stock
 firmware reporting `lcd_driver_name=rg34xxsp_v1` identifies the standard panel.
-Both DTBs, the DDR4 bootloader prefix, kernel and system filesystem are pinned to
-the audited ROCKNIX 20261101 inputs. Do not substitute only a DTB in an image.
+Memory selection must come from the **working stock card's early boot0**, not
+its Linux device tree or advertised model specifications. A stock device tree
+can report `dram_type=8` while both active boot0 copies actually specify type 7
+(LPDDR3). This mismatch caused a no-boot DDR4 candidate on a real RG34XXSP.
+The production builder requires `--stock-boot-prefix` pointing to a regular saved
+working-card prefix containing both boot0 copies (at byte offsets 8192 and
+262144, including their full payloads). It checks their magic, lengths, exact
+agreement, and DRAM type at offset `0x3c` within each copy, and rejects a selected
+memory that does not match. Type 7 (LPDDR3) selects `ddr3`; type 8 (LPDDR4)
+selects `ddr4`. Keep the original full-card backup before flashing.
+
+Both DTBs, each memory-specific bootloader prefix, kernel and system filesystem
+are pinned to audited ROCKNIX 20261101 inputs. DDR3 also requires the pinned
+`sun50i-h700-anbernic-rg35xx-2024-ddr3.dtbo` voltage overlay and matching
+`FDTOVERLAYS` configuration supplied in the official DDR3 image. Never change
+only the panel DTB or relabel a DDR4 image as DDR3.
 
 From clean committed source, with `VERSION` equal to the package version:
 
 ```sh
 unshare --map-auto --map-root-user uv run rocknix/production_image.py \
-  --model rg34xxsp --memory ddr4 --panel standard \
-  --rocknix /path/to/ROCKNIX-H700.aarch64-20261101-DDR4.img.gz \
+  --model rg34xxsp --memory ddr3 --panel standard \
+  --stock-boot-prefix /private/path/working-stock-boot-prefix.bin \
+  --rocknix /path/to/ROCKNIX-H700.aarch64-20261101-DDR3.img.gz \
   --rootfs /path/to/rootfs-gtk4-kiosk.tar.xz \
   --expect-version "$VERSION" --output-directory /path/to/candidate
 ```
 
-The filename includes RG34XXSP, DDR4, panel, version and exact commit. It has a
+This example is for boot0-confirmed LPDDR3; use `--memory ddr4` and the official
+DDR4 input only when boot0 confirms LPDDR4. The filename includes RG34XXSP,
+memory profile, panel, version and exact commit. It has a
 matching `.img.gz.json` receipt and `.img.gz.sha256` checksum. The receipt is not
 a signature; select the trusted source commit independently. Verify both actual
 filesystems and compressed bytes before selecting a physical disk:

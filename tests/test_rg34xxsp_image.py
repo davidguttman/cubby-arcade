@@ -26,7 +26,7 @@ class RG34XXSPImageTests(unittest.TestCase):
 
     def test_model_memory_and_panel_are_explicit_and_pinned(self):
         self.assertEqual(image.image_profile()['format'], 'gpt')
-        for model, memory in [('rg34xxsp', None), ('rg34xxsp', 'ddr3'), ('rg353v', 'ddr4'), ('rgsp', 'ddr4')]:
+        for model, memory in [('rg34xxsp', None), ('rg34xxsp', 'unknown'), ('rg353v', 'ddr4'), ('rgsp', 'ddr4')]:
             with self.subTest(model=model, memory=memory), self.assertRaises(ValueError):
                 image.image_profile(model, memory)
         standard = image.image_profile('rg34xxsp', 'ddr4')
@@ -36,6 +36,11 @@ class RG34XXSPImageTests(unittest.TestCase):
         self.assertIsNone(standard['overlay'])
         self.assertNotEqual(standard['dtb_sha256'], alternate['dtb_sha256'])
         self.assertEqual(standard['rocknix_sha256'], alternate['rocknix_sha256'])
+        ddr3 = image.image_profile('rg34xxsp', 'ddr3')
+        self.assertNotEqual(ddr3['rocknix_sha256'], standard['rocknix_sha256'])
+        self.assertNotEqual(ddr3['boot_gap_sha256'], standard['boot_gap_sha256'])
+        self.assertEqual(ddr3['dtb_sha256'], standard['dtb_sha256'])
+        self.assertIsNotNone(ddr3['overlay'])
         for model,memory,panel in [('rg353v',None,'v2'),('rg34xxsp','ddr4','unknown')]:
             with self.assertRaises(ValueError):image.image_profile(model,memory,panel)
 
@@ -117,6 +122,38 @@ class RG34XXSPImageTests(unittest.TestCase):
         self.assertIn('cubby-device-identity.service', hook)
         self.assertNotIn('cubby-usb-diagnostics', hook)
         self.assertNotIn('cubby-wifi-recovery', hook)
+
+    def test_ddr3_plan_pins_overlay_and_matching_boot_config(self):
+        from rocknix.image_profiles import DDR3_OVERLAY_SHA256, profile_from_plan, rg34xxsp_boot_config
+        plan = self.plan('ddr3')
+        profile = profile_from_plan(plan)
+        self.assertEqual(plan['flash_files'][profile['overlay'].lstrip('/')], DDR3_OVERLAY_SHA256)
+        production_image.bind_plan(plan, None, None)
+        config = rg34xxsp_boot_config(profile, plan['media_identities'])
+        self.assertIn('FDTOVERLAYS /overlays/', config)
+        self.assertEqual(plan['flash_files']['EXTLINUX/extlinux.conf'], hashlib.sha256(config.encode()).hexdigest())
+
+    def test_actual_ddr3_firmware_prefix_and_overlay_match_selected_profile(self):
+        import gzip
+        from pyfatfs.PyFatFS import PyFatFS
+        upstream = Path(os.environ.get('CUBBY_H700_DDR3', str(ROOT/'.cache/rg34xxsp-inputs/ROCKNIX-H700.aarch64-20261101-DDR3.img.gz')))
+        fat = Path(os.environ.get('CUBBY_H700_DDR3_FLASH', str(ROOT/'.cache/rg34xxsp-inputs/ddr3-flash.fat')))
+        if not upstream.exists() or not fat.exists(): self.skipTest('requires cached official DDR3 image and FAT')
+        profile = image.image_profile('rg34xxsp', 'ddr3')
+        with upstream.open('rb') as source:
+            self.assertEqual(hashlib.file_digest(source, 'sha256').hexdigest(), profile['rocknix_sha256'])
+        with gzip.open(upstream, 'rb') as source:
+            image.audit_boot_prefix(source, profile)
+        with PyFatFS(str(fat), read_only=True) as flash:
+            dtb = flash.readbytes(profile['dtb']); overlay = flash.readbytes(profile['overlay'])
+            config = flash.readtext('/EXTLINUX/extlinux.conf')
+        image.validate_rg34xxsp_boot(profile, dtb, overlay, config)
+        for bad_overlay, bad_config in [(None, config), (overlay[:-1]+b'x', config),
+                                         (overlay, config.replace('  FDTOVERLAYS', '  #FDTOVERLAYS'))]:
+            with self.assertRaises(ValueError):
+                image.validate_rg34xxsp_boot(profile, dtb, bad_overlay, bad_config)
+        with self.assertRaises(ValueError):
+            image.validate_rg34xxsp_boot(image.image_profile('rg34xxsp', 'ddr4'), dtb, overlay, config)
 
     def test_actual_pinned_rg34xxsp_dtb_and_overlay_are_audited_not_just_labels(self):
         from pyfatfs.PyFatFS import PyFatFS

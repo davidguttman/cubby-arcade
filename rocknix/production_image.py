@@ -28,7 +28,8 @@ from rocknix.boot_splash import payload
 from rocknix.device.management import valid_keys
 from rocknix.device.identity import new_identity, validate_identity
 from rocknix.image_profiles import (H700_FIRMWARE_FILES,
-                                   profile_from_plan, rg34xxsp_boot_config)
+                                   profile_from_plan, rg34xxsp_boot_config,
+                                   DDR3_OVERLAY_SHA256, stock_boot0_memory)
 from release_automation import package_version
 
 
@@ -132,6 +133,8 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None, pan
                       'dtb.img':profile['dtb_sha256'],
                       profile['dtb'].lstrip('/'):profile['dtb_sha256'],
                       **H700_FIRMWARE_FILES})
+        if profile['overlay']:
+            flash[profile['overlay'].lstrip('/')] = DDR3_OVERLAY_SHA256
     identity = image.image_update_identity({'version': version, **info})
     release_id = 'image-' + version + '-' + info['source_commit'][:12]
     identity_files = {'cubby/releases/' + release_id + '/image.json': identity,
@@ -380,11 +383,32 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 raise ValueError('Actual model/memory provenance differs from receipt')
 
 
+def validate_stock_memory(model, memory, stock_boot_prefix):
+    if model != 'rg34xxsp':
+        if stock_boot_prefix is not None:
+            raise ValueError('Stock boot0 evidence is only supported for RG34XXSP')
+        return None
+    if stock_boot_prefix is None:
+        raise ValueError('RG34XXSP requires saved working stock boot0 evidence (--stock-boot-prefix)')
+    path = Path(stock_boot_prefix)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Expected regular saved stock boot0 prefix')
+    with path.open('rb') as source:
+        evidence = stock_boot0_memory(source)
+    if evidence['memory'] != memory:
+        raise ValueError('Requested memory differs from stock boot0 evidence')
+    return evidence
+
+
 def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_version=None,
-          management_key=None, storage_gib=6, device_cid=None, model='rg353v', memory=None, panel=None):
+          management_key=None, storage_gib=6, device_cid=None, model='rg353v', memory=None,
+          panel=None, stock_boot_prefix=None):
+    evidence = validate_stock_memory(model, memory, stock_boot_prefix)
     root = Path(source_root)
     plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel)
     original_plan = json.loads(json.dumps(plan))
+    if evidence is not None:
+        plan['stock_boot0'] = evidence
     keys = public_keys(management_key)
     bind_plan(plan, device_cid, keys)
     if keys:
@@ -483,11 +507,12 @@ if __name__ == '__main__':
     parser.add_argument('--management-public-key', type=Path)
     parser.add_argument('--storage-gib', type=int, default=6)
     parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
-    parser.add_argument('--memory', choices=['ddr4'])
+    parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
+    parser.add_argument('--stock-boot-prefix', type=Path, help='Saved working stock boot0 prefix; required for RG34XXSP')
     parser.add_argument('--panel', choices=['standard', 'v2'])
     parser.add_argument('--device-cid', help='Bind provisioned image to this eMMC CID')
     args=parser.parse_args()
     print(build(args.rocknix.resolve(), args.rootfs.resolve(), args.output_directory.absolute(),
                 expected_version=args.expect_version, management_key=args.management_public_key,
                 storage_gib=args.storage_gib, device_cid=args.device_cid,
-                model=args.model, memory=args.memory, panel=args.panel))
+                model=args.model, memory=args.memory, panel=args.panel, stock_boot_prefix=args.stock_boot_prefix))
