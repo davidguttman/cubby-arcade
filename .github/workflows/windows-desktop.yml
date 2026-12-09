@@ -178,7 +178,7 @@ jobs:
       - name: Regression tests
         run: |
           node --test tests/*.cjs
-          uv run python -m unittest discover -s tests -q
+          uv run --with pyfatfs==1.1.0 --with setuptools==80.9.0 --with pyyaml==6.0.3 python -m unittest discover -s tests -q
       - name: Handheld paint-cost regression guards
         timeout-minutes: 5
         run: |
