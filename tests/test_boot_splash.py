@@ -55,10 +55,10 @@ class SplashTests(unittest.TestCase):
             if filename.endswith('.raw'):
                 self.assertEqual(original[filename], data)
 
-    def test_rg34xxsp_source_is_reviewed_device_only_clay_composition(self):
+    def test_rg34xxsp_source_is_reviewed_pixel_art_composition(self):
         source = ROOT / 'rocknix/splash/rg34xxsp/source.png'
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),
-                         '39dec38fba5b3159ddf8072d9bbb07558605e8e648a869655ef696b35a6a8f67')
+                         '26693aae8bcf779726721df1720b110857120a58b20e18d76668d039c2d3eb0b')
 
     def fixture(self, root):
         from rocknix import image

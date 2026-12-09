@@ -175,7 +175,9 @@ class RG34XXSPDisplayTests(unittest.TestCase):
         stars = boot_screen.stars_for(raw)
         self.assertEqual(stars, boot_screen.RG34XXSP_STARS)
         self.assertEqual(list(stars), boot_splash.find_stars(raw, model='rg34xxsp'))
-        self.assertGreater(len(stars), 50)
+        self.assertGreaterEqual(len(stars), 15)
+        self.assertLessEqual(len(stars), 50)
+        self.assertGreaterEqual(sum(y < 120 for _, y, _, _ in stars), 15)
         self.assertEqual(boot_screen.RG34XXSP_STARS_ART_SHA256,
                          (ROOT / 'rocknix/splash/rg34xxsp/splash-32.sha256').read_text().split()[0])
         self.assertNotEqual(stars, tuple((x+40,y,w,h) for x,y,w,h in boot_screen.STARS))
@@ -213,6 +215,26 @@ class RG34XXSPDisplayTests(unittest.TestCase):
             (root/'stride').write_text('2560')
             with self.assertRaises(ValueError): boot_screen.Framebuffer(device,root)
         with self.assertRaises(ValueError): boot_screen.configure_display('unknown')
+
+    def test_sparse_pixel_art_twinkle_changes_only_star_pixels(self):
+        boot_screen.configure_display('rg34xxsp')
+        raw = boot_splash.payload(ROOT, model='rg34xxsp')['splash-32.raw']
+        art = boot_screen.opaque(raw)
+        allowed = {((y + dy) * 720 + x + dx) * 4
+                   for x, y, width, height in boot_screen.stars_for(raw)
+                   for dy in range(height) for dx in range(width)}
+        twinkle = boot_screen.Twinkle(art, boot_screen.stars_for(raw))
+        frame = bytearray(art)
+        for elapsed in (.3, 1.1, 2.7, 4.2):
+            rows, boxes = twinkle.at(elapsed)
+            for offset, pixels in rows:
+                frame[offset:offset + len(pixels)] = pixels
+            changed = {offset for offset in range(0, len(art), 4)
+                       if frame[offset:offset + 4] != art[offset:offset + 4]}
+            self.assertTrue(changed, 'star damage must actually change visible pixels')
+            self.assertTrue(changed <= allowed, 'twinkle changed non-star artwork')
+            self.assertTrue(any(offset // 2880 < 120 for offset in changed), 'top stars stayed still')
+            self.assertEqual(set(frame[3::4]), {255})
 
     def test_native_art_progress_and_twinkle_animate_before_wayland(self):
         boot_screen.configure_display('rg34xxsp')
