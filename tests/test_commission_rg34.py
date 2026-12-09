@@ -39,6 +39,36 @@ class RG34CommissionTests(unittest.TestCase):
             self.assertIsNone(actual['bound_cid'])
             self.assertEqual(actual['storage_type'], 'SD')
 
+    def test_observed_fixed_slot_sd_requires_explicit_removable_enrollment(self):
+        # This unit's physical SD slot reports removable=0. SD/CID, not this
+        # kernel flag, establishes media type; pin the observed flag separately.
+        with tempfile.TemporaryDirectory() as directory:
+            device = self.fixture(Path(directory))
+            device.path('sys/class/block/mmcblk1/removable').write_text('0')
+            with self.assertRaises(ValueError): device.validate()
+            device.expected['removable'] = '0'
+            self.assertEqual(device.validate()['removable'], '0')
+            actual = device.identity()
+            for key, value in [('storage_type', 'MMC'), ('cid', 'd'*32),
+                               ('model', 'Anbernic RG353V'), ('serial', 'CB-000000000000'),
+                               ('storage', '/dev/mmcblk0p2'), ('bound_cid', 'c'*32),
+                               ('removable', '1')]:
+                with self.subTest(mismatch=key):
+                    self.assertFalse(native.target_matches(dict(actual, **{key:value}), device.expected))
+            for value in (None, '', '2', 0, False, 'unknown'):
+                with self.subTest(expected_removable=value):
+                    self.assertFalse(native.target_matches(actual, dict(device.expected, removable=value)))
+            device.path('sys/class/block/mmcblk1/removable').unlink()
+            with self.assertRaises(OSError): device.validate()
+
+    def test_explicit_removable_one_pins_existing_sd_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            device = self.fixture(Path(directory))
+            device.expected['removable'] = '1'
+            self.assertEqual(device.validate()['removable'], '1')
+            device.path('sys/class/block/mmcblk1/removable').write_text('0')
+            with self.assertRaises(ValueError): device.validate()
+
     def test_wrong_or_ambiguous_sd_target_fails_before_action(self):
         cases = {
             'proc/device-tree/model': 'Anbernic RG353V\0',

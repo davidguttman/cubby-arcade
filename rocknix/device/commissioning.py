@@ -46,7 +46,7 @@ class Device:
         mounts = {row.split()[1]: row.split()[0]
                   for row in self.path('/proc/mounts').read_text().splitlines()}
         if self.expected.get('model') == 'Anbernic RG34XX-SP':
-            # Pin the actual removable card, not a nonexistent eMMC binding.
+            # Pin the actual SD card, not a nonexistent eMMC binding.
             # Both mountpoints must be the expected partitions of one SD card.
             rows = [row.split() for row in self.path('/proc/mounts').read_text().splitlines()]
             if any(sum(row[1] == mount for row in rows) != 1 for mount in ('/flash', '/storage')):
@@ -250,13 +250,17 @@ def target_matches(actual, expected):
     if model == 'Anbernic RG34XX-SP':
         flash = expected.get('flash', '')
         match = re.fullmatch(r'/dev/(mmcblk[0-9]+)p1', flash) if isinstance(flash, str) else None
-        return bool(match and expected.get('storage') == '/dev/' + match[1] + 'p2'
+        # Some physical SD slots report removable=0. Accept that only when
+        # the operator explicitly enrolled it; old expectations still pin 1.
+        removable = expected.get('removable', '1')
+        return bool(removable in ('0', '1')
+            and match and expected.get('storage') == '/dev/' + match[1] + 'p2'
             and re.fullmatch(r'[a-f0-9]{32}', expected['cid'])
             and isinstance(expected.get('serial'), str)
             and re.fullmatch(r'CB-[0-9A-F]{12}', expected['serial'])
             and all(actual.get(key) == expected[key] for key in ('model', 'serial', 'flash', 'storage'))
             and 'bound_cid' in actual and actual['bound_cid'] is None
-            and actual.get('storage_type') == 'SD' and actual.get('removable') == '1')
+            and actual.get('storage_type') == 'SD' and actual.get('removable') == removable)
     return (model in (None, 'Anbernic RG353V')
             and actual.get('bound_cid') == expected['cid']
             and actual.get('flash') == '/dev/mmcblk0p1'

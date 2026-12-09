@@ -118,8 +118,12 @@ exact `model` (`Anbernic RG34XX-SP`), image `version` and `commit`, the **actual
 SD card's** 32-character lowercase `cid`, Cubby `serial` (`CB-` plus 12 uppercase
 hex digits), and observed `flash`/`storage` device paths. The latter must be
 partitions 1 and 2 of the same `mmcblkN` card. Native checks require sysfs card
-type `SD`, removable `1`, matching CID, the stored Cubby serial, and explicitly
-unbound (`device_cid: null`) provenance. Enroll these observations only after
+type `SD`, matching CID, the stored Cubby serial, and explicitly unbound
+(`device_cid: null`) provenance. The kernel `removable` flag is separately pinned:
+older expectations require `1`; an operator may explicitly enroll `"removable": "0"`
+when that exact SD slot reports `0`, as this unit does. A missing, invalid or
+mismatched flag still fails validation; `0` never authorizes MMC/eMMC media.
+Enroll these observations only after
 verifying the image receipt, physical card and pinned SSH host identity; do not
 invent an eMMC binding or reuse another unit's enrollment. The RG353V default
 continues to require its existing bound eMMC CID and fixed partition pair.
