@@ -246,7 +246,8 @@ class WakeAlarm:
             if current: self.path.write_text('0')
             self.owned = None
             self.path.write_text(f'+{int(seconds)}')
-            self.owned = self.path.read_text().strip() or None
+            armed = self.path.read_text().strip()
+            self.owned = armed if int(armed or '0') > 0 else None
             return bool(self.owned)
         except (OSError, ValueError):
             return False

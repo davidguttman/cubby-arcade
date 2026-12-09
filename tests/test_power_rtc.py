@@ -52,6 +52,14 @@ class RtcTests(unittest.TestCase):
             (p/'name').write_text('replacement');rtc.clear()
             self.assertEqual((p/'wakealarm').read_text(),'+15')
 
+    def test_zero_or_malformed_alarm_readback_is_not_a_success(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);self.rtc(root,1,'sun6i-rtc 7000000.rtc','')
+            for value in ('0','', 'not-an-alarm'):
+                rtc=power.WakeAlarm(root)
+                rtc.path=Mock();rtc.path.read_text.side_effect=['',value]
+                self.assertFalse(rtc.arm(15));self.assertIsNone(rtc.owned)
+
     def test_h700_irq_counts_cpu_columns_only_and_requires_all_sources(self):
         self.assertEqual(power.parse_wake_counts(H700,'h700'),{'power':0,'alarm':0,'lid':1})
         for absent in ['7000000.rtc','axp20x-pek-dbr','axp20x-pek-dbf','Lid Switch']:
