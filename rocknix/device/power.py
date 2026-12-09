@@ -508,6 +508,7 @@ class Controller:
         self.press_at = None
         self.pressed_in_dark = False
         self.opened_in_dark = False
+        self.dark_wake_allowed = lambda: True
         self.idle_requested = False
         self.requested_at = None
         self.asleep_at = None
@@ -589,7 +590,8 @@ class Controller:
         if self.host.now() - self.slept_at < self.planned - WAKE_EARLY_TOLERANCE:
             return False
         counts = self.host.wake_counts()
-        return bool(counts and counts['power'] == self.counts['power'] and counts['alarm'] > self.counts['alarm'])
+        return bool(counts and counts['power'] == self.counts['power'] and counts['alarm'] > self.counts['alarm']
+                    and self.dark_wake_allowed())
 
     def resumed(self):
         self.host.take_delay_lock()
@@ -602,6 +604,11 @@ class Controller:
 
     def measure(self):
         reading = self.host.battery()
+        # Battery I/O can outlast delivery of a human wake. Reconcile current
+        # kernel switch state again before either shutdown or another suspend.
+        if not self.dark_wake_allowed():
+            self.wake('other')
+            return
         action, seconds = self.plan.after_wake(reading, self.host.now())
         self.log(f'dark wake battery={reading} action={action} next={seconds}')
         if action == 'poweroff':
@@ -694,6 +701,37 @@ class InputWatcher:
         self.directory, self.names = directory, names
         self.devices = {}
         self.axes = {}
+
+    def dark_wake_allowed(self):
+        """A queued lid-open event may lag DBus resume: query the kernel now.
+
+        Capability bit SW_LID, not a model/name heuristic, identifies a lid.
+        No-lid devices retain their existing RTC path. Missing evidence or an
+        open lid ends bright; this neither consumes evdev events nor suspends.
+        """
+        try:
+            devices = list(Path(self.names).glob('event*'))
+            if not devices:
+                return False
+            for device in devices:
+                words = (device / 'device/capabilities/sw').read_text().split()
+                bits = [int(word, 16) for word in words]
+                if not bits or any(value < 0 for value in bits):
+                    return False
+                if not bits[-1] & (1 << SW_LID):
+                    continue
+                fd = os.open(str(Path(self.directory, device.name)), os.O_RDONLY | os.O_NONBLOCK)
+                try:
+                    switches = array.array('B', [0])
+                    # Linux input.h EVIOCGSW(1): _IOC(_IOC_READ, 'E', 0x1b, 1).
+                    fcntl.ioctl(fd, 0x8001451b, switches)
+                    if not switches[0] & (1 << SW_LID):
+                        return False
+                finally:
+                    os.close(fd)
+            return True
+        except (OSError, ValueError, UnicodeError):
+            return False
 
     def rescan(self):
         for path in glob.glob(self.directory + '/event*'):
@@ -866,6 +904,7 @@ def run(hub, state_dir):
                   Controller(host, hub, settings, log, timed_wakes=False))
     watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'),
                            on_lid_open=lambda: events.put('lid-open'))
+    controller.dark_wake_allowed = watcher.dark_wake_allowed
     threading.Thread(target=watcher.run, daemon=True).start()
     log(f'started idle={settings["idle_seconds"]}s')
     handlers = {'prepare': controller.prepare_for_sleep, 'resumed': controller.resumed,

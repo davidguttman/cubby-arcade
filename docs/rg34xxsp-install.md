@@ -203,6 +203,15 @@ shutdown still need a proven device-specific timed-wake path. The existing deep
 RG353V path is unchanged. Neither a route classification nor unit tests establish
 physical button/lid operation, speaker recovery, or customer readiness.
 
+On timed routes, a DBus resume notification can arrive before the evdev lid-open
+event. Before classifying a dark wake, and again after reading the battery before
+shutdown or re-suspend, the runtime reads kernel `SW_LID` state with `EVIOCGSW`.
+The sysfs switch capability identifies lid devices, not model names. An open lid
+or missing/unreadable switch evidence restores the session instead of taking the
+dark path. Devices proven to have no lid switch retain the existing RTC behavior;
+ordinary non-deep resumes do not run this dark-wake probe. This is read-only input
+reconciliation, not evidence of working RTC or physical suspend on this unit.
+
 The pinned H700 SYSTEM (`sha256`
 `34ffff4a7247e119ce502045771ebd8debcfb377dfdc8ea9e6eeab055c2916fd`)
 was inspected directly. Its

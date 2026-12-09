@@ -205,6 +205,118 @@ class LidWakeTests(unittest.TestCase):
         self.assertFalse(host.frozen)
         self.assertNotIn('suspend', host.calls)
 
+    def test_resume_before_queued_lid_open_cannot_power_off(self):
+        host, hub, events = FakeHost(), power.EventHub(), queue.Queue()
+        original_watcher = power.InputWatcher
+
+        def watcher(*args, **kwargs):
+            real = original_watcher(*args, **kwargs)
+            real.dark_wake_allowed = Mock(return_value=False)  # Kernel lid is already open.
+            events.put('prepare')
+            events.put('resumed')
+            real.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+            events.put('signals-lost')
+            return real
+
+        original_prepare = power.Controller.prepare_for_sleep
+        def prepare(controller):
+            original_prepare(controller)
+            self.alarm_due(host, controller)
+            host.reading = battery(9)
+
+        with patch.object(power, 'Host', return_value=host), \
+             patch.object(power, 'deep_sleep_available', return_value=True), \
+             patch.object(power, 'file_logger', return_value=lambda message: None), \
+             patch.object(power.queue, 'Queue', return_value=events), \
+             patch.object(power, 'InputWatcher', side_effect=watcher), \
+             patch.object(power.Controller, 'prepare_for_sleep', prepare), \
+             patch.object(power.threading, 'Thread'), patch.object(power.time, 'sleep'), \
+             patch.object(power, 'watch_audio'):
+            power.run(hub, '/not-used')
+        self.assertNotIn('poweroff', host.calls)
+        self.assertNotIn('suspend', host.calls)
+        self.assertTrue(host.lit)
+
+    def test_lid_opening_during_battery_read_aborts_destructive_dark_decision(self):
+        for level in (9, 70):
+            with self.subTest(level=level):
+                host, hub, controller, watcher = self.controller()
+                controller.prepare_for_sleep()
+                self.alarm_due(host, controller)
+                closed = [True]
+                controller.dark_wake_allowed = lambda: closed[0]
+                def reading():
+                    closed[0] = False
+                    return battery(level)
+                host.battery = reading
+                controller.resumed()
+                self.assertEqual(controller.state, power.AWAKE)
+                self.assertNotIn('poweroff', host.calls)
+                self.assertNotIn('suspend', host.calls)
+
+    def test_known_closed_lid_retains_true_alarm_and_unknown_evidence_ends_bright(self):
+        for evidence in (True, False, None):
+            with self.subTest(evidence=evidence):
+                host, hub, controller, watcher = self.controller()
+                controller.prepare_for_sleep()
+                self.alarm_due(host, controller)
+                host.reading = battery(9)
+                controller.dark_wake_allowed = Mock(return_value=evidence)
+                controller.resumed()
+                self.assertEqual('poweroff' in host.calls, evidence is True)
+                self.assertEqual(host.lit, evidence is not True)
+
+    def test_nondeep_resume_never_probes_the_dark_wake_guard(self):
+        host, hub, controller, watcher = self.controller(timed_wakes=False)
+        controller.dark_wake_allowed = Mock(side_effect=AssertionError('not a timed wake'))
+        controller.prepare_for_sleep()
+        controller.resumed()
+        controller.dark_wake_allowed.assert_not_called()
+        self.assertEqual(controller.state, power.AWAKE)
+
+
+class LidKernelEvidenceTests(unittest.TestCase):
+    def fixture(self, root, bits='1'):
+        names, devices = root / 'sys', root / 'dev'
+        (names / 'event0/device/capabilities').mkdir(parents=True)
+        (names / 'event0/device/capabilities/sw').write_text(bits)
+        devices.mkdir()
+        (devices / 'event0').write_bytes(b'')
+        return power.InputWatcher(Mock(), Mock(), directory=str(devices), names=str(names))
+
+    def test_closed_lid_is_required_but_no_lid_keeps_legacy_behavior(self):
+        with tempfile.TemporaryDirectory() as directory:
+            watcher = self.fixture(Path(directory))
+            def closed(fd, request, values):
+                self.assertEqual(request, 0x8001451b)  # Linux EVIOCGSW(1).
+                values[0] = 1
+            with patch.object(power.fcntl, 'ioctl', side_effect=closed):
+                self.assertTrue(watcher.dark_wake_allowed())
+            with patch.object(power.fcntl, 'ioctl', return_value=0):
+                self.assertFalse(watcher.dark_wake_allowed())
+            Path(watcher.names, 'event0/device/capabilities/sw').write_text('0')
+            with patch.object(power.fcntl, 'ioctl') as ioctl:
+                self.assertTrue(watcher.dark_wake_allowed())
+                ioctl.assert_not_called()
+
+    def test_missing_malformed_or_unreadable_evidence_fails_bright(self):
+        with tempfile.TemporaryDirectory() as directory:
+            watcher = self.fixture(Path(directory))
+            with patch.object(power.fcntl, 'ioctl', side_effect=OSError('unavailable')):
+                self.assertFalse(watcher.dark_wake_allowed())
+            for bits in ('', 'not hex', '-1'):
+                Path(watcher.names, 'event0/device/capabilities/sw').write_text(bits)
+                self.assertFalse(watcher.dark_wake_allowed())
+            Path(watcher.names, 'event0/device/capabilities/sw').unlink()
+            self.assertFalse(watcher.dark_wake_allowed())
+            self.assertFalse(power.InputWatcher(Mock(), Mock(), names='/does/not/exist').dark_wake_allowed())
+
+    def test_advertised_lid_without_readable_event_device_fails_bright(self):
+        with tempfile.TemporaryDirectory() as directory:
+            watcher = self.fixture(Path(directory))
+            Path(watcher.directory, 'event0').unlink()
+            self.assertFalse(watcher.dark_wake_allowed())
+
 
 class HardwareRouteTests(unittest.TestCase):
     def test_shared_readonly_collector_classifies_positive_other_route(self):
