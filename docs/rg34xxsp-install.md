@@ -133,6 +133,64 @@ listener rather than assuming an RG353V USB address. Listener, input/audio devic
 presence and updater-idle checks are not proof of remote reachability, working
 controls/sound, a compatible published update, or customer readiness.
 
+### Read-only power route evidence
+
+The guarded RG34 native `snapshot` additionally returns a `power` diagnostic.
+It validates the enrolled card/model/release **before** probing. This is evidence
+collection for a later power adapter, not power parity or a hardware acceptance
+pass; it does not change `rocknix/device/power.py`, the RG353V snapshot contract,
+native suspendmode, logind, or RTC configuration.
+
+The diagnostic reads only:
+
+- `/sys/power/mem_sleep` and `/sys/power/state`: original text, read status,
+  supported tokens and the explicitly bracket-selected memory sleep mode.
+  Missing/malformed selection is unknown, not evidence of fake suspend.
+- The two power settings in `/storage/.config/system/configs/system.cfg`:
+  `system.suspendmode` and `system.suspend.enable`, with the pinned
+  `/etc/profile.d/001-functions:get_setting` precedence. For each requested key,
+  `system.<key>`, `<key>`, then `global.<key>` are searched; the first occurrence
+  of the first nonempty key wins. Thus `system.system.suspendmode` can override
+  `system.suspendmode`. Only matching entries and their provenance are returned;
+  passwords and unrelated configuration are never included. Conflicting duplicate
+  entries are conservatively unknown rather than repaired.
+- `systemd-analyze cat-config systemd/sleep.conf`: only explicit `[Sleep]`
+  `AllowSuspend`, `SuspendState`, and `MemorySleepMode` assignments and their
+  source filenames are retained. Defaults/comments are not treated as effective
+  evidence. Differing repeated directives remain ambiguous instead of attempting
+  to emulate all systemd list/override semantics.
+
+No profile scripts, `suspendmode`, or fake-suspend scripts are executed: sourcing
+`/etc/profile` can create directories and execute arbitrary user profile hooks.
+No suspend, RTC writes, service changes or settings writes are performed.
+
+| `power.route` | Required consistent observed configuration |
+| --- | --- |
+| `hardware_deep` | Explicit `mem`, `AllowSuspend=yes`, `SuspendState` starts with `mem`, kernel supports `mem`, selected `[deep]`; any explicit `MemorySleepMode` agrees. |
+| `hardware_other` | Consistent explicit `freeze`/`standby` supported by the kernel, or explicit `mem` with a selected non-deep mode. |
+| `configured_fake` | Explicit `off`, `AllowSuspend=no`, fake-suspend enabled. An absent enable setting uses the pinned script's explicit default `1`, recorded as `effective` with `default_source`. Explicit disabled/malformed/conflicting enable is unknown. |
+| `unknown` | Necessary facts missing, malformed, unavailable, unsupported or conflicting; inspect `power.issues` and source-specific statuses. No fallback to fake is inferred. |
+
+These names describe a **configured route**, not verified behavior of power/lid
+buttons or a completed hardware suspend. `power.validation` always reports
+`suspend`, `rtc_wake`, and `dark_wake` as `unverified`. Runtime logind state,
+inhibitors, actual event handling, resume/display recovery, RTC alarms, wake
+attribution and battery behavior still need direct hardware evidence before
+choosing/validating a runtime adapter. Diagnostic `power` does not add a passing
+commissioning readiness check or mark a card customer-ready.
+
+The pinned H700 SYSTEM (`sha256`
+`34ffff4a7247e119ce502045771ebd8debcfb377dfdc8ea9e6eeab055c2916fd`)
+was inspected directly. Its
+`/usr/lib/autostart/quirks/platforms/H700/030-suspend_mode` migrates the former
+`off` quirk and defaults an absent mode to **`mem`**. `/usr/bin/suspendmode`
+writes `/storage/.config/sleep.conf.d/sleep.conf`, reached through
+`/etc/systemd/sleep.conf.d`; native logind defaults power/lid to `suspend`.
+`rocknix-fake-suspend` exits unless mode is explicitly `off` and fake suspend is
+enabled. A model name, H700 defaults, script presence, or failure to observe
+`[deep]` therefore does **not** prove fake suspend. Actual unit `mem_sleep` and
+sleep/wake behavior remain unknown until collected from that unit.
+
 Build receipts retain `hardware_validated: false`. A successful build, filesystem
 audit or simulated compositor does not establish actual hardware operation.
 For the exact artifact and unit, record cold boot/resize, accelerated rendering,

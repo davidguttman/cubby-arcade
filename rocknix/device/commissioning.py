@@ -162,8 +162,56 @@ class Device:
                           for name in self.path('/sys/class/input').glob('event*/device/name')),
                       audio_presence=bool(list(self.path('/dev/snd').glob('pcm*'))),
                       power_presence=self.path('/sys/class/power_supply/battery').exists())
-        return dict(identity=identity, boot_id=self.path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-                    checks=checks, profile_ids=self.profile_ids())
+        result = dict(identity=identity, boot_id=self.path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                      checks=checks, profile_ids=self.profile_ids())
+        if identity.get('model') == 'Anbernic RG34XX-SP':
+            result['power'] = self.power_capabilities()
+        return result
+
+    def power_capabilities(self):
+        """Read-only route evidence, never a suspend or RTC/dark-wake proof.
+
+        Do not source /etc/profile or invoke suspendmode/get_setting: profile
+        hooks can mutate storage. Parse only suspendmode and fake-enable keys.
+        """
+        self.validate()
+        kernel = {}
+        for name in ('mem_sleep', 'state'):
+            path = '/sys/power/' + name
+            raw, status = power_read(self.path(path))
+            kernel[name] = dict(source=path, raw=raw, status=status)
+            if name == 'mem_sleep': kernel[name]['selected'] = None
+            if status == 'read':
+                tokens = raw.split()
+                available = [word.strip('[]') for word in tokens]
+                allowed = ('s2idle', 'shallow', 'deep') if name == 'mem_sleep' else ('freeze', 'standby', 'mem', 'disk')
+                selected = [word[1:-1] for word in tokens if re.fullmatch(r'\[[a-z0-9]+\]', word)]
+                valid = bool(tokens) and len(set(available)) == len(tokens) and all(word in allowed for word in available)
+                if name == 'mem_sleep':
+                    valid = valid and len(selected) == 1 and all(
+                        re.fullmatch(r'[a-z0-9]+|\[[a-z0-9]+\]', word) for word in tokens)
+                else:
+                    valid = valid and all(re.fullmatch(r'[a-z]+', word) for word in tokens)
+                kernel[name].update(status='read' if valid else 'malformed', available=available,
+                                    **({'selected': selected[0] if valid else None} if name == 'mem_sleep' else {}))
+        source = '/storage/.config/system/configs/system.cfg'
+        raw, status = power_read(self.path(source))
+        setting = suspendmode_evidence(raw, status)
+        setting.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspendmode')
+        fake = suspendmode_evidence(raw, status, 'system.suspend.enable', ('0', '1'))
+        fake.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspend.enable',
+                    effective=fake['value'])
+        if raw is not None and fake['status'] == 'missing':
+            fake.update(effective='1', default_source='/usr/bin/rocknix-fake-suspend')
+        try:
+            output = self.command('systemd-analyze', 'cat-config', 'systemd/sleep.conf')
+            sleep = sleep_evidence(output)
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            sleep = dict(status='unavailable', settings={})
+        sleep['source'] = 'systemd-analyze cat-config systemd/sleep.conf'
+        route, issues = power_route(kernel, setting, sleep, fake)
+        return dict(route=route, issues=issues, kernel=kernel, suspendmode=setting, sleep=sleep, fake_suspend=fake,
+                    validation=dict(suspend='unverified', rtc_wake='unverified', dark_wake='unverified'))
 
     def bench(self, request):
         self.validate()
@@ -267,6 +315,94 @@ def readiness_value(probe, unavailable):
     except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError,
             TimeoutError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return unavailable
+
+
+def power_read(path):
+    try:
+        with path.open(newline='') as stream: return stream.read(), 'read'
+    except FileNotFoundError: return None, 'missing'
+    except (OSError, UnicodeError): return None, 'unavailable'
+
+
+def suspendmode_evidence(raw, status, name='system.suspendmode', allowed=('off', 'mem', 'standby', 'freeze')):
+    """Pinned get_setting: first occurrence per key, first nonempty key wins.
+
+    Conflicting duplicates are retained as ambiguity, even though the stock
+    reader uses the first; lower-priority keys alone are not a conflict.
+    No unrelated system.cfg line is retained or returned.
+    """
+    keys = ('system.' + name, name, 'global.' + name)
+    entries = {key: [] for key in keys}
+    if status == 'read':
+        for line in raw.split('\n'):
+            key, separator, value = line.partition('=')
+            if separator and key in entries: entries[key].append(value)
+    key = next((key for key in keys if entries[key] and entries[key][0]), None)
+    # The pinned shell's unquoted echo normalizes whitespace. Never evaluate
+    # config as shell code, expand globs, or silently accept CR/odd tokens.
+    value = re.sub(r'[ \t]+', ' ', entries[key][0]).strip(' \t') if key else None
+    conflict = any(len(set(values)) > 1 for values in entries.values())
+    if status == 'read':
+        status = ('conflict' if conflict else 'missing' if key is None else
+                  'read' if value in allowed and '\0' not in raw else 'malformed')
+    return dict(status=status, key=key, value=value,
+                entries=[dict(key=key, values=values) for key, values in entries.items() if values])
+
+
+def sleep_evidence(output):
+    """Narrow explicit Sleep directives from systemd's merged-file listing.
+
+    Keep provenance, not the full config. Repeated differing assignments or
+    unfamiliar syntax stay unknown instead of guessing systemd list semantics.
+    Defaults/comments are deliberately not evidence of an effective route.
+    """
+    settings = {}; section = ''; source = None; conflict = False
+    allowed = ('AllowSuspend', 'SuspendState', 'MemorySleepMode')
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith('# /'):
+            source = line[2:]; section = ''
+        elif line.startswith('[') and line.endswith(']'):
+            section = line[1:-1]
+        elif section == 'Sleep':
+            key, separator, value = line.partition('=')
+            key = key.strip(); value = value.strip()
+            if separator and key in allowed:
+                if key in settings and settings[key]['value'] != value: conflict = True
+                settings[key] = dict(value=value, source=source)
+    return dict(status='conflict' if conflict else 'read' if settings else 'missing', settings=settings)
+
+
+def power_route(kernel, setting, sleep, fake):
+    """Classify explicit configured stock route, not device capability parity."""
+    issues = []
+    if setting['status'] != 'read': issues.append('suspendmode_' + setting['status'])
+    if sleep['status'] != 'read': issues.append('sleep_' + sleep['status'])
+    if issues: return 'unknown', issues
+    mode = setting['value']; settings = sleep['settings']
+    allow = settings.get('AllowSuspend', {}).get('value')
+    if mode == 'off':
+        if allow != 'no': issues.append('sleep_conflicts_with_off')
+        if fake['status'] not in ('read', 'missing') or fake['effective'] != '1':
+            issues.append('fake_suspend_disabled_or_unknown')
+        return ('unknown', issues) if issues else ('configured_fake', [])
+    if allow != 'yes': issues.append('sleep_allow_suspend_unknown_or_conflicting')
+    states = settings.get('SuspendState', {}).get('value', '').split()
+    if (not states or states[0] != mode or len(set(states)) != len(states)
+            or any(word not in ('freeze', 'standby', 'mem') for word in states)):
+        issues.append('sleep_state_unknown_or_conflicting')
+    state = kernel['state']
+    if state['status'] != 'read': issues.append('power_state_' + state['status'])
+    elif mode not in state['available']: issues.append('power_state_unsupported')
+    if mode == 'mem':
+        memory = kernel['mem_sleep']
+        if memory['status'] != 'read': issues.append('mem_sleep_' + memory['status'])
+        explicit = settings.get('MemorySleepMode', {}).get('value', '').split()
+        if explicit and (len(explicit) != 1 or explicit[0] != memory.get('selected')):
+            issues.append('memory_sleep_mode_conflicts_with_selected')
+    if issues: return 'unknown', issues
+    return ('hardware_deep' if mode == 'mem' and kernel['mem_sleep']['selected'] == 'deep'
+            else 'hardware_other'), []
 
 
 def regular(path): return stat.S_ISREG(path.lstat().st_mode)
