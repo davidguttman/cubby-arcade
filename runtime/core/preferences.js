@@ -5,6 +5,7 @@
   else root.HandheldPreferences = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
+  const physicalHandheld = ['rg353v','rg34xxsp'].includes(root.CubbyDeviceProfile);
   const STORAGE_KEY = 'handheld:preferences:v1';
   const DEFAULT_KEYBOARD = Object.freeze({up:Object.freeze(['ArrowUp']), down:Object.freeze(['ArrowDown']),
     left:Object.freeze(['ArrowLeft']), right:Object.freeze(['ArrowRight']), a:Object.freeze(['KeyZ','Space']),
@@ -32,7 +33,7 @@
   function validate(value) {
     if (!value || !['auto','on','off'].includes(value.touchOverlay)) throw Error('Invalid touch overlay mode');
     // Keep the v1 shape for old callers, but retire manual visibility overrides.
-    return {touchOverlay:root.CubbyDeviceProfile === 'rg353v' ? 'off' : 'auto', keyboard:validateKeyboard(value.keyboard)};
+    return {touchOverlay:physicalHandheld ? 'off' : 'auto', keyboard:validateKeyboard(value.keyboard)};
   }
   function createPreferences(options) {
     options = options || {};
@@ -42,7 +43,7 @@
     // Device-host policy is supplied before this module executes. A touchscreen
     // on a physical handheld is not a request to reserve a virtual button deck.
     // This is host policy, not a manual visibility preference.
-    const defaults = () => ({touchOverlay:root.CubbyDeviceProfile === 'rg353v' ? 'off' : 'auto', keyboard:copy(DEFAULT_KEYBOARD)});
+    const defaults = () => ({touchOverlay:physicalHandheld ? 'off' : 'auto', keyboard:copy(DEFAULT_KEYBOARD)});
     const listeners = new Set();
     function decode(raw) { try { return raw === null ? defaults() : validate(JSON.parse(raw)); } catch (_) { return defaults(); } }
     let value;
@@ -66,7 +67,7 @@
       reset() { return api.set(defaults()); },
       subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
       showTouchControls(environment) {
-        if (root.CubbyDeviceProfile === 'rg353v') return false;
+        if (physicalHandheld) return false;
         environment = environment || root;
         const nav = environment.navigator || {};
         return Number(nav.maxTouchPoints) > 0 || !!(environment.matchMedia && environment.matchMedia('(any-pointer: coarse)').matches);

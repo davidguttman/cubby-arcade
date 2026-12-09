@@ -149,7 +149,9 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.state = State(ROOT, Path(self.tmp.name))
+        model=Path(self.tmp.name)/'model'
+        model.write_bytes(b'Anbernic RG353V\0')
+        self.state = State(ROOT, Path(self.tmp.name), model_path=model)
         payload = PACKAGE.read_bytes()
         self.state.catalog = [{'id': 'line-cutter', 'title': 'Fixture', 'version': '0.2.1',
                                'url': PACKAGE.as_uri(), 'size': len(payload),
@@ -335,6 +337,17 @@ class RuntimeTests(unittest.TestCase):
         with patch('rocknix.server.battery.read_battery', return_value={'available': False}):
             self.assertEqual(json.loads(self.request('GET', '/api/battery')[1]), {'available': False})
         self.assertNotEqual(self.request('POST', '/api/battery', {})[0], 200)
+
+    def test_host_profile_uses_actual_model_and_unknown_is_not_rg353v(self):
+        from rocknix.device_profile import host_profile
+        model=Path(self.tmp.name)/'test-model'
+        for name,expected in [('Anbernic RG34XX-SP','rg34xxsp'),('Anbernic RG353V','rg353v'),('Other',None)]:
+            model.write_bytes(name.encode()+b'\0')
+            self.assertEqual(host_profile(model),expected)
+            self.state.device_profile=host_profile(model)
+            script=self.request('GET','/runtime/core/preferences.js')[1]
+            self.assertTrue(script.startswith(('window.CubbyDeviceProfile='+json.dumps(expected)+';').encode()))
+        self.assertIsNone(host_profile(model.with_name('absent')))
 
     def test_shared_hub_and_explicit_local_install_roundtrip_preserves_saves(self):
         page = self.request('GET', '/')[1]

@@ -16,7 +16,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rocknix.provision import Blocked, Journal
-from rocknix.device.commissioning import release_identity
+from rocknix.device.commissioning import release_identity, target_matches
 from rocknix.updates import validate_manifest
 
 PENDING = ['physical_controls', 'audible_speaker', 'sleep_wake', 'game_save_persistence',
@@ -106,14 +106,7 @@ def validate_snapshot(snapshot, expected):
     """
     if not isinstance(snapshot, dict): raise Blocked('commissioning_native_failed')
     identity=snapshot.get('identity')
-    if (not isinstance(identity,dict)
-            or any(not isinstance(expected.get(key),str) or not expected[key]
-                   or identity.get(key)!=expected[key] for key in ('version','commit','cid'))
-            or identity.get('bound_cid')!=expected['cid']
-            or ('release_manifest' in expected and identity.get('active_release')
-                != release_identity(expected['release_manifest']))
-            or identity.get('flash')!='/dev/mmcblk0p1'
-            or identity.get('storage')!='/dev/mmcblk0p2'):
+    if not target_matches(identity, expected):
         raise Blocked('commissioning_native_failed')
     boot=snapshot.get('boot_id')
     if not isinstance(boot,str) or not re.fullmatch(r'[A-Za-z0-9-]{1,128}',boot):

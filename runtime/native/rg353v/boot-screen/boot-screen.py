@@ -75,12 +75,34 @@ STARS = (
     (50, 321, 4, 4), (99, 322, 11, 11), (472, 330, 3, 4), (66, 336, 4, 3), (482, 341, 3, 3),
     (535, 343, 11, 10), (459, 348, 4, 4),
 )
+# Native 3:2 RG34XXSP art; never offset the RG353V table onto a different composition.
+RG34XXSP_STARS_ART_SHA256 = 'c1a68e7d434448ea30bdd82cd71993991c7b126d64920d8f1d327a31f7655c4f'
+RG34XXSP_STARS = (
+    (219, 17, 5, 4), (603, 17, 4, 4), (131, 19, 5, 5), (473, 19, 4, 4), (523, 23, 10, 10),
+    (35, 30, 4, 5), (687, 30, 4, 4), (190, 32, 10, 10), (72, 39, 10, 10), (640, 46, 12, 11),
+    (159, 48, 5, 5), (578, 49, 5, 4), (669, 61, 4, 4), (117, 69, 4, 5), (540, 73, 5, 5),
+    (50, 74, 4, 4), (598, 88, 4, 5), (145, 91, 10, 10), (671, 105, 5, 4), (24, 107, 4, 5),
+    (96, 107, 5, 5), (567, 109, 4, 5), (514, 119, 5, 4), (183, 122, 5, 4), (40, 155, 5, 5),
+    (688, 155, 5, 5), (502, 166, 5, 4), (180, 178, 5, 5), (73, 220, 4, 4), (615, 231, 5, 4),
+    (694, 250, 5, 4), (589, 281, 4, 5),
+)
 TWINKLE_DIM = 0.1  # A star's brightness at the bottom of a twinkle.
 TWINKLE_FLARE = 1.45  # And at the top, where it flares brighter than the art.
 TWINKLE_LEVELS = 16
 TWINKLE_REST = 10  # The level that is the art itself: (1 - DIM) / (FLARE - DIM) * (LEVELS - 1).
 TWINKLE_SHARE = 0.5  # How much of its cycle a star spends twinkling. It rests for the rest.
 TWINKLE_SOFT = 16  # Light this close to the sky fades less, so a star's box never shows.
+
+
+def configure_display(profile):
+    """Select one known panel before allocating or touching a framebuffer."""
+    global WIDTH, STRIDE, BAR_X, BAR_BOX
+    if profile not in ('rg353v', 'rg34xxsp'):
+        raise ValueError('Unsupported boot screen model')
+    WIDTH = 720 if profile == 'rg34xxsp' else 640
+    STRIDE = WIDTH * 4
+    BAR_X = (WIDTH - BAR_W) // 2
+    BAR_BOX = (BAR_X, BAR_Y, BAR_W, BAR_H)
 
 
 def fraction_at(elapsed, expected):
@@ -141,7 +163,11 @@ def twinkle_level(brightness):
 
 def stars_for(art):
     """The star boxes, if this is the art they were found in."""
-    return STARS if hashlib.sha256(art).hexdigest() == STARS_ART_SHA256 else ()
+    digest, stars = ((RG34XXSP_STARS_ART_SHA256, RG34XXSP_STARS) if WIDTH == 720
+                     else (STARS_ART_SHA256, STARS))
+    if hashlib.sha256(art).hexdigest() != digest:
+        return ()
+    return stars
 
 
 class Star:
@@ -221,11 +247,14 @@ class Framebuffer:
         if (sys.joinpath('virtual_size').read_text().strip() != f'{WIDTH},{HEIGHT}'
                 or sys.joinpath('bits_per_pixel').read_text().strip() != '32'
                 or sys.joinpath('stride').read_text().strip() != str(STRIDE)
-                or sys.joinpath('pan').read_text().strip() != '0,0'):
+                or sys.joinpath('pan').read_text().strip() != '0,0'
+                or sys.joinpath('rotate').read_text().strip() != '0'):
             raise ValueError('Unsupported framebuffer')
         self.fd = os.open(device, os.O_RDWR)
 
     def show(self, art):
+        if len(art) != STRIDE * HEIGHT:
+            raise ValueError('Unexpected framebuffer art size')
         os.pwrite(self.fd, art, 0)
 
     def draw(self, rows):
@@ -341,7 +370,9 @@ class Overlay:
         elif obj == self.sync and opcode == 0:
             self.create_surface()
         elif obj == self.layer and opcode == 0:
-            serial = struct.unpack_from('<I', body)[0]
+            serial, width, height = struct.unpack_from('<III', body)
+            if width not in (0, WIDTH) or height not in (0, HEIGHT):
+                raise ValueError('Unsupported compositor geometry')
             self.send(message(self.layer, 6, struct.pack('<I', serial)))
             self.commit_frame([(0, 0, WIDTH, HEIGHT)])
             self.mapped = True
@@ -365,6 +396,7 @@ class Overlay:
 
 def run(args, now=None, sleep=time.sleep):
     now = now or (lambda: time.clock_gettime(time.CLOCK_BOOTTIME))
+    configure_display(getattr(args, 'profile', 'rg353v'))
     art = Path(args.art).read_bytes()
     if len(art) != STRIDE * HEIGHT:
         raise ValueError('Unexpected art size')
@@ -470,8 +502,11 @@ def main():
                         help='Give up after this long, so a failed hub still reveals recovery.')
     parser.add_argument('--relative', action='store_true', help='Time from now, not kernel start (testing).')
     parser.add_argument('--no-framebuffer', action='store_true')
+    parser.add_argument('--model-file', default='/proc/device-tree/model')
     args = parser.parse_args()
     try:
+        model = Path(args.model_file).read_bytes().rstrip(b'\0').decode('ascii')
+        args.profile = {'Anbernic RG353V':'rg353v', 'Anbernic RG34XX-SP':'rg34xxsp'}.get(model)
         run(args)
     except (OSError, ValueError) as error:
         print('Cubby boot screen stopped:', error, flush=True)

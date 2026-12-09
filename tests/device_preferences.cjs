@@ -28,3 +28,9 @@ test('ordinary browsers and unrecognized profiles retain touchscreen auto',()=>{
   assert.equal(p.get().touchOverlay,'auto');assert.equal(p.showTouchControls(target),true);
  }
 });
+
+test('RG34XXSP uses physical handheld policy without changing ordinary browsers',()=>{
+ const target=load('rg34xxsp'),p=target.HandheldPreferences.preferences;
+ assert.equal(p.get().touchOverlay,'off');assert.equal(p.showTouchControls(target),false);
+ p.set({touchOverlay:'on'});assert.equal(p.get().touchOverlay,'off');
+});

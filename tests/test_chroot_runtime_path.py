@@ -21,7 +21,8 @@ class SharedRuntimeMountTests(unittest.TestCase):
             self.check_mount(base,release,runtime)
     def check_mount(self,base,release,runtime):
         tools=base/'tools';tools.mkdir()
-        for name,body in {'mkdir':'exit 0','mount': 'printf \'%s\\n\' "$@"; exit 97'}.items():
+        for name,body in {'cat':'printf "Anbernic RG353V\\000"',
+                          'mkdir':'exit 0','mount': 'printf \'%s\\n\' "$@"; exit 97'}.items():
             # Stop immediately at the first mount: no mount or host path is mutated.
             p=tools/name
             p.write_text('#!/bin/sh\n'+body+'\n');p.chmod(0o755)

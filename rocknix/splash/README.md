@@ -1,4 +1,4 @@
-# Cubby RG353V boot artwork
+# Cubby handheld boot artwork
 
 The source composition reuses Cubby's Steam handheld/orbit/sunset art.
 `source.png` is the 4:3 composition; `preview.png` is the exact 640×480 display
@@ -11,6 +11,34 @@ Maintainers regenerate only the technical display encodings with ImageMagick:
 ```sh
 uv run python rocknix/boot_splash.py prepare rocknix/splash/source.png
 ```
+
+### RG34XXSP: native 3:2 artwork
+
+`rg34xxsp/source.png` is the separate, reviewed 1536×1024 pixel-art composition with an
+open RG34XXSP-style device (gray body and colored face buttons), pixel lettering,
+orbits and sunset landscape. The sparse stars include a few subtle twinkles near
+the top; the model-specific star table follows only those stars, not the logo or device.
+The native renderer animates this table on both framebuffer and Wayland surfaces, and
+`rg34xxsp/preview.png` is its exact 720×480 sampling. It fills the panel without
+black side padding, cropping or stretching the RG353V's 4:3 art. The original
+RG353V source, preview, rasters and browser artwork remain unchanged.
+
+```sh
+uv run python rocknix/boot_splash.py prepare rocknix/splash/rg34xxsp/source.png --model rg34xxsp
+uv run python rocknix/boot_splash.py stars rocknix/splash/rg34xxsp/splash-32.raw --model rg34xxsp
+```
+
+The RG34 image builder selects this directory's checked-in RGB565/XRGB8888
+rasters and checksums; they are installed under the same `/flash/cubby-splash/`
+filenames. The early renderer requires 720×480, zero pan/rotation and stride
+2880 (32-bit) or 1440 (16-bit). The boot-screen service selects the corresponding
+native star table by panel and full-raster hash, retaining twinkle and the centered
+progress bar on both framebuffer and Wayland. Star discovery runs only in the
+maintainer command, never per frame. The offline installer below remains RG353V-only;
+RG34 cards use the model-specific image builder. Physical RG34 display acceptance
+must be checked on the resulting image, not inferred from mock framebuffer tests.
+
+### RG353V framebuffer contract
 
 The two `.raw` files are little-endian XRGB8888 and RGB565. Their checksums,
 geometry, framebuffer stride, pan offset, rotation, and channel layout are

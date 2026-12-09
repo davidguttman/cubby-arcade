@@ -4,9 +4,9 @@ import argparse
 from contextlib import contextmanager
 import fcntl
 import json
+import importlib.util
 import os
 from pathlib import Path
-import re
 import signal
 import stat
 import struct
@@ -21,11 +21,20 @@ ENV = dict(os.environ, LC_ALL='C', XDG_RUNTIME_DIR='/run/0-runtime-dir',
 
 
 def select_power(rows):
-    matches = [row for row in rows if row['key'] & (1 << KEY_POWER)
-               and re.search(r'(?:pwrkey|power)', row['name']+' '+row['phys'], re.I)]
+    matches = [row for row in rows if row['key'] & (1 << KEY_POWER)]
     if len(matches) != 1:
         raise ValueError('exactly_one_power_capable_input_required')
     return matches[0]
+
+
+def verify_power_fd(fd):
+    """Recheck the opened device, not just the earlier sysfs discovery row."""
+    if not stat.S_ISCHR(os.fstat(fd).st_mode):
+        raise ValueError('power_input_not_character_device')
+    bits = bytearray(96)
+    fcntl.ioctl(fd, 0x80000000 | (len(bits) << 16) | (ord('E') << 8) | 0x21, bits)
+    if not bits[KEY_POWER//8] & (1 << (KEY_POWER % 8)):
+        raise ValueError('opened_input_lacks_power_key')
 
 
 @contextmanager
@@ -52,7 +61,12 @@ class NativeHost:
     def __init__(self):
         self.settings = Path('/storage/cubby/state/power.json')
         self.log = self.settings.with_name('power.log')
-        self.alarm = Path('/sys/class/rtc/rtc0/wakealarm')
+        spec = importlib.util.spec_from_file_location('cubby_probe_power', Path(__file__).with_name('power.py'))
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        self.power = module
+        self.rtc = None
+        self.alarm = None
+        self.wake_evidence = None
         self.fd = None
 
     def command(self, *args):
@@ -65,6 +79,8 @@ class NativeHost:
             raise FileExistsError('existing_power_settings_preserved')
         if '[deep]' not in Path('/sys/power/mem_sleep').read_text():
             raise ValueError('deep_suspend_required')
+        self.rtc = self.power.WakeAlarm()
+        self.alarm = self.rtc.path
         if self.alarm.read_text().strip():
             raise ValueError('existing_rtc_alarm_preserved')
         with self.alarm.open('r+'):
@@ -82,15 +98,11 @@ class NativeHost:
         selected = select_power(rows)
         path = Path('/dev/input')/selected['event']
         self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-        if not stat.S_ISCHR(os.fstat(self.fd).st_mode):
-            raise ValueError('power_input_not_character_device')
-        bits = bytearray(96)
-        fcntl.ioctl(self.fd, 0x80000000 | (len(bits) << 16) | (ord('E') << 8) | 0x21, bits)
-        if not bits[KEY_POWER//8] & (1 << (KEY_POWER % 8)):
-            raise ValueError('opened_input_lacks_power_key')
+        verify_power_fd(self.fd)
         status = self.status()
         if not all(status.values()): raise ValueError('awake_display_audio_cog_required')
-        return dict(input={key: selected[key] for key in ('event','name','phys')}, awake=status)
+        return dict(input={key: selected[key] for key in ('event','name','phys')}, awake=status,
+                    rtc=dict(path=str(self.alarm), name=self.rtc.name, kind=self.rtc.kind))
 
     def status(self):
         outputs = json.loads(self.command('swaymsg', '-t', 'get_outputs', '-r'))
@@ -117,10 +129,9 @@ class NativeHost:
         """Prove the RTC accepts an alarm before any suspend; leave it cleared."""
         if self.alarm.read_text().strip(): raise ValueError('existing_rtc_alarm_preserved')
         try:
-            self.alarm.write_text('+15')
-            if not self.alarm.read_text().strip(): raise ValueError('rtc_alarm_not_armed')
+            if not self.rtc.arm(15): raise ValueError('rtc_alarm_not_armed')
         finally:
-            self.alarm.write_text('0')
+            self.rtc.clear()
 
     def key(self):
         for value in (1, 0):
@@ -129,6 +140,13 @@ class NativeHost:
             time.sleep(.05)
 
     def suspend_and_wake(self, timeout):
+        before = None
+        if self.rtc.kind == 'h700':
+            before = self.power.parse_wake_counts(Path('/proc/interrupts').read_text(), 'h700')
+            if before is None: raise ValueError('characterized_wake_irqs_required')
+            # Runtime is still gated off. This separate owner provides one bounded
+            # recovery wake without enabling unattended battery management.
+            if not self.rtc.arm(30): raise ValueError('recovery_alarm_not_armed')
         start_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
         start_mono = time.monotonic()
         self.command('systemctl', 'suspend', '--no-block')
@@ -140,12 +158,20 @@ class NativeHost:
                 self.key(); injected = True  # Already-open verified kernel input, no SSH dependency.
             if injected and not Path('/run/cubby-power-dark').exists():
                 try:
-                    if all(self.status().values()): return suspended
+                    if all(self.status().values()):
+                        if before is not None:
+                            after = self.power.parse_wake_counts(Path('/proc/interrupts').read_text(), 'h700')
+                            self.wake_evidence = dict(before=before, after=after, rtc=str(self.alarm))
+                            if (not after or after['alarm'] <= before['alarm']
+                                    or after['power'] != before['power'] or after['lid'] != before['lid']):
+                                raise ValueError('rtc_only_recovery_wake_not_verified')
+                        return suspended
                 except (OSError, ValueError, subprocess.SubprocessError): pass
             time.sleep(.1)
         raise TimeoutError('suspend_or_lit_wake_not_verified')
 
     def close(self):
+        if self.rtc is not None: self.rtc.clear()
         if self.fd is not None:
             os.close(self.fd); self.fd = None
 
@@ -169,7 +195,9 @@ def run_probe(host, timeout=90):
                 raise ValueError('fresh_suspend_and_restore_evidence_required')
             result = dict(passed=True, physical_switch_verified=False,
                           suspended_seconds=suspended, preflight=preflight,
-                          awake=awake, power_log=fresh)
+                          awake=awake, power_log=fresh,
+                          rtc_wake_evidence=getattr(host, 'wake_evidence', None),
+                          dark_wake_verified=False)
         return result
     finally:
         try:

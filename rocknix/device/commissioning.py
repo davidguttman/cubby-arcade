@@ -45,6 +45,28 @@ class Device:
         binding = json.loads(self.path('/storage/cubby/image-provenance/device.json').read_text())
         mounts = {row.split()[1]: row.split()[0]
                   for row in self.path('/proc/mounts').read_text().splitlines()}
+        if self.expected.get('model') == 'Anbernic RG34XX-SP':
+            # Pin the actual SD card, not a nonexistent eMMC binding.
+            # Both mountpoints must be the expected partitions of one SD card.
+            rows = [row.split() for row in self.path('/proc/mounts').read_text().splitlines()]
+            if any(sum(row[1] == mount for row in rows) != 1 for mount in ('/flash', '/storage')):
+                raise ValueError('commissioning_ambiguous_mounts')
+            flash = mounts.get('/flash', '')
+            match = re.fullmatch(r'/dev/(mmcblk[0-9]+)p1', flash)
+            if not match or mounts.get('/storage') != '/dev/' + match[1] + 'p2':
+                raise ValueError('commissioning_wrong_storage')
+            card = self.path('/sys/class/block/' + match[1])
+            network = binding.get('network_identity', {})
+            serial = network.get('serial', '')
+            if (not re.fullmatch(r'CB-[0-9A-F]{12}', serial)
+                    or network.get('hostname') != 'cubby-' + serial[3:].lower()):
+                raise ValueError('commissioning_invalid_serial')
+            return dict(version=image['version'], commit=image['source_commit'],
+                model=self.path('/proc/device-tree/model').read_text().rstrip('\0\n'),
+                cid=(card/'device/cid').read_text().strip(), bound_cid=binding['device_cid'],
+                serial=serial, storage_type=(card/'device/type').read_text().strip(),
+                removable=(card/'removable').read_text().strip(),
+                flash=flash, storage=mounts['/storage'], **({'active_release':active} if active else {}))
         return dict(version=image['version'], commit=image['source_commit'],
                     cid=self.path('/sys/block/mmcblk0/device/cid').read_text().strip(),
                     bound_cid=binding['device_cid'], flash=mounts.get('/flash'),
@@ -85,12 +107,7 @@ class Device:
 
     def validate(self):
         actual = self.identity()
-        if (any(actual.get(k) != self.expected.get(k) for k in ('version', 'commit', 'cid'))
-                or actual.get('bound_cid') != self.expected.get('cid')
-                or ('release_manifest' in self.expected and actual.get('active_release')
-                    != release_identity(self.expected['release_manifest']))
-                or actual.get('flash') != '/dev/mmcblk0p1'
-                or actual.get('storage') != '/dev/mmcblk0p2'):
+        if not target_matches(actual, self.expected):
             raise ValueError('commissioning_wrong_target')
         return actual
 
@@ -129,10 +146,12 @@ class Device:
         splash = readiness_value(lambda: self.path('/run/cubby-splash.status').read_text(), '')
         with socket.socket() as client:
             client.settimeout(2)
-            management = client.connect_ex(('169.254.170.2', 2222)) == 0
+            management = client.connect_ex(('127.0.0.1' if identity.get('model') == 'Anbernic RG34XX-SP'
+                                             else '169.254.170.2', 2222)) == 0
         failed = readiness_value(lambda: self.command('systemctl', '--failed', '--no-legend', '--plain'), 'unavailable')
         progress = readiness_value(lambda: self.command('systemctl', 'show', 'cubby-boot-screen.service', '-p', 'Result', '--value'), '')
-        checks = dict(no_failed_units=not failed, artwork=splash.startswith('rendered 640x480 '),
+        dimensions = '720x480' if identity.get('model') == 'Anbernic RG34XX-SP' else '640x480'
+        checks = dict(no_failed_units=not failed, artwork=splash.startswith('rendered ' + dimensions + ' '),
                       boot_progress=progress == 'success', management=management,
                       updater=(update.get('installed') == self.expected.get('release_manifest', self.expected)['version']
                                and update.get('configured') is True and update.get('error') is None
@@ -143,8 +162,20 @@ class Device:
                           for name in self.path('/sys/class/input').glob('event*/device/name')),
                       audio_presence=bool(list(self.path('/dev/snd').glob('pcm*'))),
                       power_presence=self.path('/sys/class/power_supply/battery').exists())
-        return dict(identity=identity, boot_id=self.path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-                    checks=checks, profile_ids=self.profile_ids())
+        result = dict(identity=identity, boot_id=self.path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                      checks=checks, profile_ids=self.profile_ids())
+        if identity.get('model') == 'Anbernic RG34XX-SP':
+            result['power'] = self.power_capabilities()
+        return result
+
+    def power_capabilities(self):
+        """Read-only route evidence, never a suspend or RTC/dark-wake proof.
+
+        Do not source /etc/profile or invoke suspendmode/get_setting: profile
+        hooks can mutate storage. Parse only suspendmode and fake-enable keys.
+        """
+        self.validate()
+        return collect_power_capabilities(self.path, self.command)
 
     def bench(self, request):
         self.validate()
@@ -203,6 +234,39 @@ class Device:
         return dict(clean=True, launcher_restarted=True, removed_profile_ids=owned)
 
 
+def target_matches(actual, expected):
+    """Validate observed identity, preserving the bound RG353V contract by default.
+
+    RG34 expectations are enrolled by an operator over pinned recovery SSH.
+    A serial or source commit alone never authorizes a different physical card.
+    """
+    if not isinstance(actual, dict) or not isinstance(expected, dict): return False
+    if any(not isinstance(expected.get(key), str) or not expected[key]
+           or actual.get(key) != expected[key] for key in ('version', 'commit', 'cid')):
+        return False
+    if ('release_manifest' in expected and actual.get('active_release')
+            != release_identity(expected['release_manifest'])): return False
+    model = expected.get('model')
+    if model == 'Anbernic RG34XX-SP':
+        flash = expected.get('flash', '')
+        match = re.fullmatch(r'/dev/(mmcblk[0-9]+)p1', flash) if isinstance(flash, str) else None
+        # Some physical SD slots report removable=0. Accept that only when
+        # the operator explicitly enrolled it; old expectations still pin 1.
+        removable = expected.get('removable', '1')
+        return bool(removable in ('0', '1')
+            and match and expected.get('storage') == '/dev/' + match[1] + 'p2'
+            and re.fullmatch(r'[a-f0-9]{32}', expected['cid'])
+            and isinstance(expected.get('serial'), str)
+            and re.fullmatch(r'CB-[0-9A-F]{12}', expected['serial'])
+            and all(actual.get(key) == expected[key] for key in ('model', 'serial', 'flash', 'storage'))
+            and 'bound_cid' in actual and actual['bound_cid'] is None
+            and actual.get('storage_type') == 'SD' and actual.get('removable') == removable)
+    return (model in (None, 'Anbernic RG353V')
+            and actual.get('bound_cid') == expected['cid']
+            and actual.get('flash') == '/dev/mmcblk0p1'
+            and actual.get('storage') == '/dev/mmcblk0p2')
+
+
 def release_identity(manifest):
     return dict(version=manifest['version'], sequence=manifest['sequence'],
                 manifest_sha256=hashlib.sha256(json.dumps(manifest, sort_keys=True,
@@ -219,6 +283,143 @@ def readiness_value(probe, unavailable):
     except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError,
             TimeoutError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return unavailable
+
+
+def collect_power_capabilities(read_path, command):
+    """Read-only collection shared by guarded commissioning and runtime policy.
+
+    Callers supply narrow path/command readers; this function performs no target
+    identity validation or settings changes, and never certifies hardware wakes.
+    """
+    kernel = {}
+    for name in ('mem_sleep', 'state'):
+        path = '/sys/power/' + name
+        raw, status = power_read(read_path(path))
+        kernel[name] = dict(source=path, raw=raw, status=status)
+        if name == 'mem_sleep': kernel[name]['selected'] = None
+        if status == 'read':
+            tokens = raw.split()
+            available = [word.strip('[]') for word in tokens]
+            allowed = ('s2idle', 'shallow', 'deep') if name == 'mem_sleep' else ('freeze', 'standby', 'mem', 'disk')
+            selected = [word[1:-1] for word in tokens if re.fullmatch(r'\[[a-z0-9]+\]', word)]
+            valid = bool(tokens) and len(set(available)) == len(tokens) and all(word in allowed for word in available)
+            if name == 'mem_sleep':
+                valid = valid and len(selected) == 1 and all(
+                    re.fullmatch(r'[a-z0-9]+|\[[a-z0-9]+\]', word) for word in tokens)
+            else:
+                valid = valid and all(re.fullmatch(r'[a-z]+', word) for word in tokens)
+            kernel[name].update(status='read' if valid else 'malformed', available=available,
+                                **({'selected': selected[0] if valid else None} if name == 'mem_sleep' else {}))
+    source = '/storage/.config/system/configs/system.cfg'
+    raw, status = power_read(read_path(source))
+    setting = suspendmode_evidence(raw, status)
+    setting.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspendmode')
+    fake = suspendmode_evidence(raw, status, 'system.suspend.enable', ('0', '1'))
+    fake.update(source=source, reader='/etc/profile.d/001-functions:get_setting system.suspend.enable',
+                effective=fake['value'])
+    if raw is not None and fake['status'] == 'missing':
+        fake.update(effective='1', default_source='/usr/bin/rocknix-fake-suspend')
+    try:
+        output = command('systemd-analyze', 'cat-config', 'systemd/sleep.conf')
+        sleep = sleep_evidence(output)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        sleep = dict(status='unavailable', settings={})
+    sleep['source'] = 'systemd-analyze cat-config systemd/sleep.conf'
+    route, issues = power_route(kernel, setting, sleep, fake)
+    return dict(route=route, issues=issues, kernel=kernel, suspendmode=setting, sleep=sleep, fake_suspend=fake,
+                validation=dict(suspend='unverified', rtc_wake='unverified', dark_wake='unverified'))
+
+
+def power_read(path):
+    try:
+        with path.open(newline='') as stream: return stream.read(), 'read'
+    except FileNotFoundError: return None, 'missing'
+    except (OSError, UnicodeError): return None, 'unavailable'
+
+
+def suspendmode_evidence(raw, status, name='system.suspendmode', allowed=('off', 'mem', 'standby', 'freeze')):
+    """Pinned get_setting: first occurrence per key, first nonempty key wins.
+
+    Conflicting duplicates are retained as ambiguity, even though the stock
+    reader uses the first; lower-priority keys alone are not a conflict.
+    No unrelated system.cfg line is retained or returned.
+    """
+    keys = ('system.' + name, name, 'global.' + name)
+    entries = {key: [] for key in keys}
+    if status == 'read':
+        for line in raw.split('\n'):
+            key, separator, value = line.partition('=')
+            if separator and key in entries: entries[key].append(value)
+    key = next((key for key in keys if entries[key] and entries[key][0]), None)
+    # The pinned shell's unquoted echo normalizes whitespace. Never evaluate
+    # config as shell code, expand globs, or silently accept CR/odd tokens.
+    value = re.sub(r'[ \t]+', ' ', entries[key][0]).strip(' \t') if key else None
+    conflict = any(len(set(values)) > 1 for values in entries.values())
+    if status == 'read':
+        status = ('conflict' if conflict else 'missing' if key is None else
+                  'read' if value in allowed and '\0' not in raw else 'malformed')
+    return dict(status=status, key=key, value=value,
+                entries=[dict(key=key, values=values) for key, values in entries.items() if values])
+
+
+def sleep_evidence(output):
+    """Narrow explicit Sleep directives from systemd's merged-file listing.
+
+    Keep provenance, not the full config. Repeated differing assignments or
+    unfamiliar syntax stay unknown instead of guessing systemd list semantics.
+    Continued directives are unsupported: the next physical line need not be
+    an independent assignment, even when it looks like one of our keys.
+    Defaults/comments are deliberately not evidence of an effective route.
+    """
+    settings = {}; section = ''; source = None; conflict = False
+    allowed = ('AllowSuspend', 'SuspendState', 'MemorySleepMode')
+    for line in output.splitlines():
+        line = line.strip()
+        if line.endswith('\\') and not line.startswith(('#', ';')):
+            return dict(status='continued', settings={})
+        if line.startswith('# /'):
+            source = line[2:]; section = ''
+        elif line.startswith('[') and line.endswith(']'):
+            section = line[1:-1]
+        elif section == 'Sleep':
+            key, separator, value = line.partition('=')
+            key = key.strip(); value = value.strip()
+            if separator and key in allowed:
+                if key in settings and settings[key]['value'] != value: conflict = True
+                settings[key] = dict(value=value, source=source)
+    return dict(status='conflict' if conflict else 'read' if settings else 'missing', settings=settings)
+
+
+def power_route(kernel, setting, sleep, fake):
+    """Classify explicit configured stock route, not device capability parity."""
+    issues = []
+    if setting['status'] != 'read': issues.append('suspendmode_' + setting['status'])
+    if sleep['status'] != 'read': issues.append('sleep_' + sleep['status'])
+    if issues: return 'unknown', issues
+    mode = setting['value']; settings = sleep['settings']
+    allow = settings.get('AllowSuspend', {}).get('value')
+    if mode == 'off':
+        if allow != 'no': issues.append('sleep_conflicts_with_off')
+        if fake['status'] not in ('read', 'missing') or fake['effective'] != '1':
+            issues.append('fake_suspend_disabled_or_unknown')
+        return ('unknown', issues) if issues else ('configured_fake', [])
+    if allow != 'yes': issues.append('sleep_allow_suspend_unknown_or_conflicting')
+    states = settings.get('SuspendState', {}).get('value', '').split()
+    if (not states or states[0] != mode or len(set(states)) != len(states)
+            or any(word not in ('freeze', 'standby', 'mem') for word in states)):
+        issues.append('sleep_state_unknown_or_conflicting')
+    state = kernel['state']
+    if state['status'] != 'read': issues.append('power_state_' + state['status'])
+    elif mode not in state['available']: issues.append('power_state_unsupported')
+    if mode == 'mem':
+        memory = kernel['mem_sleep']
+        if memory['status'] != 'read': issues.append('mem_sleep_' + memory['status'])
+        explicit = settings.get('MemorySleepMode', {}).get('value', '').split()
+        if explicit and (len(explicit) != 1 or explicit[0] != memory.get('selected')):
+            issues.append('memory_sleep_mode_conflicts_with_selected')
+    if issues: return 'unknown', issues
+    return ('hardware_deep' if mode == 'mem' and kernel['mem_sleep']['selected'] == 'deep'
+            else 'hardware_other'), []
 
 
 def regular(path): return stat.S_ISREG(path.lstat().st_mode)

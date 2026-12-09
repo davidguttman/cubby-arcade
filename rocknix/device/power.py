@@ -15,6 +15,7 @@ from __future__ import annotations
 import array
 import fcntl
 import glob
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,7 @@ DEFAULTS = {
     'event_window_seconds': 2.0,
     'power_supply_dir': '/sys/class/power_supply',
     'poweroff_dry_run': False,
+    'rtc_wake_verified': False,
 }
 SETTINGS_FILE = 'power.json'
 LOG_FILE = 'power.log'
@@ -59,7 +61,8 @@ RUNTIME_DIR = '/run/0-runtime-dir'
 MARKER = '/run/cubby-power-dark'
 FROZEN = ('cog', 'WPEWebProcess', 'WPENetworkProce', 'WPEGPUProcess')
 IGNORED_INPUT = ('Motion Sensors', 'vibrator', 'Headphones', 'Headset Jack')
-EV_KEY, EV_ABS = 1, 3
+EV_KEY, EV_ABS, EV_SW = 1, 3, 5
+SW_LID = 0
 KEY_POWER = 116
 AXIS_ACTIVITY = 0.2
 
@@ -217,6 +220,77 @@ class EventHub:
         raise ValueError('Invalid system event request')
 
 
+class WakeAlarm:
+    """One positively selected RTC. Never clear an alarm this instance did not arm."""
+    def __init__(self, root=Path('/sys/class/rtc')):
+        candidates = [p for p in Path(root).glob('rtc*') if (p/'wakealarm').exists()]
+        if len(candidates) != 1:
+            raise ValueError('exactly_one_alarm_capable_rtc_required')
+        self.rtc = candidates[0]
+        self.name = (self.rtc/'name').read_text().strip()
+        self.resolved = self.rtc.resolve()
+        self.path = self.rtc/'wakealarm'
+        self.kind = 'h700' if self.name == 'sun6i-rtc 7000000.rtc' else 'legacy'
+        self.owned = None
+
+    def unchanged(self):
+        return self.rtc.resolve() == self.resolved and (self.rtc/'name').read_text().strip() == self.name
+
+    def arm(self, seconds):
+        try:
+            if type(seconds) not in (int, float) or not 0 < seconds <= DEFAULTS['max_wake_seconds']:
+                return False
+            if not self.unchanged(): return False
+            current = self.path.read_text().strip()
+            if current and current != self.owned: return False
+            if current: self.path.write_text('0')
+            self.owned = None
+            self.path.write_text(f'+{int(seconds)}')
+            armed = self.path.read_text().strip()
+            self.owned = armed if int(armed or '0') > 0 else None
+            return bool(self.owned)
+        except (OSError, ValueError):
+            return False
+
+    def clear(self):
+        try:
+            if self.owned and self.unchanged() and self.path.read_text().strip() == self.owned:
+                self.path.write_text('0')
+        except OSError:
+            pass
+        finally:
+            self.owned = None
+
+
+def parse_wake_counts(text, kind):
+    """Only CPU counters count; IRQ numbers and controller identifiers do not."""
+    lines = text.splitlines()
+    if not lines: return None
+    cpus = lines[0].split()
+    if not cpus or any(not word.startswith('CPU') or not word[3:].isdigit() for word in cpus):
+        return None
+    counts = dict(power=0, alarm=0, **({'lid':0} if kind == 'h700' else {}))
+    required = ({'axp20x-pek-dbr', 'axp20x-pek-dbf', '7000000.rtc', 'Lid Switch'}
+                if kind == 'h700' else {'power','alarm'})
+    seen = set()
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) < len(cpus)+2 or not fields[0].endswith(':'): continue
+        values = fields[1:len(cpus)+1]
+        if not all(value.isdigit() for value in values): continue
+        tail = ' '.join(fields[len(cpus)+1:])
+        if kind == 'h700':
+            label = next((label for label in required if tail.endswith(' ' + label)), None)
+            key = ('alarm' if label == '7000000.rtc' else 'lid' if label == 'Lid Switch' else 'power')
+        else:
+            label = 'alarm' if tail.endswith('RTC alarm') else 'power' if 'pwrkey' in tail else None
+            key = label
+        if label:
+            if label in seen: return None  # Ambiguous inventory fails bright.
+            seen.add(label); counts[key] += sum(map(int, values))
+    return counts if seen == required else None
+
+
 class Host:
     """Everything that touches the device, so the controller can be tested without one."""
     def __init__(self, settings, state_dir='/storage/cubby/state', log=None):
@@ -228,6 +302,7 @@ class Host:
         self.recovery_pending = False
         self.delay = self.block = None
         self.frozen = []
+        self.rtc = None
         self.audio_checked_at = None
         self.audio_reported = False
         self.env = dict(os.environ, LC_ALL='C', XDG_RUNTIME_DIR=RUNTIME_DIR,
@@ -433,36 +508,29 @@ class Host:
     def battery(self):
         return read_battery(self.settings['power_supply_dir'])
 
+    def alarm_device(self):
+        if self.rtc is None:
+            self.rtc = WakeAlarm()
+        return self.rtc
+
     def set_alarm(self, seconds):
-        """True only if the clock took it. Relative, so a wrong wall clock doesn't matter."""
         try:
-            alarm = Path('/sys/class/rtc/rtc0/wakealarm')
-            alarm.write_text('0')
-            alarm.write_text(f'+{int(seconds)}')
-            return bool(alarm.read_text().strip())
-        except OSError:
+            rtc = self.alarm_device()
+            if rtc.kind == 'h700' and self.settings['rtc_wake_verified'] is not True: return False
+            return rtc.arm(seconds)
+        except (OSError, ValueError):
             return False
 
     def clear_alarm(self):
-        try:
-            Path('/sys/class/rtc/rtc0/wakealarm').write_text('0')
-        except OSError:
-            pass
+        if self.rtc is not None:
+            self.rtc.clear()
 
-    @staticmethod
-    def wake_counts():
-        counts = {'power': 0, 'alarm': 0}
+    def wake_counts(self):
         try:
-            for line in Path('/proc/interrupts').read_text().splitlines():
-                fields = line.split()
-                total = sum(int(f) for f in fields[1:] if f.isdigit())
-                if 'pwrkey' in line:
-                    counts['power'] += total
-                elif line.rstrip().endswith('RTC alarm'):
-                    counts['alarm'] += total
-        except OSError:
+            rtc = self.alarm_device()
+            return parse_wake_counts(Path('/proc/interrupts').read_text(), rtc.kind)
+        except (OSError, ValueError):
             return None
-        return counts
 
     def request_suspend(self):
         try:
@@ -497,13 +565,16 @@ AWAKE, ASLEEP, DARK, OFF = 'awake', 'asleep', 'dark', 'off'
 
 
 class Controller:
-    def __init__(self, host, hub, settings, log=lambda message: None):
+    def __init__(self, host, hub, settings, log=lambda message: None, *, timed_wakes=True):
         self.host, self.hub, self.settings, self.log = host, hub, settings, log
+        self.timed_wakes = timed_wakes
         self.state = AWAKE
         self.plan = DrainPlan(settings)
         self.activity = host.monotonic()
         self.press_at = None
         self.pressed_in_dark = False
+        self.opened_in_dark = False
+        self.dark_wake_allowed = lambda: True
         self.idle_requested = False
         self.requested_at = None
         self.asleep_at = None
@@ -529,6 +600,13 @@ class Controller:
         if self.state in (DARK, ASLEEP):
             self.pressed_in_dark = True
 
+    def lid_opened(self):
+        self.input_activity()
+        # logind owns lid actions. If re-suspend is already on its way, remember
+        # the person for the next resume rather than issuing a competing action.
+        if self.state in (DARK, ASLEEP):
+            self.opened_in_dark = True
+
     def prepare_for_sleep(self):
         self.requested_at = None
         if self.state == AWAKE:
@@ -545,11 +623,13 @@ class Controller:
             self.log(f'sleep reason={reason} battery={reading}')
             self.next_wake = self.plan.start(reading, self.host.now())
             self.pressed_in_dark = False
+            self.opened_in_dark = False
         elif self.state != DARK:
             return
-        elif self.pressed_in_dark:
+        elif self.pressed_in_dark or self.opened_in_dark:
             self.next_wake = PRESSED_WAKE   # Someone is waiting. Come straight back, lit.
-        self.arm(self.next_wake if self.can_be_dark else None)
+        if self.timed_wakes:
+            self.arm(self.next_wake if self.can_be_dark else None)
         self.host.release_delay_lock()
         self.state = ASLEEP
         self.asleep_at = self.host.monotonic()
@@ -558,6 +638,8 @@ class Controller:
         return self.press_at is not None and self.host.monotonic() - self.press_at < POWER_KEY_GRACE
 
     def arm(self, seconds):
+        if not self.timed_wakes:
+            return
         self.counts = self.host.wake_counts()
         self.slept_at = self.host.now()
         self.planned = seconds if seconds and self.counts and self.host.set_alarm(seconds) else None
@@ -568,12 +650,15 @@ class Controller:
 
     def our_alarm(self):
         """A dark wake needs every sign to agree. Anything else was a person, or unknown."""
-        if self.planned is None or self.pressed_in_dark or not self.counts:
+        if (not self.timed_wakes or self.planned is None or self.pressed_in_dark
+                or self.opened_in_dark or not self.counts):
             return False
         if self.host.now() - self.slept_at < self.planned - WAKE_EARLY_TOLERANCE:
             return False
         counts = self.host.wake_counts()
-        return bool(counts and counts['power'] == self.counts['power'] and counts['alarm'] > self.counts['alarm'])
+        return bool(counts and counts['power'] == self.counts['power']
+                    and counts.get('lid') == self.counts.get('lid') and counts['alarm'] > self.counts['alarm']
+                    and self.dark_wake_allowed())
 
     def resumed(self):
         self.host.take_delay_lock()
@@ -582,10 +667,15 @@ class Controller:
         if self.state == ASLEEP and self.our_alarm():
             self.measure()
         elif self.state != AWAKE:
-            self.wake('button' if self.pressed_in_dark else 'other')
+            self.wake('button' if self.pressed_in_dark else 'lid' if self.opened_in_dark else 'other')
 
     def measure(self):
         reading = self.host.battery()
+        # Battery I/O can outlast delivery of a human wake. Reconcile current
+        # kernel switch state again before either shutdown or another suspend.
+        if not self.our_alarm():
+            self.wake('other')
+            return
         action, seconds = self.plan.after_wake(reading, self.host.now())
         self.log(f'dark wake battery={reading} action={action} next={seconds}')
         if action == 'poweroff':
@@ -600,7 +690,8 @@ class Controller:
     def power_off(self):
         self.state = OFF
         self.poweroff_at = self.host.monotonic()
-        self.host.clear_alarm()
+        if self.timed_wakes:
+            self.host.clear_alarm()
         # Let the session stop cleanly. The display stays off and the sink stays muted.
         self.host.thaw()
         self.log('low battery: powering off')
@@ -609,7 +700,8 @@ class Controller:
     def wake(self, reason):
         self.state = AWAKE
         self.requested_at = self.asleep_at = self.poweroff_at = None
-        self.host.clear_alarm()
+        if self.timed_wakes:
+            self.host.clear_alarm()
         self.host.thaw()
         self.host.light_up()
         self.input_activity()
@@ -670,11 +762,43 @@ class Controller:
 
 class InputWatcher:
     """Real input from the kernel, below every page, so frozen game packages need nothing."""
-    def __init__(self, on_activity, on_power, directory='/dev/input', names='/sys/class/input'):
+    def __init__(self, on_activity, on_power, directory='/dev/input', names='/sys/class/input', *, on_lid_open=None):
         self.on_activity, self.on_power = on_activity, on_power
+        self.on_lid_open = on_lid_open
         self.directory, self.names = directory, names
         self.devices = {}
         self.axes = {}
+
+    def dark_wake_allowed(self):
+        """A queued lid-open event may lag DBus resume: query the kernel now.
+
+        Capability bit SW_LID, not a model/name heuristic, identifies a lid.
+        No-lid devices retain their existing RTC path. Missing evidence or an
+        open lid ends bright; this neither consumes evdev events nor suspends.
+        """
+        try:
+            devices = list(Path(self.names).glob('event*'))
+            if not devices:
+                return False
+            for device in devices:
+                words = (device / 'device/capabilities/sw').read_text().split()
+                bits = [int(word, 16) for word in words]
+                if not bits or any(value < 0 for value in bits):
+                    return False
+                if not bits[-1] & (1 << SW_LID):
+                    continue
+                fd = os.open(str(Path(self.directory, device.name)), os.O_RDONLY | os.O_NONBLOCK)
+                try:
+                    switches = array.array('B', [0])
+                    # Linux input.h EVIOCGSW(1): _IOC(_IOC_READ, 'E', 0x1b, 1).
+                    fcntl.ioctl(fd, 0x8001451b, switches)
+                    if not switches[0] & (1 << SW_LID):
+                        return False
+                finally:
+                    os.close(fd)
+            return True
+        except (OSError, ValueError, UnicodeError):
+            return False
 
     def rescan(self):
         for path in glob.glob(self.directory + '/event*'):
@@ -711,6 +835,13 @@ class InputWatcher:
             self.on_activity()
             if code == KEY_POWER:
                 self.on_power()
+        elif kind == EV_SW and code == SW_LID and value in (0, 1):
+            # Both transitions reset idle; opening additionally identifies a
+            # human wake, even when its interrupt coincides with an RTC alarm.
+            if value == 0 and self.on_lid_open is not None:
+                self.on_lid_open()
+            else:
+                self.on_activity()
         elif kind == EV_ABS:
             # Sticks jitter constantly at rest, so only a real move counts.
             span = self.axis_range(fd, code) if fd is not None else 0
@@ -791,6 +922,29 @@ def deep_sleep_available():
         return False
 
 
+def collect_power_capabilities():
+    # Loaded by exact sibling path: network.py also loads this module standalone,
+    # outside the chroot and without a package import path.
+    spec = importlib.util.spec_from_file_location('cubby_power_evidence', Path(__file__).with_name('commissioning.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    def command(*args):
+        return subprocess.run(args, check=True, capture_output=True, text=True, timeout=5).stdout
+    return module.collect_power_capabilities(Path, command)
+
+
+def hardware_other_available():
+    """Only positive native hardware-route evidence permits ordinary lifecycle.
+
+    This does NOT permit timed/dark wakes. Missing evidence, fake suspend and
+    conflicting native configuration retain the stock-owned audio-only path.
+    """
+    try:
+        return collect_power_capabilities().get('route') == 'hardware_other'
+    except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def watch_audio(host):
     """Keep the audio policy when stock sleep owns all power handling."""
     while True:
@@ -804,20 +958,25 @@ def run(hub, state_dir):
     log = file_logger(state_dir)
     host = Host(settings, state_dir, log)
     host.recover_from_crash()
-    if not deep_sleep_available():
-        log('deep sleep unavailable; leaving stock behaviour')
+    timed_wakes = deep_sleep_available()
+    if not timed_wakes and not hardware_other_available():
+        log('hardware sleep route unavailable; leaving stock behaviour')
         # No inhibitors or sleep hooks: flags guard stock fake suspend, and
         # hardware suspend pauses this loop naturally.
         return watch_audio(host)
     events = queue.Queue()
     threading.Thread(target=watch_sleep_signals, args=(events,), daemon=True).start()
     time.sleep(1)   # Let the monitor subscribe before taking the lock it serves.
-    controller = Controller(host, hub, settings, log)
-    watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'))
+    controller = (Controller(host, hub, settings, log) if timed_wakes else
+                  Controller(host, hub, settings, log, timed_wakes=False))
+    watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'),
+                           on_lid_open=lambda: events.put('lid-open'))
+    controller.dark_wake_allowed = watcher.dark_wake_allowed
     threading.Thread(target=watcher.run, daemon=True).start()
     log(f'started idle={settings["idle_seconds"]}s')
     handlers = {'prepare': controller.prepare_for_sleep, 'resumed': controller.resumed,
-                'input': controller.input_activity, 'power': controller.power_pressed}
+                'input': controller.input_activity, 'power': controller.power_pressed,
+                'lid-open': controller.lid_opened}
     while True:
         try:
             event = events.get(timeout=1)
