@@ -507,6 +507,7 @@ class Controller:
         self.activity = host.monotonic()
         self.press_at = None
         self.pressed_in_dark = False
+        self.opened_in_dark = False
         self.idle_requested = False
         self.requested_at = None
         self.asleep_at = None
@@ -532,6 +533,13 @@ class Controller:
         if self.state in (DARK, ASLEEP):
             self.pressed_in_dark = True
 
+    def lid_opened(self):
+        self.input_activity()
+        # logind owns lid actions. If re-suspend is already on its way, remember
+        # the person for the next resume rather than issuing a competing action.
+        if self.state in (DARK, ASLEEP):
+            self.opened_in_dark = True
+
     def prepare_for_sleep(self):
         self.requested_at = None
         if self.state == AWAKE:
@@ -548,9 +556,10 @@ class Controller:
             self.log(f'sleep reason={reason} battery={reading}')
             self.next_wake = self.plan.start(reading, self.host.now())
             self.pressed_in_dark = False
+            self.opened_in_dark = False
         elif self.state != DARK:
             return
-        elif self.pressed_in_dark:
+        elif self.pressed_in_dark or self.opened_in_dark:
             self.next_wake = PRESSED_WAKE   # Someone is waiting. Come straight back, lit.
         if self.timed_wakes:
             self.arm(self.next_wake if self.can_be_dark else None)
@@ -574,7 +583,8 @@ class Controller:
 
     def our_alarm(self):
         """A dark wake needs every sign to agree. Anything else was a person, or unknown."""
-        if not self.timed_wakes or self.planned is None or self.pressed_in_dark or not self.counts:
+        if (not self.timed_wakes or self.planned is None or self.pressed_in_dark
+                or self.opened_in_dark or not self.counts):
             return False
         if self.host.now() - self.slept_at < self.planned - WAKE_EARLY_TOLERANCE:
             return False
@@ -588,7 +598,7 @@ class Controller:
         if self.state == ASLEEP and self.our_alarm():
             self.measure()
         elif self.state != AWAKE:
-            self.wake('button' if self.pressed_in_dark else 'other')
+            self.wake('button' if self.pressed_in_dark else 'lid' if self.opened_in_dark else 'other')
 
     def measure(self):
         reading = self.host.battery()
@@ -678,8 +688,9 @@ class Controller:
 
 class InputWatcher:
     """Real input from the kernel, below every page, so frozen game packages need nothing."""
-    def __init__(self, on_activity, on_power, directory='/dev/input', names='/sys/class/input'):
+    def __init__(self, on_activity, on_power, directory='/dev/input', names='/sys/class/input', *, on_lid_open=None):
         self.on_activity, self.on_power = on_activity, on_power
+        self.on_lid_open = on_lid_open
         self.directory, self.names = directory, names
         self.devices = {}
         self.axes = {}
@@ -720,8 +731,12 @@ class InputWatcher:
             if code == KEY_POWER:
                 self.on_power()
         elif kind == EV_SW and code == SW_LID and value in (0, 1):
-            # logind owns lid suspend. Activity only prevents a simultaneous idle request.
-            self.on_activity()
+            # Both transitions reset idle; opening additionally identifies a
+            # human wake, even when its interrupt coincides with an RTC alarm.
+            if value == 0 and self.on_lid_open is not None:
+                self.on_lid_open()
+            else:
+                self.on_activity()
         elif kind == EV_ABS:
             # Sticks jitter constantly at rest, so only a real move counts.
             span = self.axis_range(fd, code) if fd is not None else 0
@@ -849,11 +864,13 @@ def run(hub, state_dir):
     time.sleep(1)   # Let the monitor subscribe before taking the lock it serves.
     controller = (Controller(host, hub, settings, log) if timed_wakes else
                   Controller(host, hub, settings, log, timed_wakes=False))
-    watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'))
+    watcher = InputWatcher(lambda: events.put('input'), lambda: events.put('power'),
+                           on_lid_open=lambda: events.put('lid-open'))
     threading.Thread(target=watcher.run, daemon=True).start()
     log(f'started idle={settings["idle_seconds"]}s')
     handlers = {'prepare': controller.prepare_for_sleep, 'resumed': controller.resumed,
-                'input': controller.input_activity, 'power': controller.power_pressed}
+                'input': controller.input_activity, 'power': controller.power_pressed,
+                'lid-open': controller.lid_opened}
     while True:
         try:
             event = events.get(timeout=1)

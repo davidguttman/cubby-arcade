@@ -188,6 +188,10 @@ absent. A positively configured `hardware_other` route now receives the shared
 logind sleep/save acknowledgment, Cog freeze/thaw, idle/busy/external-power policy,
 and display/audio restoration. Lid switch transitions count as activity; logind
 still owns the lid action and native H700 post-suspend hooks remain intact.
+An observed lid opening also disqualifies an unattended timer wake, independently
+of power-key events. If a dark re-suspend is already underway, the opening is
+remembered through it and restores the session at resume without another suspend
+request. This event handling still needs physical lid/RTC acceptance testing.
 `configured_fake` and `unknown` remain stock-owned, without Cubby inhibitors or
 a competing suspend/shutdown timer. No settings are changed by this selection.
 

@@ -84,6 +84,128 @@ class HardwareLifecycleTests(unittest.TestCase):
         pressed.assert_not_called()
 
 
+class LidWakeTests(unittest.TestCase):
+    def controller(self, *, timed_wakes=True):
+        host, hub = FakeHost(), power.EventHub()
+        controller = power.Controller(host, hub, dict(SETTINGS), timed_wakes=timed_wakes)
+        watcher = power.InputWatcher(controller.input_activity, controller.power_pressed,
+                                     on_lid_open=controller.lid_opened)
+        return host, hub, controller, watcher
+
+    def alarm_due(self, host, controller):
+        host.slept += controller.planned
+        host.counts['alarm'] += 1
+
+    def test_lid_open_beats_due_rtc_without_becoming_a_power_key(self):
+        host, hub, controller, watcher = self.controller()
+        controller.prepare_for_sleep()
+        self.alarm_due(host, controller)
+        host.reading = battery(9)  # A human wake must not take the dark shutdown path.
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+        self.assertFalse(controller.our_alarm())
+        self.assertIsNone(controller.press_at)
+        controller.resumed()
+        self.assertEqual(controller.state, power.AWAKE)
+        self.assertTrue(host.lit)
+        self.assertFalse(host.frozen)
+        self.assertEqual(hub.events[-1]['detail']['reason'], 'lid')
+        self.assertNotIn('suspend', host.calls)
+        self.assertNotIn('poweroff', host.calls)
+
+    def test_lid_open_during_dark_resuspend_restores_on_next_resume(self):
+        for before_prepare in (True, False):
+            with self.subTest(before_prepare=before_prepare):
+                host, hub, controller, watcher = self.controller()
+                controller.prepare_for_sleep()
+                self.alarm_due(host, controller)
+                controller.resumed()
+                self.assertEqual(controller.state, power.DARK)
+                if before_prepare:
+                    watcher.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+                controller.prepare_for_sleep()
+                if not before_prepare:
+                    watcher.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+                if before_prepare:
+                    self.assertEqual(host.alarm, power.PRESSED_WAKE)
+                self.alarm_due(host, controller)
+                controller.resumed()
+                self.assertEqual(controller.state, power.AWAKE)
+                self.assertTrue(host.lit)
+                self.assertFalse(host.frozen)
+                self.assertEqual(hub.events[-1]['detail']['reason'], 'lid')
+                self.assertEqual(host.calls.count('suspend'), 1)
+
+    def test_lid_open_is_not_remembered_into_the_next_sleep(self):
+        host, hub, controller, watcher = self.controller()
+        controller.prepare_for_sleep()
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+        controller.resumed()
+        controller.prepare_for_sleep()
+        self.alarm_due(host, controller)
+        controller.resumed()
+        self.assertEqual(controller.state, power.DARK)
+
+    def test_lid_close_only_resets_idle_and_invalid_switch_events_do_nothing(self):
+        host, hub, controller, watcher = self.controller()
+        host.clock += SETTINGS['idle_seconds'] - 1
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 1)
+        host.clock += 2
+        controller.tick()
+        self.assertNotIn('suspend', host.calls)
+        self.assertIsNone(controller.press_at)
+        activity, opened, pressed = Mock(), Mock(), Mock()
+        watcher = power.InputWatcher(activity, pressed, on_lid_open=opened)
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 1)
+        opened.assert_not_called()
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 2)
+        watcher.handle('other-switch', None, power.EV_SW, 1, 0)
+        activity.assert_called_once()
+        pressed.assert_not_called()
+
+    def test_nondeep_lid_resume_never_reads_irqs_or_touches_rtc(self):
+        host, hub, controller, watcher = self.controller(timed_wakes=False)
+        host.set_alarm = Mock(side_effect=AssertionError('RTC not validated'))
+        host.clear_alarm = Mock(side_effect=AssertionError('RTC not validated'))
+        host.wake_counts = Mock(side_effect=AssertionError('IRQs not validated'))
+        controller.prepare_for_sleep()
+        watcher.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+        controller.resumed()
+        self.assertEqual(controller.state, power.AWAKE)
+        self.assertTrue(host.lit)
+        self.assertFalse(host.frozen)
+        self.assertEqual(hub.events[-1]['detail']['reason'], 'lid')
+        host.set_alarm.assert_not_called()
+        host.clear_alarm.assert_not_called()
+        host.wake_counts.assert_not_called()
+
+    def test_runtime_dispatches_one_lid_open_event_before_resume(self):
+        host, hub, events = FakeHost(), power.EventHub(), queue.Queue()
+        input_watcher = power.InputWatcher
+
+        def watcher(*args, **kwargs):
+            real = input_watcher(*args, **kwargs)
+            events.put('prepare')
+            real.handle('lid', None, power.EV_SW, power.SW_LID, 0)
+            # No separate generic input event may interleave with the lid signal.
+            self.assertEqual(events.qsize(), 2)
+            events.put('resumed')
+            events.put('signals-lost')
+            return real
+
+        with patch.object(power, 'Host', return_value=host), \
+             patch.object(power, 'deep_sleep_available', return_value=True), \
+             patch.object(power, 'file_logger', return_value=lambda message: None), \
+             patch.object(power.queue, 'Queue', return_value=events), \
+             patch.object(power, 'InputWatcher', side_effect=watcher), \
+             patch.object(power.threading, 'Thread'), patch.object(power.time, 'sleep'), \
+             patch.object(power, 'watch_audio'):
+            power.run(hub, '/not-used')
+        self.assertEqual(hub.events[-1]['detail']['reason'], 'lid')
+        self.assertTrue(host.lit)
+        self.assertFalse(host.frozen)
+        self.assertNotIn('suspend', host.calls)
+
+
 class HardwareRouteTests(unittest.TestCase):
     def test_shared_readonly_collector_classifies_positive_other_route(self):
         with tempfile.TemporaryDirectory() as directory:
