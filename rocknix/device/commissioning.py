@@ -45,6 +45,28 @@ class Device:
         binding = json.loads(self.path('/storage/cubby/image-provenance/device.json').read_text())
         mounts = {row.split()[1]: row.split()[0]
                   for row in self.path('/proc/mounts').read_text().splitlines()}
+        if self.expected.get('model') == 'Anbernic RG34XX-SP':
+            # Pin the actual removable card, not a nonexistent eMMC binding.
+            # Both mountpoints must be the expected partitions of one SD card.
+            rows = [row.split() for row in self.path('/proc/mounts').read_text().splitlines()]
+            if any(sum(row[1] == mount for row in rows) != 1 for mount in ('/flash', '/storage')):
+                raise ValueError('commissioning_ambiguous_mounts')
+            flash = mounts.get('/flash', '')
+            match = re.fullmatch(r'/dev/(mmcblk[0-9]+)p1', flash)
+            if not match or mounts.get('/storage') != '/dev/' + match[1] + 'p2':
+                raise ValueError('commissioning_wrong_storage')
+            card = self.path('/sys/class/block/' + match[1])
+            network = binding.get('network_identity', {})
+            serial = network.get('serial', '')
+            if (not re.fullmatch(r'CB-[0-9A-F]{12}', serial)
+                    or network.get('hostname') != 'cubby-' + serial[3:].lower()):
+                raise ValueError('commissioning_invalid_serial')
+            return dict(version=image['version'], commit=image['source_commit'],
+                model=self.path('/proc/device-tree/model').read_text().rstrip('\0\n'),
+                cid=(card/'device/cid').read_text().strip(), bound_cid=binding['device_cid'],
+                serial=serial, storage_type=(card/'device/type').read_text().strip(),
+                removable=(card/'removable').read_text().strip(),
+                flash=flash, storage=mounts['/storage'], **({'active_release':active} if active else {}))
         return dict(version=image['version'], commit=image['source_commit'],
                     cid=self.path('/sys/block/mmcblk0/device/cid').read_text().strip(),
                     bound_cid=binding['device_cid'], flash=mounts.get('/flash'),
@@ -85,12 +107,7 @@ class Device:
 
     def validate(self):
         actual = self.identity()
-        if (any(actual.get(k) != self.expected.get(k) for k in ('version', 'commit', 'cid'))
-                or actual.get('bound_cid') != self.expected.get('cid')
-                or ('release_manifest' in self.expected and actual.get('active_release')
-                    != release_identity(self.expected['release_manifest']))
-                or actual.get('flash') != '/dev/mmcblk0p1'
-                or actual.get('storage') != '/dev/mmcblk0p2'):
+        if not target_matches(actual, self.expected):
             raise ValueError('commissioning_wrong_target')
         return actual
 
@@ -129,10 +146,12 @@ class Device:
         splash = readiness_value(lambda: self.path('/run/cubby-splash.status').read_text(), '')
         with socket.socket() as client:
             client.settimeout(2)
-            management = client.connect_ex(('169.254.170.2', 2222)) == 0
+            management = client.connect_ex(('127.0.0.1' if identity.get('model') == 'Anbernic RG34XX-SP'
+                                             else '169.254.170.2', 2222)) == 0
         failed = readiness_value(lambda: self.command('systemctl', '--failed', '--no-legend', '--plain'), 'unavailable')
         progress = readiness_value(lambda: self.command('systemctl', 'show', 'cubby-boot-screen.service', '-p', 'Result', '--value'), '')
-        checks = dict(no_failed_units=not failed, artwork=splash.startswith('rendered 640x480 '),
+        dimensions = '720x480' if identity.get('model') == 'Anbernic RG34XX-SP' else '640x480'
+        checks = dict(no_failed_units=not failed, artwork=splash.startswith('rendered ' + dimensions + ' '),
                       boot_progress=progress == 'success', management=management,
                       updater=(update.get('installed') == self.expected.get('release_manifest', self.expected)['version']
                                and update.get('configured') is True and update.get('error') is None
@@ -201,6 +220,35 @@ class Device:
         os.sync()
         self.start()
         return dict(clean=True, launcher_restarted=True, removed_profile_ids=owned)
+
+
+def target_matches(actual, expected):
+    """Validate observed identity, preserving the bound RG353V contract by default.
+
+    RG34 expectations are enrolled by an operator over pinned recovery SSH.
+    A serial or source commit alone never authorizes a different physical card.
+    """
+    if not isinstance(actual, dict) or not isinstance(expected, dict): return False
+    if any(not isinstance(expected.get(key), str) or not expected[key]
+           or actual.get(key) != expected[key] for key in ('version', 'commit', 'cid')):
+        return False
+    if ('release_manifest' in expected and actual.get('active_release')
+            != release_identity(expected['release_manifest'])): return False
+    model = expected.get('model')
+    if model == 'Anbernic RG34XX-SP':
+        flash = expected.get('flash', '')
+        match = re.fullmatch(r'/dev/(mmcblk[0-9]+)p1', flash) if isinstance(flash, str) else None
+        return bool(match and expected.get('storage') == '/dev/' + match[1] + 'p2'
+            and re.fullmatch(r'[a-f0-9]{32}', expected['cid'])
+            and isinstance(expected.get('serial'), str)
+            and re.fullmatch(r'CB-[0-9A-F]{12}', expected['serial'])
+            and all(actual.get(key) == expected[key] for key in ('model', 'serial', 'flash', 'storage'))
+            and 'bound_cid' in actual and actual['bound_cid'] is None
+            and actual.get('storage_type') == 'SD' and actual.get('removable') == '1')
+    return (model in (None, 'Anbernic RG353V')
+            and actual.get('bound_cid') == expected['cid']
+            and actual.get('flash') == '/dev/mmcblk0p1'
+            and actual.get('storage') == '/dev/mmcblk0p2')
 
 
 def release_identity(manifest):

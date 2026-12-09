@@ -15,8 +15,13 @@ The model and memory are explicit. Both `ddr3` (LPDDR3) and `ddr4`
 default `standard` panel uses
 `sun50i-h700-anbernic-rg34xx-sp.dtb`. The separate `--panel v2` profile uses
 `sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb`. Select from the working firmware
-or confirmed panel revision, not the case or screen dimensions. Original stock
-firmware reporting `lcd_driver_name=rg34xxsp_v1` identifies the standard panel.
+or direct boot/display testing, not the case, screen dimensions, or stock panel
+label. One commissioned unit reports `lcd_driver_name=rg34xxsp_v1` in stock
+firmware but renders vertical lines with ROCKNIX's standard DTB and a clear
+launcher only with its official **v2** DTB. That unit's two stock boot0 copies
+both specify LPDDR3/type 7 at 672 MHz. Fully shut down before swapping cards:
+early no-light attempts were also affected by uncertain cold power state, so
+the observations do not isolate every failure to memory selection alone.
 Memory selection must come from the **working stock card's early boot0**, not
 its Linux device tree or advertised model specifications. A stock device tree
 can report `dram_type=8` while both active boot0 copies actually specify type 7
@@ -100,6 +105,27 @@ visible FAT boot partition while powered off. Remove it to re-enable Cubby.
 This preserves games/saves; reflashing does not.
 
 ## Customer acceptance is a separate hardware gate
+
+The native `rocknix/device/commissioning.py` actions accept an explicitly enrolled
+RG34 target over pinned recovery SSH. Its `expected` record must contain the
+exact `model` (`Anbernic RG34XX-SP`), image `version` and `commit`, the **actual
+SD card's** 32-character lowercase `cid`, Cubby `serial` (`CB-` plus 12 uppercase
+hex digits), and observed `flash`/`storage` device paths. The latter must be
+partitions 1 and 2 of the same `mmcblkN` card. Native checks require sysfs card
+type `SD`, removable `1`, matching CID, the stored Cubby serial, and explicitly
+unbound (`device_cid: null`) provenance. Enroll these observations only after
+verifying the image receipt, physical card and pinned SSH host identity; do not
+invent an eMMC binding or reuse another unit's enrollment. The RG353V default
+continues to require its existing bound eMMC CID and fixed partition pair.
+
+The native snapshot and host `validate_snapshot()` support this expected record;
+the existing `rocknix/commission.py` CLI's stock-provision journal workflow still
+requires an RG353V internal-install checkpoint and is **not** an RG34 installer
+or automatic commissioning entry point. Do not fabricate that checkpoint.
+RG34 artwork presence checks use 720×480 and management checks test the local
+listener rather than assuming an RG353V USB address. Listener, input/audio device
+presence and updater-idle checks are not proof of remote reachability, working
+controls/sound, a compatible published update, or customer readiness.
 
 Build receipts retain `hardware_validated: false`. A successful build, filesystem
 audit or simulated compositor does not establish actual hardware operation.
