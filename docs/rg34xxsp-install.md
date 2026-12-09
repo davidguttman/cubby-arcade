@@ -332,3 +332,47 @@ and rollback checks. This does **not** prove normal feed transport. Customer
 acceptance still requires a genuinely newer compatible release through the
 normal trusted production route, persisted saves, rollback, and a subsequent
 good update. Never edit signed installed files or trust to force bench access.
+
+### Signed-offline bench staging (not public-feed acceptance)
+
+`rocknix/device/offline_stage.py` is an opt-in external bench helper. Copy it
+and the reviewed sibling `commissioning.py` to a separate bench directory over
+pinned recovery SSH; never copy over installed release or trust files. Supply a
+previously enrolled expectation JSON containing:
+
+- `target`: the full commissioning identity expectation (including explicit SD
+  removable value; for a signed installed release, include its verified
+  `release_manifest` as required by commissioning).
+- `current`: the exact enrolled relative `current` link (`releases/...`).
+- `record`: the complete observed installed `updates/record.json`, including its
+  sequence and any rejected candidates.
+- `hashes`: operator-verified SHA-256 values for exactly
+  `current/app/rocknix/updates.py` and `updater/coordinator.py`.
+
+Run from a clean environment, outside the installed release, as native root:
+
+```sh
+python3 -I /storage/cubby/bench/offline-stage/offline_stage.py \
+  --expect /storage/cubby/bench/offline-stage/enrolled.json \
+  --artifacts /storage/cubby/bench/signed/candidate-1 \
+  --stage-signed-offline-bench
+```
+
+The artifacts directory must contain downloaded `update.json`,
+`update.json.sig` and `platform.zip`. The helper exclusively locks its own bench
+operation, pins the enrolled state, stops `essway`, and imports the **installed**
+coordinator without writing bytecode into the installed release. Only feed and
+archive transport are substituted. The installed coordinator still authenticates
+signatures and checks sequence, hardware inventory, archive contents and runtime;
+the signed runtime must already be the active shared runtime. Unknown downloads,
+pending trials, and unrelated staged candidates are refused. `essway` is restarted
+even when staging fails; existing inactive applications are not started.
+
+A successful result only means **staged**. The normal restarted coordinator must
+reconstruct the candidate, and the ordinary update socket's `apply` action must
+activate it. Do not call `confirm`, inject readiness, edit trust, or flip `current`
+manually. After the first confirmed candidate, cold-boot before trial rollback
+testing so the installed guard is used. Use good signed candidates, interrupt only
+the verified matching trial session, then verify rollback/save persistence and a
+subsequent good update. None of this proves production HTTPS delivery: a newer
+compatible release through the ordinary trusted feed is still required.
