@@ -5,6 +5,82 @@
 })(globalThis,function(){
 'use strict';
 const SYSTEM_EVENT_WINDOW=1500;
+// Game frame. Games are 3:2 with everything a player needs in the 4:3 middle;
+// games not yet moved are 4:3. One decision for every host and panel:
+// a canvas wider than the box it is shown in, when that box is at least 4:3
+// and the canvas at most 3:2, fills the box's height and loses equal sides,
+// never more than its 4:3 middle (a 3:2 game on the old 640x480 Buddy looks
+// like today's 4:3 game). Anything else is the game's own fit: whole on a
+// matching panel, pillarboxed when narrower (a 4:3 game on the new 720x480
+// Buddy). Never stretched: the canvas always keeps its own shape.
+const SAFE=4/3,WIDE=3/2,EPSILON=1e-3;
+function frame({panelWidth,panelHeight,canvasWidth,canvasHeight}){
+ if(!(panelWidth>0&&panelHeight>0&&canvasWidth>0&&canvasHeight>0))return {mode:'fit'};
+ const panel=panelWidth/panelHeight,canvas=canvasWidth/canvasHeight;
+ if(canvas>panel+EPSILON&&panel>=SAFE-EPSILON&&canvas<=WIDE+EPSILON){
+  const height=panelHeight,width=height*canvas;
+  return {mode:'crop',width,height,offset:(panelWidth-width)/2};
+ }
+ const scale=Math.min(panelWidth/canvasWidth,panelHeight/canvasHeight);
+ return {mode:'fit',width:canvasWidth*scale,height:canvasHeight*scale,offset:(panelWidth-canvasWidth*scale)/2};
+}
+// The game's canvas by convention: canvas#screen, else a lone canvas in <body>.
+function gameCanvas(doc){
+ const screen=doc.getElementById('screen');if(screen&&screen.tagName==='CANVAS')return screen;
+ const loose=[...doc.body.children].filter(n=>n.tagName==='CANVAS');return loose.length===1?loose[0]:null;
+}
+// The box the game is shown in: the viewport less what the body reserves
+// (Cubby's touch deck pads it), so the decision follows what is really free.
+function frameBox(win){
+ const doc=win.document,root=doc.documentElement,style=win.getComputedStyle(doc.body),px=name=>parseFloat(style[name])||0;
+ return {width:root.clientWidth-px('paddingLeft')-px('paddingRight')-px('marginLeft')-px('marginRight'),height:root.clientHeight-px('paddingTop')-px('paddingBottom')-px('marginTop')-px('marginBottom')};
+}
+const FRAMED=':is([data-cubby-frame],#cubby-frame)[data-cubby-frame]';
+function frameRule(decision){
+ const fit=FRAMED+'{object-fit:contain!important}';
+ if(decision.mode!=='crop')return fit;
+ const n=v=>+v.toFixed(3)+'px';
+ return fit+'html[data-cubby-frame=crop],html[data-cubby-frame=crop] body{overflow:hidden!important}html[data-cubby-frame=crop] '+FRAMED+'{width:'+n(decision.width)+'!important;height:'+n(decision.height)+'!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;flex:none!important;margin:0 '+n(decision.offset)+'!important;justify-self:center!important;align-self:center!important}';
+}
+// Applies the decision with a host-owned stylesheet. Rules outrank the game's
+// own sizing (including inline widths from a whole-number fit) without touching
+// game bytes; it follows resizes, canvas size changes and the touch deck.
+function installFrame(win){
+ const doc=win.document;
+ if(!doc?.getElementById||!win.getComputedStyle)return {update(){},dispose(){}};
+ let style,canvas,text='',disposed=false;const cleanups=[];
+ function update(){
+  if(disposed||!doc.body)return null;
+  const next=gameCanvas(doc);
+  if(canvas&&canvas!==next)canvas.removeAttribute('data-cubby-frame');
+  canvas=next;
+  let decision=null;
+  if(canvas&&!canvas.hidden){
+   const box=frameBox(win);
+   decision=frame({panelWidth:box.width,panelHeight:box.height,canvasWidth:canvas.width,canvasHeight:canvas.height});
+   if(canvas.getAttribute('data-cubby-frame')!==decision.mode)canvas.setAttribute('data-cubby-frame',decision.mode);
+   if(doc.documentElement.getAttribute('data-cubby-frame')!==decision.mode)doc.documentElement.setAttribute('data-cubby-frame',decision.mode);
+  }else doc.documentElement.removeAttribute('data-cubby-frame');
+  const rule=decision?frameRule(decision):'';
+  if(!style){style=doc.createElement('style');style.setAttribute('data-cubby-owned','frame');}
+  if(rule!==text){text=rule;style.textContent=rule;}
+  if(!style.isConnected)(doc.head||doc.documentElement).appendChild(style);
+  return decision;
+ }
+ function start(){
+  if(disposed)return;
+  update();
+  const resize=()=>update();win.addEventListener('resize',resize);cleanups.push(()=>win.removeEventListener('resize',resize));
+  if(win.ResizeObserver){const o=new win.ResizeObserver(resize);o.observe(doc.documentElement);o.observe(doc.body);cleanups.push(()=>o.disconnect());}
+  // Only canvas changes matter (a size, hidden, a canvas arriving); the touch deck's
+  // body padding reaches the ResizeObserver. A busy DOM game pays nothing per change.
+  const canvasNode=n=>n?.nodeName==='CANVAS'||!!n?.querySelector?.('canvas');
+  const relevant=m=>m.type==='attributes'?m.target.nodeName==='CANVAS':[...m.addedNodes,...m.removedNodes].some(canvasNode);
+  if(win.MutationObserver){const o=new win.MutationObserver(list=>{if(list.some(relevant))update();});o.observe(doc.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['width','height','hidden','id']});cleanups.push(()=>o.disconnect());}
+ }
+ if(doc.readyState==='loading'){const ready=()=>start();doc.addEventListener('DOMContentLoaded',ready);cleanups.push(()=>doc.removeEventListener('DOMContentLoaded',ready));}else start();
+ return {update,dispose(){disposed=true;cleanups.forEach(f=>f());style?.remove();canvas?.removeAttribute('data-cubby-frame');doc.documentElement?.removeAttribute('data-cubby-frame');}};
+}
 function install(win){
  const doc=win.document,nav=win.navigator,originalPads=nav.getGamepads?.bind(nav);
  // A game's vendored preferences may replace the global before DOMContentLoaded.
@@ -117,12 +193,13 @@ function install(win){
   }
  }
  if(doc.readyState==='loading')listen(doc,'DOMContentLoaded',mount);else mount();
+ const gameFrame=installFrame(win);
  frame=win.requestAnimationFrame(poll);
  watchHostEvents();
  // Where A, B, X and Y sit on the controller in use: {a:'right',b:'bottom',x:'top',y:'left'}.
  // Cubby fires handheld:face-layout on window when it changes (docs/game-authoring.md).
  function faceLayout(){return win.HandheldOSD?.faceLayout?.()||{a:'right',b:'bottom',x:'top',y:'left'};}
- return {open,resume,home,systemEvent,faceLayout,isOpen:()=>opened,dispose(){disposed=true;hostEvents?.abort();win.cancelAnimationFrame(frame);listeners.forEach(f=>f());if(originalPads)Object.defineProperty(nav,'getGamepads',{configurable:true,value:originalPads});menu?.remove();touch?.remove();win.HandheldOSD?.dispose();}};
+ return {open,resume,home,systemEvent,faceLayout,frame:gameFrame,isOpen:()=>opened,dispose(){disposed=true;hostEvents?.abort();win.cancelAnimationFrame(frame);listeners.forEach(f=>f());if(originalPads)Object.defineProperty(nav,'getGamepads',{configurable:true,value:originalPads});menu?.remove();touch?.remove();gameFrame.dispose();win.HandheldOSD?.dispose();}};
 }
-return {install};
+return {install,frame,installFrame};
 });

@@ -743,6 +743,25 @@ route out, but may keep simulating or playing audio behind the menu. This is not
 a browser/process-crash recovery mechanism, nor a sandbox against malicious games.
 The shared-origin catalog continues to require trusted developer game packages.
 
+### Game frame (3:2 with a 4:3 middle)
+
+Games are 3:2, with everything a player needs inside the 4:3 middle; a game not
+yet moved is 4:3. `game-shell.js` decides how every host shows the game's canvas
+(`canvas#screen`, or a lone canvas in `<body>`), from the box it is shown in and
+the canvas's own width and height:
+
+- a canvas wider than its box, when the box is at least 4:3 and the canvas at
+  most 3:2, fills the box's height and loses equal sides, never more than its
+  4:3 middle. A 3:2 game on the old 640x480 Buddy looks like a 4:3 game today.
+- anything else keeps the game's own fit: a 3:2 game fills the new 720x480
+  Buddy whole, and a 4:3 game is pillarboxed there at full height.
+
+The canvas is never stretched (`object-fit: contain` backs that up), and the
+game's own `image-rendering` is kept. The host-owned stylesheet outranks the
+game's sizing, including a whole-number `fit()` width, without touching game
+bytes. Unit cases: `tests/game_frame.cjs`; real layout and screenshots on both
+panels: `tests/browser_game_frame.py [--shots DIR]`.
+
 ### Cloud-backed desktop launcher
 
 The desktop executable is a thin, sandboxed shell. On launch it requests
