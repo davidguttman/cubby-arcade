@@ -1,13 +1,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {install}=require('../runtime/core/game-shell.js');
-function harness(embed=false){
+const fs=require('node:fs'),vm=require('node:vm');
+function harness(embed=false, options={}){
  const events={},nodes={};let frame;
- const doc={readyState:'complete',hidden:false,hasFocus:()=>true,createElement(tag){return {tag,style:{},hidden:false,setAttribute(){},appendChild(n){},addEventListener(){},focus(){},remove(){}};},body:{appendChild(n){nodes.menu=n;}}};
+ const doc={readyState:options.loading?'loading':'complete',hidden:false,hasFocus:()=>true,createElement(tag){return {tag,style:{},hidden:false,setAttribute(){},appendChild(n){},addEventListener(){},focus(){},remove(){}};},addEventListener(n,f){(events[n]??=[]).push(f);},removeEventListener(){},body:{appendChild(n){nodes.menu=n;}}};
  const pads=[{buttons:Array.from({length:16},()=>({pressed:false})),axes:[0,0]}];
  const env={document:doc,navigator:{getGamepads:()=>pads},location:{pathname:'/games/demo/main.html',href:''},addEventListener(n,f){(events[n]??=[]).push(f);},removeEventListener(n,f){events[n]=(events[n]||[]).filter(listener=>listener!==f);},requestAnimationFrame(f){frame=f;return 1;},cancelAnimationFrame(){},dispatchEvent(e){(events[e.type]||[]).forEach(f=>f(e));},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail;}},setTimeout:f=>f()};
  function key(code){let stopped=false;const e={code,repeat:false,preventDefault(){},stopImmediatePropagation(){stopped=true;}};(events.keydown||[]).forEach(f=>f(e));return stopped;}
  if(embed)env.CubbyHandheldEmbed={};
- const shell=install(env);return {shell,env,pads,key,poll:(time=0)=>frame(time)};
+ if(options.preferences)env.HandheldPreferences=options.preferences;
+ const shell=install(env);return {shell,env,pads,key,nodes,mount(){doc.readyState='complete';(events.DOMContentLoaded||[]).forEach(f=>f());},poll:(time=0)=>frame(time)};
 }
 test('a non-SDK game has Escape menu, resume and library exit',()=>{const h=harness();assert.equal(h.key('Escape'),true);assert.equal(h.shell.isOpen(),true);h.key('Enter');assert.equal(h.shell.isOpen(),false);h.key('Escape');h.key('ArrowRight');h.key('Enter');assert.equal(h.env.location.href,'/');});
 test('controller shortcut masks game input until neutral; menu confirm cannot leak',()=>{const h=harness();h.poll();h.pads[0].buttons[8].pressed=h.pads[0].buttons[9].pressed=true;h.poll();assert.equal(h.shell.isOpen(),true);assert.equal(h.env.navigator.getGamepads()[0].buttons.some(b=>b.pressed),false);h.pads[0].buttons[8].pressed=h.pads[0].buttons[9].pressed=false;h.poll();h.pads[0].buttons[0].pressed=true;h.poll();assert.equal(h.shell.isOpen(),false);assert.equal(h.env.navigator.getGamepads()[0].buttons.some(b=>b.pressed),false);h.pads[0].buttons[0].pressed=false;h.poll();h.pads[0].buttons[0].pressed=true;assert.equal(h.env.navigator.getGamepads()[0].buttons[0].pressed,true);});
@@ -91,4 +93,26 @@ test('the shell tells a game where A and B sit: Cubby\'s layout, else the Cubby 
  const h=harness();assert.deepEqual(h.shell.faceLayout(),{a:'right',b:'bottom',x:'top',y:'left'});
  h.env.HandheldOSD={faceLayout:()=>({a:'bottom',b:'right',x:'left',y:'top'})};
  assert.deepEqual(h.shell.faceLayout(),{a:'bottom',b:'right',x:'left',y:'top'});
+});
+
+// Games keep their original vendored preferences; the injected host shell must
+// retain the policy it received before those scripts load and replace the global.
+test('game menu keeps host touch policy after a game replaces preferences before DOMContentLoaded',()=>{
+ const source=fs.readFileSync(require.resolve('../runtime/core/preferences.js'),'utf8');
+ function preferences(profile){const context={CubbyDeviceProfile:profile,navigator:{maxTouchPoints:5},matchMedia:()=>({matches:true})};vm.createContext(context);vm.runInContext(source,context);return context.HandheldPreferences;}
+ for(const profile of ['rg353v','rg34xxsp',undefined]){
+  const host=preferences(profile),legacy=preferences(undefined);
+  const h=harness(false,{loading:true,preferences:host});
+  h.env.navigator.maxTouchPoints=5;h.env.matchMedia=()=>({matches:true});
+  h.env.HandheldPreferences=legacy;
+  h.mount();
+  assert.equal(h.nodes.menu.className,'system-menu-button');
+  assert.equal(h.nodes.menu.hidden,profile!==undefined,String(profile));
+  h.key('Escape');assert.equal(h.shell.isOpen(),true,'keyboard menu stays accessible');
+  h.key('Escape');assert.equal(h.shell.isOpen(),false);
+  host.preferences.set({touchOverlay:'on'});
+  assert.equal(h.nodes.menu.hidden,profile!==undefined,'host subscription keeps host policy');
+  h.poll();h.pads[0].buttons[4].pressed=h.pads[0].buttons[5].pressed=true;h.poll();
+  assert.equal(h.shell.isOpen(),true,'physical menu stays accessible');
+ }
 });
