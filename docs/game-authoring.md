@@ -50,10 +50,40 @@ that worked. Read them before you pitch anything.
   an answer is right before the child commits to it, or they learn to watch for
   that tell instead of learning the skill.
 
+### The screen: 3:2, widen never cut
+
+Cubby games are 3:2. The new Buddy's screen is 720 by 480, and a game's canvas is
+one of the sizes below, each filling that screen whole:
+
+| Canvas | On the new Buddy | Safe middle (4:3) | Side each way |
+|---|---|---|---|
+| 720 by 480 | 1x | x 40 to 680, 640 by 480 | 40 |
+| 360 by 240 | 2x | x 20 to 340, 320 by 240 | 20 |
+| 270 by 180 | 2.67x | x 15 to 255, 240 by 180 | 15 |
+| 180 by 120 | 4x | x 10 to 170, 160 by 120 | 10 |
+
+- **The safe middle** is the centred 4:3 part of the canvas, the whole height.
+  Everything a child needs stays inside it: the player, targets, the cursor,
+  menus, the HUD, words and the version on the title.
+- **The old Buddy** has a 4:3 screen (640 by 480). Cubby shows a 3:2 game there at
+  full height and crops the sides to the safe middle, so the game must play
+  completely from the middle alone.
+- **The sides are real art**: more of the map, the room or the scene. Never a black
+  or flat band, never a frame.
+- **Widen, never cut.** The one rule for moving a 4:3 game: keep its height and
+  grow its width to 3:2 (320 by 240 becomes 360 by 240). Today's picture becomes
+  the safe middle, unchanged, and the new sides get painted. Nothing is cut off the
+  top or bottom and nothing in the middle moves.
+- A game still at 4:3 keeps working: Cubby shows it whole with bars on the new
+  Buddy. A new game starts at 3:2.
+- Keep the page's canvas at its own shape. Size it from its width and height
+  (`aspect-ratio: 360 / 240`), never a fixed 4:3, or the picture is stretched or
+  boxed and never fills the screen.
+
 ### Show pictures before code
 
 - Before writing code, generate a few rough images of the core moment at the real
-  4:3 game size, side by side, and show them to your user with one question.
+  3:2 game size, side by side, and show them to your user with one question.
 - Then build one screen with real art and the core action looping. Add menus,
   story and levels only after that screen is fun to play.
 - Keep all content (levels, rounds, enemies) in one data list with a fixed shape,
@@ -64,7 +94,7 @@ that worked. Read them before you pitch anything.
 Make the game pixel art: chunky 16-bit pixels like a SNES or Game Boy Advance
 game. Image models do it well when the result is shrunk by whole numbers, and it
 looks sharp on the handheld's small screen. Paintings, 3D renders and cut-paper
-styles turn soft and muddy at 320 by 240.
+styles turn soft and muddy at 360 by 240.
 
 Make the art in this order. The starter's README has each step in detail, and its
 sample game was made exactly this way.
@@ -93,10 +123,13 @@ sample game was made exactly this way.
 - Name the look as a console or a shipped game ("GBA, like Advance Wars"). Pass
   the first approved image to every later image job as the style reference,
   along with one shared style prompt.
-- Frame big and close: the player should be large on a 640 by 480 screen. Keep a
-  size table relative to the player sprite. Use a canvas that divides 640 by 480
-  by a whole number (320 by 240, 160 by 120) and scale up by whole numbers so the
-  pixels stay crisp.
+- Frame big and close: the player should be large on a 720 by 480 screen, inside
+  the safe middle. Keep a size table relative to the player sprite. Use one of
+  the canvas sizes above; 360 by 240 and 180 by 120 divide 720 by 480 by a whole
+  number, so scale up by whole numbers and the pixels stay crisp.
+- Paint every full-screen picture (title, rooms, story panels) at 3:2, edge to
+  edge. Lay out its block sketch at the canvas size, with the sprites' boxes
+  inside the safe middle.
 - Draw all of a character's poses on one sheet at one scale. Look at every cut
   sprite at game size on a contrasting color before using it. Draw things lower
   on the screen last.
@@ -146,7 +179,8 @@ versions or migrate them. Keep old release files available.
 ### Show the version on the title screen (required)
 
 Every game shows its release version on its title screen: small, quiet and out of
-the way (tiny numerals in a corner are enough), but readable against the art.
+the way (tiny numerals in a corner of the safe middle are enough, so the old
+Buddy shows them too), but readable against the art.
 It is how anyone holding a Cubby can tell which build is installed. The game
 cannot read a `VERSION` file at runtime, so keep the number as a constant in the
 game's code, and add a test that fails when the constant and the release version
@@ -424,8 +458,8 @@ Finish by giving the user the feed URL and the **Game feeds** steps above.
 
 ## Cover and trailer shape
 
-The hub shows every cover and trailer in a 4:3 frame, the shape of the handheld's
-640 by 480 screen, and never crops them: a picture of another shape is shown whole
+The hub shows every cover and trailer in a 4:3 frame and never crops them. Covers
+and trailers keep this 4:3 shape for now, though games are 3:2: a picture of another shape is shown whole
 with bars. Make `cover.png` and the attract video 4:3 (for example 1440 by 1080 and
 640 by 480). Keep a title a sixth of the way in from the top and the sides: the
 store's back button sits over the top left corner of the large preview.
