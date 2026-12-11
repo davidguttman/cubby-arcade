@@ -458,8 +458,8 @@ Finish by giving the user the feed URL and the **Game feeds** steps above.
 
 ## Cover and trailer shape
 
-The hub shows every cover and trailer in a 4:3 frame and never crops them. Covers
-and trailers keep this 4:3 shape for now, though games are 3:2: a picture of another shape is shown whole
-with bars. Make `cover.png` and the attract video 4:3 (for example 1440 by 1080 and
-640 by 480). Keep a title a sixth of the way in from the top and the sides: the
-store's back button sits over the top left corner of the large preview.
+The hub shows every cover and trailer in a 3:2 frame, the shape of the game, and
+never stretches them. Make `cover.png` and the attract video 3:2 (for example 1620
+by 1080 and 720 by 480); a 4:3 cover or trailer from an older game is shown whole
+with bars at the sides. Keep a title a sixth of the way in from the top and the
+sides: the store's back button sits over the top left corner of the large preview.
