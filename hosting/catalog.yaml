@@ -14,20 +14,20 @@
   attract: https://trailmix.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-trail-mix-artwork-f699bb50bc6d.jpg
-      size: 8634
-      sha256: f7abfc51f85fbb925d49d750d551a0938d3ec075ebfb26fab80491f50ab38eac
-      source_sha256: f699bb50bc6dcc39b971756827fb52c71a838fc0ee2b36549cddd1d55f73bc81
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-trail-mix-artwork-916eab2be532.jpg
+      size: 10436
+      sha256: 39e70b2d187103dd9e5be3ec462991bcb6bf10f1d76696b86815fa66d17b6315
+      source_sha256: 820b21c9d8795a44c2a2a12e4ae42923f99bf2a22b92cd7e3c8cff88883a88c1
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-trail-mix-artwork-f699bb50bc6d.jpg
-      size: 54830
-      sha256: 27f3afb18295039b9d972c018bd52e2f57fe6a3be6e9b75c9d607d97152fba1c
-      source_sha256: f699bb50bc6dcc39b971756827fb52c71a838fc0ee2b36549cddd1d55f73bc81
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-trail-mix-artwork-916eab2be532.jpg
+      size: 63955
+      sha256: c2f3e6255c7404364301b0e21ef403e06b307342f119f1401d8ec50e06737fdc
+      source_sha256: 820b21c9d8795a44c2a2a12e4ae42923f99bf2a22b92cd7e3c8cff88883a88c1
     attract:
-      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-trail-mix-attract-8ff0eeca17f6.webm
-      size: 1618083
-      sha256: 45a175c99bdd9dbbbbbf2478f25a6a302169da3b47209d6bfa830f4cee56e3b2
-      source_sha256: 8ff0eeca17f64e727716ab8152fb44f4bf6130f690f7555a86403523d3349f3b
+      url: https://media.publit.io/file/cubby-trail-mix-attract360-dd2598b9f4aa.webm
+      size: 1619970
+      sha256: dd2598b9f4aa900cf7adcea49cf98baed95fdf68bdf1b4a6d8353aeb31648049
+      source_sha256: e148fb419cc70275ef49437858b1726cfa7cd942be23fee3d6f7315988c6da1a
 - id: fox-barrister
   ages: "5–7"
   kind: game
@@ -43,20 +43,20 @@
   attract: https://foxbarrister.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-fox-barrister-artwork-c6e0845ca178.jpg
-      size: 8526
-      sha256: a984a9753baa552198d20344ff1f606535c238d239f4c83b3f4a6887f4ac1178
-      source_sha256: c6e0845ca178a26806c8b7f3e041758a5e314cb6743e0d927cc18e7168c90b85
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-fox-barrister-artwork-1bd00eb88bb4.jpg
+      size: 10287
+      sha256: 880661b59d5ae73e120d41f80f22448a2701f6bdf4820b6288918974c8bab5d6
+      source_sha256: f57cf4f722e64f528a4708c29ef0a158db238a551dcfbd5e929af1e3da035dfe
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-fox-barrister-artwork-c6e0845ca178.jpg
-      size: 54315
-      sha256: 853aea7bd835854f4effc1d5c035cd5617751fc359445a5fa4d7169299389fa0
-      source_sha256: c6e0845ca178a26806c8b7f3e041758a5e314cb6743e0d927cc18e7168c90b85
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-fox-barrister-artwork-1bd00eb88bb4.jpg
+      size: 56063
+      sha256: 1b79cf4c5979b2fbb6d7997e4246ae64193444d6bfe15a2073c8fab89dfa1cbd
+      source_sha256: f57cf4f722e64f528a4708c29ef0a158db238a551dcfbd5e929af1e3da035dfe
     attract:
-      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-fox-barrister-attract-ea612d9b1dc8.webm
-      size: 1860953
-      sha256: c4ae1a9b27c3a8330e0166f20f0e717dbf5f958b249ddb2fe212276efa618d1a
-      source_sha256: ea612d9b1dc86f20825b5a447822615b2c8807e0096395aa4303cac7b6e038b1
+      url: https://media.publit.io/file/cubby-fox-barrister-attract360-999c429f69a4.webm
+      size: 1513349
+      sha256: 999c429f69a4ba2dd0fa3a9a548cb02ef8e7e3272831ab1c5b13141d91be8ce4
+      source_sha256: 2b34f25a5749a6b768e8dfb6e158448ed529eed644b5822277cd531cffe10eef
 - id: small-change
   ages: "5–8"
   kind: game
@@ -72,20 +72,20 @@
   attract: https://smallchange.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-small-change-artwork-4db134e1302a.jpg
-      size: 11542
-      sha256: cf86bb56173a00d80ba7ce04444e78b7fc4d832f367e02ae3d95d1ea917aedd2
-      source_sha256: 4db134e1302ab06f58983b5fcc7f0c836cc3b303c04eb4c5f9029f96295b966c
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-small-change-artwork-ddcb1a36611c.jpg
+      size: 14196
+      sha256: 6a5996a862313e6688df0d4da030b96eb86f0c166c405cb24f52ba533fc669cd
+      source_sha256: 1dd4878284daec44cb48a07f5b678c4abd2cd732df652abe0481e4faf894d4d8
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-small-change-artwork-4db134e1302a.jpg
-      size: 76866
-      sha256: d175fa20e4188dd690927427fdb9be4367e7556d3dfb34d3183da628f28dedc8
-      source_sha256: 4db134e1302ab06f58983b5fcc7f0c836cc3b303c04eb4c5f9029f96295b966c
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-small-change-artwork-ddcb1a36611c.jpg
+      size: 91821
+      sha256: 21fe6ba01430850d97fac63a59b4d0e17c8cd15132e74584e3b2d6c73186dce5
+      source_sha256: 1dd4878284daec44cb48a07f5b678c4abd2cd732df652abe0481e4faf894d4d8
     attract:
-      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-small-change-attract-18a71863d8db.webm
-      size: 1435298
-      sha256: 1bff33ca5d6bab0dc9a046c918f0ac6e3517807d602e34e2f25c1cf9086825f9
-      source_sha256: 18a71863d8db6d62fe407abb3d591cba5a7ff9b1ef483cd5a48dee6c502da42b
+      url: https://media.publit.io/file/cubby-small-change-attract360-f11d01596ee8.webm
+      size: 1268329
+      sha256: f11d01596ee849feaa10524da27042901298cda6715d359e6204920437f33364
+      source_sha256: 342f14f742a31f042e876b7190a384e885a02f2de8108471de02301c44471a82
 - id: owl-the-way-home
   ages: "4–7"
   kind: game
@@ -101,20 +101,20 @@
   attract: https://owlthewayhome.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-owl-the-way-home-artwork-76d100ca703e.jpg
-      size: 12147
-      sha256: b29aeee4f982d3df87498b46e0b3da76366b922e6fc32eeb6ba6ec62bc9a8156
-      source_sha256: 76d100ca703e9252bf6768556723f75b66d774ddbee4e2d7ac8c415f10b9147b
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-owl-the-way-home-artwork-6f99d9bfdab3.jpg
+      size: 13495
+      sha256: c59b6edfca1330be697a4822e2b9229b05aa21924bdb20e95af397c1d3bde743
+      source_sha256: 88d8164775dfca79780f64776ef8ad16db5963e0a0eb878904ae4d82a0ceca9f
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-owl-the-way-home-artwork-76d100ca703e.jpg
-      size: 94240
-      sha256: cee9e2da8b006fdd0efc5dca74f30271c24e26f05d6563d5d541e2be1a6a50d6
-      source_sha256: 76d100ca703e9252bf6768556723f75b66d774ddbee4e2d7ac8c415f10b9147b
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-owl-the-way-home-artwork-6f99d9bfdab3.jpg
+      size: 105191
+      sha256: 48300bce07f5da73fca3f34c433f6066ba8a1638ddc49095e1ee0f4590eb44ee
+      source_sha256: 88d8164775dfca79780f64776ef8ad16db5963e0a0eb878904ae4d82a0ceca9f
     attract:
-      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-owl-the-way-home-attract-14e8a5b99864-v.webm
-      size: 1746896
-      sha256: fde40ae914f19a6df2c66c5d0bda26c2e70377ddb610da3f5fd0bd10501322f5
-      source_sha256: 14e8a5b998642f42330557f0bacd7a858a9340b1ac09037a35e1238c34d01c8e
+      url: https://media.publit.io/file/cubby-owl-the-way-home-attract360-1604661b9def.webm
+      size: 1342668
+      sha256: 1604661b9def957484cddbeddb870a9b7b1e102d027fb39e635c578a5dcf2f00
+      source_sha256: bb0ac22bf7de8ef1faae1f80c081e06e5484c9da9f8d3919c1a9db2997ce10b8
 - id: spell-castle
   ages: "4–7"
   kind: game
@@ -130,20 +130,20 @@
   attract: https://spellcastle.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-spell-castle-artwork-e15a8509b775.jpg
-      size: 12545
-      sha256: b283c990b4415e73571204025695f9e84f240c3968f6683d1bee99abe7948dff
-      source_sha256: e15a8509b775b46abb95441bf4131f6f2d6c060262197b0c87b597abcd74aac1
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-spell-castle-artwork-6bd0335eb535.jpg
+      size: 13391
+      sha256: 93240b231997304c5122244a897ad99f1aec095649f38c267a4c9a4da6553a8b
+      source_sha256: e2541590d6ae98b1cc01c908a49ee5c44b7fbaec5d8632af7fdd8c13381a8389
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-spell-castle-artwork-e15a8509b775.jpg
-      size: 86206
-      sha256: 89664660feb2c3814a5237b655802dce067fe485d2182155b2e97485e61646b7
-      source_sha256: e15a8509b775b46abb95441bf4131f6f2d6c060262197b0c87b597abcd74aac1
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-spell-castle-artwork-6bd0335eb535.jpg
+      size: 92875
+      sha256: d293f43d0d2c5b4219801f1603e6160ddaff7dd152db3fc2e959a072df884124
+      source_sha256: e2541590d6ae98b1cc01c908a49ee5c44b7fbaec5d8632af7fdd8c13381a8389
     attract:
-      url: https://media.publit.io/file/cubby-spell-castle-attract320-ebbae94968e2.webm
-      size: 1320383
-      sha256: ebbae94968e2c285cde3975622b061f81a34b2c9c5476fb486d223eac3a1f0ab
-      source_sha256: 25a91a15e6be8e0b4995020a08b14a282da486422a7c91159b04464a5687e454
+      url: https://media.publit.io/file/cubby-spell-castle-attract360-81811ac1d15d.webm
+      size: 1297836
+      sha256: 81811ac1d15dd8b6b4c66e69cd0d77a9fdf4f32b478e53f7388336f25ea30811
+      source_sha256: 2e91937d6a3fea7fb8c104c4f02cc7dff45e22328597086a4c71601c8bd8d281
 - id: waddle-wars
   ages: "4–7"
   tagline: Lead your penguins through a snowball battle.
@@ -157,20 +157,20 @@
   attract: https://waddlewars.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-waddle-wars-artwork-f6aaae9d15b1.jpg
-      size: 11239
-      sha256: fb4b4b10214fcdbc8071427c1fba86c0019636c4a40c67fef92d5daea3979879
-      source_sha256: f6aaae9d15b1be32cbf993df4ceb8f8e438fed6f8c566d6f68180cf142c4a49c
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-waddle-wars-artwork-e654e6bf3133.jpg
+      size: 11997
+      sha256: d28e6e9acd5d97980e492b19d4f290af594d8d25772426ef2a746f295b775736
+      source_sha256: 028de38bfac0c0ed7b01dc8416f84b31752a63bb97ec0108084be2c282a22952
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-waddle-wars-artwork-f6aaae9d15b1.jpg
-      size: 60381
-      sha256: 6d7732e3fe74ce3f636b899257103b5c85b8e6aadee8ef26c78328ca9341b3a4
-      source_sha256: f6aaae9d15b1be32cbf993df4ceb8f8e438fed6f8c566d6f68180cf142c4a49c
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-waddle-wars-artwork-e654e6bf3133.jpg
+      size: 63941
+      sha256: 55c5b93d2316c08d7b077737e39ba7e76602a5ef2150aca503f2870ffff4575e
+      source_sha256: 028de38bfac0c0ed7b01dc8416f84b31752a63bb97ec0108084be2c282a22952
     attract:
-      url: https://media.publit.io/file/cubby-waddle-wars-attract320-26e815d0299d.webm
-      size: 1521013
-      sha256: 26e815d0299d5e56d28c27a0cddf598499261a52098972e947c4fa933c63d746
-      source_sha256: dce5cc4348df58985084b6f3ce5d5d7ff86dbcf5e7b05eca28252c6b7980e414
+      url: https://media.publit.io/file/cubby-waddle-wars-attract360-65a8766d4277.webm
+      size: 1549089
+      sha256: 65a8766d42774d709a4462423ee0ec11314ca524e7b1fe461001d7225e3fbca3
+      source_sha256: 420094afa488fa4ce0e25123083e68e7e8bf96cee3762d74c945e62ef5835273
 - id: wonder-patch
   ages: "3–6"
   tagline: Plant surprise seeds and watch your farm fill up.
@@ -184,17 +184,17 @@
   attract: https://wonderpatch.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-wonder-patch-artwork-e461f2c49e3c.jpg
-      size: 12069
-      sha256: 1dfed160ec699e67d2979ce03e06c76e2fb3d3b3e1b72c6b69a838e892d7715b
-      source_sha256: e461f2c49e3cc57f7b6f59f15654b349db49adfcb626a7d1157e92f2f22bae32
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-wonder-patch-artwork-42ac4a20308c.jpg
+      size: 13277
+      sha256: dc1079686c33b4d0a6751d828812b31582d2ef684aa67f4aff259166186e4c21
+      source_sha256: 01f25fbbca25a07452bb32456f5cf895abc7c6dcb6142d999ca0a424edda727f
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-wonder-patch-artwork-e461f2c49e3c.jpg
-      size: 81925
-      sha256: 8d3f11ab8aad99fcdafcab12f31985c4c4e44356ac8462b5b073055f7af531dd
-      source_sha256: e461f2c49e3cc57f7b6f59f15654b349db49adfcb626a7d1157e92f2f22bae32
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-wonder-patch-artwork-42ac4a20308c.jpg
+      size: 91237
+      sha256: d274d7e57648b3bbe9dde512ca4378a5b9cf5512b38086f27d9209265fa55b61
+      source_sha256: 01f25fbbca25a07452bb32456f5cf895abc7c6dcb6142d999ca0a424edda727f
     attract:
-      url: https://media.publit.io/file/cubby-wonder-patch-attract320-be13275387c2.webm
-      size: 1643088
-      sha256: be13275387c27a8d37eadca013aaf5ef39ac5cda942b82db3628cc551ec718df
-      source_sha256: de2926efffb6925a1388d464f17583a58c3ca52483459b588eb31e379eb38e85
+      url: https://media.publit.io/file/cubby-wonder-patch-attract360-70593f99d3dd.webm
+      size: 1677161
+      sha256: 70593f99d3dd0a9da1313e8b25184833cdb866b39b93499e528db16dbc6fde65
+      source_sha256: d703bfe871154e75a239cd665107e9e3a34d3d595b49d98e2b3c57c1e3d4ea9d

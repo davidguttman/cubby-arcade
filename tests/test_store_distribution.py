@@ -53,13 +53,23 @@ class StoreDistribution(unittest.TestCase):
             # is covered by test_catalog_metadata. Keep discovery fields exact.
             marketing_fields = {'tagline', 'teaches', 'ages', 'web_url', 'kind', 'added'}
             self.assertEqual({key: value for key, value in beta[0].items()
-                              if key not in marketing_fields}, {
+                              if key not in marketing_fields | {'media'}}, {
                 'id': 'line-cutter', 'title': 'Line Cutter',
                 'manifest_url': 'https://linecutter.cubbyarcade.com/store/line-cutter/manifest.json',
                 'moved_from': ['https://linecutter.david.app/store/line-cutter/manifest.json'],
-                'artwork': 'https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/cover.png',
-                'attract': 'https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/trailer-handheld.webm',
+                'artwork': 'https://linecutter.cubbyarcade.com/store/line-cutter/0.7.2/files/cover.png',
+                'attract': 'https://linecutter.cubbyarcade.com/store/line-cutter/0.7.2/files/trailer-handheld.webm',
             })
+            # Every offer's store media is the 3:2 set the hub's boxes take
+            # (cubby-kit media apply): 216x144 shelf, 720x480 hero, 360x240 trailer.
+            for entry in json.loads((site / 'catalog').read_text()) + beta:
+                with self.subTest(game=entry['id']):
+                    media = entry['media']
+                    self.assertEqual(set(media), {'thumbnail', 'artwork', 'attract'})
+                    self.assertIn('/c_fit,w_216,h_144,', media['thumbnail']['url'])
+                    self.assertIn('/c_fit,w_720,h_480,', media['artwork']['url'])
+                    self.assertIn('-attract360-', media['attract']['url'])
+                    self.assertEqual(media['thumbnail']['source_sha256'], media['artwork']['source_sha256'])
             trail = next(e for e in json.loads((site / 'catalog').read_text()) if e['id'] == 'trail-mix')
             self.assertEqual(trail['manifest_url'], 'https://trailmix.cubbyarcade.com/arcade/manifest.json')
             self.assertEqual(trail['moved_from'], ['https://trailmix.david.app/arcade/manifest.json'])

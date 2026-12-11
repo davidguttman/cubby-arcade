@@ -89,8 +89,10 @@ absolute HTTPS. The required top-level `artwork` and optional top-level `attract
 remain original, backwards-compatible fallbacks. This metadata is **not** part
 of a release manifest or game inventory and does not change installed game bytes.
 
-The shared hub uses these variants on the RG353V: 192×144-bounded shelf images,
-640×480-bounded hero images, and 320×240 VP9 WebM trailers. Desktop/browser hosts
+The shared hub uses these variants on the handhelds: 216×144-bounded shelf images,
+720×480-bounded hero images, and 360×240 VP9 WebM trailers, all 3:2 like the
+hub's picture boxes (`cubby-kit media apply` makes and uploads them from a game's
+1620×1080 cover and 720×480 trailer). Desktop/browser hosts
 keep original-size media. A failed derivative falls back once to its original;
 rapid browsing still delays opening trailers until the selection settles.
 
@@ -107,7 +109,10 @@ the new trailer. Other hosts' installed Libraries continue using their existing
 offline package assets.
 
 Prepare derivatives from the **exact discovery originals**, not a different
-marketing edit, and record both original and derivative hashes. Current registry
+marketing edit, and record both original and derivative hashes. `source_sha256`
+is the digest of the released cover/trailer as the game's manifest lists it (its
+`files` entry for `artwork`/`attract`), not of an intermediate copy made on the
+way to the derivative; otherwise installed Libraries never use the derivative. Current registry
 variants use Publitio URL transformations. Prewarm a new video transformation
 and inspect its decoded content before recording its hash: Publitio can initially
 return an HTTP-200 “processing” placeholder instead of the requested game video.

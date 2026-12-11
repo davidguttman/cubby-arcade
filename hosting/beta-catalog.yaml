@@ -8,8 +8,24 @@
   manifest_url: https://linecutter.cubbyarcade.com/store/line-cutter/manifest.json
   moved_from:
     - https://linecutter.david.app/store/line-cutter/manifest.json
-  artwork: https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/cover.png
-  attract: https://linecutter.cubbyarcade.com/store/line-cutter/0.4.0/files/trailer-handheld.webm
+  artwork: https://linecutter.cubbyarcade.com/store/line-cutter/0.7.2/files/cover.png
+  attract: https://linecutter.cubbyarcade.com/store/line-cutter/0.7.2/files/trailer-handheld.webm
+  media:
+    thumbnail:
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-line-cutter-artwork-9dfa7bdea7f6.jpg
+      size: 11277
+      sha256: eed00025f3619733296b1c12f12096d1036948234ef8d24ecd10729eb61a9a82
+      source_sha256: ea625bb4533980224382ca627c07f9c4b74f53acf86df1d61d60551ed91aaea3
+    artwork:
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-line-cutter-artwork-9dfa7bdea7f6.jpg
+      size: 75619
+      sha256: 9f26436455df5f771ed6f3ff2acd37d43930ce133aa5da7dd7feb2c59cf3fe9b
+      source_sha256: ea625bb4533980224382ca627c07f9c4b74f53acf86df1d61d60551ed91aaea3
+    attract:
+      url: https://media.publit.io/file/cubby-line-cutter-attract360-65274d420e12.webm
+      size: 1586760
+      sha256: 65274d420e12a062f65b24c57e146eb496de7719151d1ed370e393f06760eec1
+      source_sha256: 623b3e45db15e5112290282663c479bb387b3bd4112e04b0f8dab0f74fa5eacd
 - id: good-bribes-only
   ages: "4–7"
   kind: app
@@ -25,17 +41,17 @@
   attract: https://goodbribesonly.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
-      url: https://media.publit.io/file/c_fit,w_192,h_144,q_75/cubby-good-bribes-only-artwork-767cf040236f-W.jpg
-      size: 7263
-      sha256: 300fc41f4ede728feb9b8c70bb4915699f7f212e208525362916c27ba444e523
-      source_sha256: 767cf040236f2e8dd33332415a3507a571c87afdc7214b16dfbfa803e51ee017
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-good-bribes-only-artwork-f28ea25cf760.jpg
+      size: 7528
+      sha256: 0bc96d4f5db46721481ee72be707fa041bc6c9d1359b8d39338985c51839b64c
+      source_sha256: 38f173f40b90a81b27e00afda1ffceab6a0241db87c815cce12a0487666d975d
     artwork:
-      url: https://media.publit.io/file/c_fit,w_640,h_480,q_75/cubby-good-bribes-only-artwork-767cf040236f-W.jpg
-      size: 38942
-      sha256: 9f500ad0a656c1f85451af79574760183914a50ea7d343b108341286e021c78f
-      source_sha256: 767cf040236f2e8dd33332415a3507a571c87afdc7214b16dfbfa803e51ee017
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-good-bribes-only-artwork-f28ea25cf760.jpg
+      size: 40295
+      sha256: 07e83f65563c5f7537d18cdd3ed1cdc24d0e9a06725d349ce828aedb847991d6
+      source_sha256: 38f173f40b90a81b27e00afda1ffceab6a0241db87c815cce12a0487666d975d
     attract:
-      url: https://media.publit.io/file/c_fit,w_320,h_240/cubby-good-bribes-only-attract-fe68e098e6ba-d.webm
-      size: 1740249
-      sha256: 4594d6b2b1ed56a96993de3f7f7c8e86e3bb2ecb9d9c6f56993218da1d42c785
-      source_sha256: fe68e098e6ba593551c06dccb967f8feebbe2ee71c0b14056b391b7bdcee28e5
+      url: https://media.publit.io/file/cubby-good-bribes-only-attract360-a8effebbcc9f.webm
+      size: 1970240
+      sha256: a8effebbcc9fb0cf284613d1f39a9e6cc26da9b1454600d99f204de355fc2b74
+      source_sha256: 53f196ca53ab0dbee4bc2758ed1e56da01caf64e2a1498a49374769f4ce37c74
