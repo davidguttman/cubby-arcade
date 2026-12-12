@@ -80,4 +80,13 @@ session_log 'HTTP ready'
 # to the ROCKNIX launcher through the outer bounded restart/fallback wrapper.
 # This bundle uses WPE WebKit's 2.0 API, where sandboxing is always enabled;
 # Cog's --enable-sandbox option exists only for the older 1.x API.
-cog --platform=gtk4 --gamepad=manette --webprocess-failure=exit http://127.0.0.1:8080/
+# Memory: the RG34XXSP has 1 GB and no swap. With WebKit's defaults the one web process kept every game it had shown
+# (the back/forward page cache) and never shed its caches, grew past 450 MB in a session, and the device thrashed:
+# 6 to 82 s freezes. No page cache, and a 450 MB limit so WebKit's own pressure handler sheds caches and collects
+# garbage before the system runs dry: at 75% gently, at 90% hard. (The hub alone holds ~230 MB: thresholds under that
+# made WebKit purge every 5 s and the games hitched 0.5 s each time.) Measured on the RG34XXSP, all nine games back to
+# back two hours into a session: lowest free memory 60-86 MB and 6-82 s freezes before; 132-249 MB and none after.
+# The kill threshold stays at its default (never): a web process that is killed exits Cog, and the guard counts it.
+cog --platform=gtk4 --gamepad=manette --webprocess-failure=exit \
+  --enable-page-cache=false --web-mem-limit=450 --web-conservative-threshold=0.75 \
+  --web-strict-threshold=0.9 --web-check-interval=5 http://127.0.0.1:8080/

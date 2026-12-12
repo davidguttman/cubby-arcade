@@ -463,3 +463,20 @@ never stretches them. Make `cover.png` and the attract video 3:2 (for example 16
 by 1080 and 720 by 480); a 4:3 cover or trailer from an older game is shown whole
 with bars at the sides. Keep a title a sixth of the way in from the top and the
 sides: the store's back button sits over the top left corner of the large preview.
+
+## Memory and frame time on the smallest Buddy
+
+The RG34XXSP (Allwinner H700: four Cortex-A53 at 1.4 GHz, Mali-G31, 1 GB, no swap) is the reference device. A game that
+holds 60 FPS and stays inside its memory there is fine on the RG353V. Measured problems in 2026-12 releases set these rules:
+
+- Decoded sound is raw samples, about 0.38 MB a second (48 kHz stereo float), some twenty times its MP3. Never decode
+  every tune up front and never keep a decoded buffer for longer than a play. Load `core/audio-cache.js` and ask its
+  `get(url)` each time; call `keep([...])` with what this moment can play. Pin only short effects. A game should keep
+  under ~100 MB in all, sound included.
+- Stop a music source you have faded out. A loop left running at gain 0 still holds its samples and costs mixing time.
+- Budget the frame at ~8 ms of JavaScript on the SP (slowest tenth under 12 ms). Draw into a small canvas and scale up
+  by whole numbers; at full 720x480, draw static parts (panels, frames, text, tile highlights) once into a canvas and
+  reuse it.
+- On the handheld's WebKit, `drawImage` from an `<img>` costs about a third of drawing from a canvas (0.045 ms against
+  0.145 ms a call on the SP). Cache generated art, then swap it for a decoded `<img>` copy (`canvas.toBlob`).
+- Work out shared state once a frame, not once per drawn screen or object.
