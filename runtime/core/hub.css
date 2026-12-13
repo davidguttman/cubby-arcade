@@ -292,3 +292,8 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 .hub .device-hub .play-game svg,.hub .device-hub .brand-face circle,
 .hub .device-hub .rest-hint svg,.device-hub .shelf-status.empty svg,
 .device-hub .shelf-status.error svg{animation:none}
+
+/* Launch splash: the chosen game's cover, over everything, until its page takes over (hub.js splash()). */
+.launch-splash{position:fixed;inset:0;z-index:2147483647;background:#1a1420 center/cover no-repeat;pointer-events:none}
+/* ...with a turning ring, so a child sees it is on its way (CSS only: it keeps turning while the page is busy). */
+.launch-splash::after{content:'';position:absolute;left:50%;bottom:9%;width:40px;height:40px;margin-left:-26px;border:6px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;background:rgba(20,16,32,.55);box-shadow:0 0 0 4px rgba(20,16,32,.55);filter:drop-shadow(0 2px 3px rgba(0,0,0,.6));animation:cubby-spin .8s linear infinite}@keyframes cubby-spin{to{transform:rotate(360deg)}}
