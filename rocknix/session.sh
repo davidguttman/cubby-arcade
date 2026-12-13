@@ -82,11 +82,14 @@ session_log 'HTTP ready'
 # Cog's --enable-sandbox option exists only for the older 1.x API.
 # Memory: the RG34XXSP has 1 GB and no swap. With WebKit's defaults the one web process kept every game it had shown
 # (the back/forward page cache) and never shed its caches, grew past 450 MB in a session, and the device thrashed:
-# 6 to 82 s freezes. No page cache, and a 450 MB limit so WebKit's own pressure handler sheds caches and collects
-# garbage before the system runs dry: at 75% gently, at 90% hard. (The hub alone holds ~230 MB: thresholds under that
-# made WebKit purge every 5 s and the games hitched 0.5 s each time.) Measured on the RG34XXSP, all nine games back to
+# 6 to 82 s freezes. No page cache, and a memory limit so WebKit's own pressure handler sheds caches and collects
+# garbage before the system runs dry: gently from ~300 MB (0.45 of 660), hard from ~400 MB (0.6). Cog sets the gentle
+# threshold before the hard one and WebKit refuses a gentle one at or above the hard one's default 0.5 (0.65.2's 0.75
+# was refused, leaving the default 0.33 = 150 MB, under the hub's own ~230 MB, so it purged every 5 s). Measured on the RG34XXSP, all nine games back to
 # back two hours into a session: lowest free memory 60-86 MB and 6-82 s freezes before; 132-249 MB and none after.
-# The kill threshold stays at its default (never): a web process that is killed exits Cog, and the guard counts it.
-cog --platform=gtk4 --gamepad=manette --webprocess-failure=exit \
-  --enable-page-cache=false --web-mem-limit=450 --web-conservative-threshold=0.75 \
-  --web-strict-threshold=0.9 --web-check-interval=5 http://127.0.0.1:8080/
+# The kill threshold stays at its default (never). A web process that goes away is restarted by Cog: the server ends
+# one grown over a session when a game is left for the hub, and sends a crashed game's reload to the hub
+# (rocknix/webprocess.py). Cog itself exiting still ends the session, as before.
+cog --platform=gtk4 --gamepad=manette --webprocess-failure=restart \
+  --enable-page-cache=false --web-mem-limit=660 --web-conservative-threshold=0.45 \
+  --web-strict-threshold=0.6 --web-check-interval=5 http://127.0.0.1:8080/

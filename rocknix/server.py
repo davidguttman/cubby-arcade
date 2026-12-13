@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import yaml
 
 from runtime import battery, catalog, packages, server as assets
-from rocknix import link, network, updates
+from rocknix import link, network, updates, webprocess
 from runtime.native.rg353v.hardware import host_profile
 
 UPDATE_CHECK_SECONDS = 15 * 60
@@ -94,6 +94,7 @@ class State:
         self.updater = None
         self.lock = threading.RLock()
         self.active_game = None
+        self.fresh = webprocess.Fresh()
         self.busy = False
         self.unpacking = False
         self.network_busy = False
@@ -481,8 +482,11 @@ class Handler(assets.Handler):
         if path in {'/', '/play', '/play/', '/runtime/index.html'}:
             if self.command == 'GET':
                 with self.state.lock:
+                    left = self.state.active_game is not None
                     self.state.active_game = None
                     self.state.activate_pending()
+                if left:
+                    self.state.fresh.left_game()   # a web process grown over a session starts afresh (rocknix/webprocess.py)
             content = (self.state.app / 'runtime/index.html').read_bytes().replace(
                 b'</head>', ('<script>window.CubbyDeviceToken=' + json.dumps(self.state.token)
                             + ';</script><script src="/rocknix/bridge.js"></script></head>').encode(), 1)
@@ -497,6 +501,14 @@ class Handler(assets.Handler):
             with self.state.lock:
                 entry = next((item for item in packages.library(self.state.games)
                               if item['entrypoint'] == path), None)
+                if entry and not self.state.fresh.check_game():
+                    # The web process died under this game and Cog is loading it again: back to the hub, as a crash always was.
+                    self.send_response(303)
+                    self.send_header('Location', '/')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return None
                 if entry:
                     # A background download doesn't touch what's running: only unpacking
                     # a legacy ZIP and network changes hold a launch back.

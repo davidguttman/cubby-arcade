@@ -56,7 +56,7 @@ class SessionTests(unittest.TestCase):
                 subprocess.run(['bash', '-c', script], env=environment, check=True, timeout=5)
             launched = result.read_text()
             self.assertTrue(launched.startswith('bundled '), launched)
-            self.assertIn('--webprocess-failure=exit', launched)
+            self.assertIn('--webprocess-failure=restart', launched)   # a crashed game's reload goes to the hub (rocknix/webprocess.py)
 
 
 class BundledCogTests(unittest.TestCase):
