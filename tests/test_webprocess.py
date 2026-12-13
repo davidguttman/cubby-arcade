@@ -1,13 +1,13 @@
 import signal, tempfile, unittest
 from pathlib import Path
-from rocknix import webprocess
+from rocknix import server as webprocess
 
 MB = 1024 * 1024
 
 class WebProcessTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(); self.proc = Path(self.dir.name); self.killed = []; self.timers = []
-        self.fresh = webprocess.Fresh(proc=self.proc, limit=280 * MB, kill=lambda pid, sig: self.killed.append((pid, sig)), later=lambda s, fn: self.timers.append(fn))
+        self.fresh = webprocess.FreshWebProcess(proc=self.proc, limit=280 * MB, kill=lambda pid, sig: self.killed.append((pid, sig)), later=lambda s, fn: self.timers.append(fn))
     def tearDown(self): self.dir.cleanup()
     def web(self, pid, mb, name='WPEWebProcess'):
         d = self.proc / str(pid); d.mkdir(exist_ok=True); (d / 'comm').write_text(name + '\n'); (d / 'status').write_text(f'Name:\t{name}\nVmRSS:\t{mb * 1024} kB\n')

@@ -89,7 +89,7 @@ session_log 'HTTP ready'
 # back two hours into a session: lowest free memory 60-86 MB and 6-82 s freezes before; 132-249 MB and none after.
 # The kill threshold stays at its default (never). A web process that goes away is restarted by Cog: the server ends
 # one grown over a session when a game is left for the hub, and sends a crashed game's reload to the hub
-# (rocknix/webprocess.py). Cog itself exiting still ends the session, as before.
+# (rocknix/server.py, FreshWebProcess). Cog itself exiting still ends the session, as before.
 cog --platform=gtk4 --gamepad=manette --webprocess-failure=restart \
   --enable-page-cache=false --web-mem-limit=660 --web-conservative-threshold=0.45 \
   --web-strict-threshold=0.6 --web-check-interval=5 http://127.0.0.1:8080/
