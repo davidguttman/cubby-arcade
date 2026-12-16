@@ -105,6 +105,14 @@ def peer_address(link, run=subprocess.run):
     return None
 
 
+def keys(identity):
+    """One key or several. ssh offers each in turn, so nobody has to remember which
+    unit was set up with which."""
+    if not identity:
+        return []
+    return list(identity) if isinstance(identity, (list, tuple)) else [identity]
+
+
 def ssh_command(unit, port, identity, remote=()):
     """One unit, one door. Host keys are pinned per unit and door, never per address:
     every unit answers at the same address."""
@@ -112,8 +120,8 @@ def ssh_command(unit, port, identity, remote=()):
     command = ['ssh', '-p', str(port), '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=accept-new',
                '-o', 'UserKnownHostsFile=' + str(CONFIG / 'known_hosts'),
                '-o', 'HostKeyAlias=cubby-%s-%d' % (unit['usb_serial'], port), '-o', 'ConnectTimeout=6', '-o', 'LogLevel=ERROR']
-    if identity:
-        command += ['-i', str(identity)]
+    for key in keys(identity):
+        command += ['-i', str(key)]
     return command + ['root@%s%%%s' % (unit['address'], unit['link']), *remote]
 
 
@@ -204,16 +212,25 @@ def table(units):
 
 
 def default_identity():
-    """The private key that opens these units: --identity, CUBBY_IDENTITY, or ~/.config/cubby/identity."""
-    for candidate in (os.environ.get('CUBBY_IDENTITY'), CONFIG / 'identity'):
-        if candidate and Path(candidate).is_file():
-            return Path(candidate)
-    return None
+    """The private keys that open these units. CUBBY_IDENTITY alone when it is set;
+    otherwise ~/.config/cubby/identity and every key in ~/.config/cubby/keys/, so a unit
+    set up with another key is still reached. sshd stops listening after a few refused
+    keys: keep the folder to the handful in use."""
+    named = os.environ.get('CUBBY_IDENTITY')
+    if named and Path(named).is_file():
+        return [Path(named)]
+    found, seen = [], set()
+    ring = CONFIG / 'keys'
+    for candidate in [CONFIG / 'identity'] + (sorted(ring.iterdir()) if ring.is_dir() else []):
+        if candidate.is_file() and candidate.suffix != '.pub' and candidate.resolve() not in seen:
+            seen.add(candidate.resolve())
+            found.append(candidate)
+    return found or None
 
 
 def main(argv=None, run=subprocess.run, out=print, sysfs=Path('/sys')):
     parser = argparse.ArgumentParser(prog='python -m rocknix.devices', description='Find and reach the Cubbies plugged into this computer.')
-    parser.add_argument('--identity', type=Path, help='private key (default: $CUBBY_IDENTITY or ~/.config/cubby/identity)')
+    parser.add_argument('--identity', type=Path, help='private key (default: $CUBBY_IDENTITY, or ~/.config/cubby/identity and every key in ~/.config/cubby/keys/)')
     parser.add_argument('--json', action='store_true', help='print what was found as JSON')
     sub = parser.add_subparsers(dest='action')
     sub.add_parser('list', help='what is plugged in (the default)')

@@ -125,6 +125,21 @@ class DevicesTest(unittest.TestCase):
         self.assertEqual(devices.main(['--identity', '/key', '--json'], run=run, out=printed.append, sysfs=self.sys), 0)
         self.assertEqual([unit['usb_serial'] for unit in json.loads(printed[-1])], [FOX, LEX])
 
+    def test_every_key_in_the_keys_folder_is_offered_so_no_unit_needs_its_key_named(self):
+        config = self.root / 'config'
+        (config / 'keys').mkdir(parents=True)
+        for name in ('identity', 'keys/sp', 'keys/v', 'keys/sp.pub'):
+            (config / name).write_text('key')
+        (config / 'keys/same').symlink_to(config / 'identity')
+        with mock.patch.dict('os.environ', clear=True):
+            self.assertEqual(devices.default_identity(), [config / 'identity', config / 'keys/sp', config / 'keys/v'])
+            run = Units()
+            self.assertEqual(devices.main([], run=run, out=[].append, sysfs=self.sys), 0)
+        offered = next(call for call in run.calls if call[0] == 'ssh')
+        self.assertEqual([offered[i + 1] for i, part in enumerate(offered) if part == '-i'], [str(config / name) for name in ('identity', 'keys/sp', 'keys/v')])
+        with mock.patch.dict('os.environ', {'CUBBY_IDENTITY': str(config / 'keys/v')}, clear=True):
+            self.assertEqual(devices.default_identity(), [config / 'keys/v'])
+
 
 class NoUnitsTest(unittest.TestCase):
     def test_a_computer_with_nothing_plugged_in_says_so(self):
