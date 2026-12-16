@@ -1,7 +1,7 @@
 # RG353V USB boot diagnostics (adult/developer flow)
 
 Explicitly provisioned units can additionally use [key-only native management](rg353v-management.md)
-over Wi-Fi/USB. That optional root shell is separate from the default read-only
+over the USB cable. That optional root shell is separate from the default read-only
 USB diagnostics described here.
 
 The Cubby image enables ROCKNIX's native **USB NCM networking** automatically.

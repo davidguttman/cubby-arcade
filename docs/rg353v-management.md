@@ -9,14 +9,18 @@ computer, never in an image or release. Missing, malformed, or unreadable keys
 leave management disabled and do not change USB state.
 
 Once the running signed release has passed its update trial, the native network
-helper starts a separate OpenSSH listener on **port 2222**, on both IPv4/IPv6
-interfaces (including Wi-Fi and USB). Only `root` with a provisioned public key
+helper listens on **port 2222** on the **USB link only** (IPv4 and IPv6): the socket
+is bound to the `gadget` interface and each connection is handed to its own `sshd -i`.
+Nothing listens on Wi-Fi, so a unit in someone's home is reached only by whoever holds
+it and a cable. A second socket is bound to loopback, which only the unit itself can
+reach, so commissioning can still check the door from on the device. With no USB link nothing listens at all. The recovery door on port
+2223 is bound the same way. Only `root` with a provisioned public key
 can authenticate; password, keyboard-interactive, host-based, and empty-password
 authentication are disabled. It uses an explicit validated configuration, not
 the system SSH configuration or default host identities. For example:
 
 ```sh
-ssh -p 2222 -i /path/to/your/private-identity root@DEVICE_ADDRESS
+ssh -p 2222 -i /path/to/your/private-identity root@169.254.170.2   # over the cable; or rocknix.devices below
 ```
 
 The device generates its own persistent Ed25519 host identity under
@@ -28,12 +32,17 @@ ordinary updates preserve this identity.
 The worker also recovers an already prepared, unbound USB gadget by selecting
 native `usbgadget network`, but only after stock `rocknix-autostart.service` has
 finished. It never repeats `usbgadget --start`, initializes configfs, or writes
-`/flash`. Wi-Fi access does not depend on USB recovery succeeding.
-`/flash/CUBBY-USB-DISABLED` prevents this USB recovery without disabling Wi-Fi
-management. `/flash/CUBBY-MANAGEMENT-DISABLED` disables management entirely.
+`/flash`. A failed recovery never drops a listener that is already working.
+`/flash/CUBBY-USB-DISABLED` prevents this USB recovery; with no USB link there is then
+no management either. `/flash/CUBBY-MANAGEMENT-DISABLED` disables management entirely.
 Removing or invalidating the provisioned keys also stops the listener; the
 worker checks at five-second intervals. These actions stop new SSH connections;
 they do not forcibly terminate already authenticated administrative sessions.
+
+The recovery door's code is the copy on `/flash`, written when the image is built. An
+update replaces the port 2222 code but never `/flash`: a unit imaged before the
+USB-only change keeps port 2223 open on Wi-Fi until it is reimaged or that file is
+replaced over the cable.
 
 ## Which unit is which
 

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('management', ROOT/'rocknix/device/management.py')
@@ -127,10 +127,10 @@ class ManagementTests(unittest.TestCase):
         self.provision()
         with patch.object(self.worker, 'prepare', side_effect=subprocess.CalledProcessError(1, ['sshd', '-t'])), \
              patch.object(management, 'valid_keys', return_value=True), \
-             patch.object(management.subprocess, 'Popen') as popen:
+             patch.object(management, 'UsbListener') as listener:
             with self.assertRaises(subprocess.CalledProcessError):
                 self.worker.tick()
-            popen.assert_not_called()
+            listener.assert_not_called()
 
     def test_listener_is_validated_supervised_and_closed(self):
         self.provision()
@@ -140,11 +140,11 @@ class ManagementTests(unittest.TestCase):
         with patch.object(self.worker, 'restore_usb', return_value=True), \
              patch.object(self.worker, 'prepare') as prepare, \
              patch.object(management, 'valid_keys', return_value=True), \
-             patch.object(management.subprocess, 'Popen', return_value=proc) as popen:
+             patch.object(management, 'UsbListener', return_value=proc) as listener:
             self.worker.tick()
-            self.assertEqual(popen.call_args.args[0], ['/usr/sbin/sshd', '-D', '-e', '-f', str(self.worker.config)])
+            self.assertEqual(listener.call_args.args, (2222, self.worker.config))
             self.worker.tick()
-            self.assertEqual(popen.call_count, 1)
+            self.assertEqual(listener.call_count, 1)
             self.worker.close()
             prepare.assert_called_once()
             proc.terminate.assert_called_once()
@@ -165,7 +165,7 @@ class ManagementTests(unittest.TestCase):
         proc.terminate.assert_called_once()
         self.worker.close()
 
-    def test_usb_failure_does_not_drop_working_wifi_listener(self):
+    def test_usb_recovery_failure_does_not_drop_a_working_listener(self):
         source = self.provision()
         proc = Mock()
         proc.poll.return_value = None
@@ -175,6 +175,57 @@ class ManagementTests(unittest.TestCase):
             self.worker.tick()
         self.assertIs(self.worker.process, proc)
         proc.terminate.assert_not_called()
+
+    def test_nothing_listens_without_a_usb_link_and_the_next_tick_tries_again(self):
+        self.provision()
+        with patch.object(self.worker, 'restore_usb', return_value=True), \
+             patch.object(management, 'valid_keys', return_value=True), \
+             patch.object(management, 'UsbListener', side_effect=OSError('No such device')) as listener:
+            self.worker.tick()
+            self.worker.tick()
+        self.assertIsNone(self.worker.process)
+        self.assertEqual(listener.call_count, 2)
+
+    def test_the_listener_is_bound_to_the_usb_link_and_serves_each_connection_with_its_own_sshd(self):
+        made, served = [], threading.Event()
+
+        class Socket:
+            def __init__(self, *family): self.options, self.queue, self.closed = [], [MagicMock()], False; made.append(self)
+            def setsockopt(self, *option): self.options.append(option)
+            def bind(self, address): self.address = address
+            def listen(self, backlog): pass
+            def settimeout(self, seconds): pass
+            def close(self): self.closed = True
+            def accept(self): return self.queue.pop(), ('fe80::1', 1)
+
+        def ready(sockets, *_):
+            waiting = [each for each in sockets if each.queue]
+            if not waiting: served.set()
+            return waiting, [], []
+
+        session = Mock(); session.poll.return_value = None
+        device = lambda sock: [option[2] for option in sock.options if option[1] == management.socket.SO_BINDTODEVICE]
+        with patch.object(management.socket, 'socket', Socket), \
+             patch.object(management.select, 'select', ready), \
+             patch.object(management.socket, 'if_nametoindex', return_value=5) as index, \
+             patch.object(management.subprocess, 'Popen', return_value=session) as popen:
+            listener = management.UsbListener(2222, '/config')
+            self.assertTrue(served.wait(5))
+            # Two sockets, each bound to one interface: the cable, and the unit itself. None is unbound.
+            self.assertEqual([device(sock) for sock in made], [[b'gadget\0'], [b'lo\0']])
+            self.assertEqual([sock.address for sock in made], [('::', 2222)] * 2)
+            self.assertEqual(popen.call_count, 2)
+            self.assertEqual(popen.call_args.args[0], ['/usr/sbin/sshd', '-i', '-e', '-f', '/config'])
+            self.assertIsNone(listener.poll())
+            index.return_value = 9   # stock recreated the gadget: this listener is finished
+            self.assertEqual(listener.poll(), 0)
+            listener.terminate(); listener.wait(5)
+            self.assertTrue(all(sock.closed for sock in made))
+            self.assertFalse(listener.thread.is_alive())
+            session.terminate.assert_not_called()   # a session already let in is left to finish
+        with patch.object(management.socket, 'if_nametoindex', side_effect=OSError('No such device')):
+            with self.assertRaises(OSError):
+                management.UsbListener(2222, '/config')
 
     def test_worker_close_reaps_real_owned_process(self):
         # No SSH listener: exercise actual child termination rather than only mocks.

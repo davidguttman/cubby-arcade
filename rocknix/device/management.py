@@ -1,5 +1,7 @@
 """Explicitly provisioned, native key-only management; never enabled by an app alone.
 
+Reached over the USB cable only: nothing here listens on Wi-Fi.
+
 Owned by network.py, not a persistent service. Keep private host identity outside
 the browser-bound state directory. No credentials or startup hooks are written
 to /flash, and no stock USB initialization is repeated.
@@ -9,6 +11,8 @@ import base64
 import fcntl
 import os
 from pathlib import Path
+import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,6 +45,95 @@ def valid_keys(text):
             if result.returncode:
                 return False
     return True
+
+
+USB_INTERFACE = 'gadget'
+
+
+class UsbListener:
+    """Takes connections on the USB link only and gives each its own sshd.
+
+    sshd cannot bind to a device, and an address alone is also reachable by a route
+    through Wi-Fi, so each socket is bound to an interface and sshd serves each
+    accepted connection (`-i`). One socket is the USB link. The other is loopback,
+    which only something already on the unit can reach: commissioning checks the door
+    from there. Fails closed: no USB link, no listener. To its owner it looks like the
+    process it replaced: poll, terminate, wait.
+    """
+    def __init__(self, port, config, interface=USB_INTERFACE, limit=10):
+        self.config, self.interface, self.limit = str(config), interface, limit
+        self.index = socket.if_nametoindex(interface)
+        self.sessions, self.closed, self.sockets = [], threading.Event(), []
+        try:
+            for name in (interface, 'lo'):
+                bound = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+                self.sockets.append(bound)
+                bound.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                bound.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                bound.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, name.encode() + b'\0')
+                bound.bind(('::', port))
+                bound.listen(16)
+                bound.settimeout(1)
+        except BaseException:
+            self.close_sockets()
+            raise
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def close_sockets(self):
+        for bound in self.sockets:
+            bound.close()
+
+    def serve(self):
+        try:
+            while not self.closed.is_set():
+                try:
+                    ready = select.select(self.sockets, [], [], 1)[0]
+                except (OSError, ValueError):
+                    return
+                for bound in ready:
+                    try:
+                        connection, _ = bound.accept()
+                    except TimeoutError:
+                        continue
+                    except OSError:
+                        return
+                    with connection:
+                        self.sessions = [session for session in self.sessions if session.poll() is None]
+                        if self.closed.is_set() or len(self.sessions) >= self.limit:
+                            continue
+                        try:
+                            self.sessions.append(subprocess.Popen(
+                                ['/usr/sbin/sshd', '-i', '-e', '-f', self.config],
+                                stdin=connection, stdout=connection, close_fds=True))
+                        except OSError as error:
+                            print('Cubby optional management session:', error, file=sys.stderr)
+        finally:
+            self.closed.set()
+
+    def poll(self):
+        """None while it listens on the link it was opened on. A gadget that stock
+        recreates is another link: this one is finished and its owner opens a new one."""
+        if self.closed.is_set():
+            return 0
+        try:
+            return None if socket.if_nametoindex(self.interface) == self.index else 0
+        except OSError:
+            return 0
+
+    def terminate(self):
+        """Stops new connections. Sessions already let in are left to finish."""
+        self.closed.set()
+        if self.thread is not threading.current_thread():
+            self.thread.join(5)
+        self.close_sockets()
+
+    kill = terminate
+
+    def wait(self, timeout=None):
+        if self.thread is not threading.current_thread():
+            self.thread.join(timeout)
+        return 0
 
 
 def quoted(path):
@@ -153,19 +246,21 @@ class Management:
             self.stop_listener()
         if self.process is not None and keys != self.active_keys:
             self.stop_listener()
-        if self.process is None:
-            self.prepare(keys)
-            if not self.stop.is_set():
-                self.process = subprocess.Popen(['/usr/sbin/sshd', '-D', '-e', '-f', str(self.config)],
-                                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                                close_fds=True)
-                self.active_keys = keys
-        # Wi-Fi management must not depend on successful USB recovery.
+        # The listener lives on the USB link, so try to bring that back first. A failed
+        # recovery never drops a listener that is already working.
         if not self.usb_ready:
             try:
                 self.usb_ready = self.restore_usb()
             except Exception as error:
                 print('Cubby optional USB recovery retry:', error, file=sys.stderr)
+        if self.process is None:
+            self.prepare(keys)
+            if not self.stop.is_set():
+                try:
+                    self.process = UsbListener(self.port, self.config)
+                except OSError:
+                    return  # No USB link yet: nothing listens. The next tick tries again.
+                self.active_keys = keys
 
     def run(self):
         try:
