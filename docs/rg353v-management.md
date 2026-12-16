@@ -56,7 +56,10 @@ player, then to anyone who plays on it; any unambiguous start will do, and no na
 needed when one unit is plugged in. The key comes from `--identity` or `CUBBY_IDENTITY`;
 without either, `~/.config/cubby/identity` and every private key in
 `~/.config/cubby/keys/` are offered in turn, so a unit set up with another key is
-still reached. Put each operator key there (mode 600) when a batch is commissioned. Host keys are pinned per unit and door in
+still reached. Commission new units with the key already at `~/.config/cubby/identity` rather than
+making one per batch: every operator key lives on the same computer, so a key per
+unit or batch protects nothing and only adds keys to keep track of. If a unit does
+get another key, put it in that folder (mode 600) the same day. Host keys are pinned per unit and door in
 `~/.config/cubby/known_hosts`, never per address. Doors are tried in the order
 recovery (2223), stock shell (22), management (2222): the first two outlive the
 running session. Linux only.
