@@ -105,6 +105,7 @@ def build(output):
         page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
                 '<title>' + title + ' — Cubby Arcade</title>'
+                f'<link rel="canonical" href="https://play.cubbyarcade.com/docs/{slug}.html">'
                 '<link rel="stylesheet" href="/site/style.css">'
                 '<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/site/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/site/apple-touch-icon.png">'
                 '<meta name="theme-color" content="#2a1f3d"></head><body>'

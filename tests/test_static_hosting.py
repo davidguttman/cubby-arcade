@@ -60,7 +60,11 @@ class StaticHosting(unittest.TestCase):
             self.assertTrue((root / 'parents/worker.js').is_file())
             self.assertTrue((root / 'tools/cubby_manifest.py').is_file())
             for path in ('docs/game-authoring.html', 'docs/game-release-manifest.html'):
-                self.assertNotIn('superstruct-marketing.onrender.com/sdk.js', (root / path).read_text())
+                document = (root / path).read_text()
+                self.assertNotIn('superstruct-marketing.onrender.com/sdk.js', document)
+                head = document.split('</head>', 1)[0]
+                self.assertEqual(head.count('rel="canonical"'), 1, path)
+                self.assertIn(f'<link rel="canonical" href="https://play.cubbyarcade.com/{path}">', head)
             worker = (root / 'cubby-worker.js').read_text()
             self.assertIn('"/"', worker)
             self.assertIn('"/index.html"', worker)
