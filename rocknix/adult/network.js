@@ -8,7 +8,7 @@
   // Phone setup: the Cubby hosts its own network and this screen shows the code that joins a phone to it.
   let phone = false, watching = null, online = false;
   // After a phone gets the Cubby online, the same screen pairs that phone with Cubby's app.
-  let pairing = false, stopPairing = null;
+  let pairing = false, stopPairing = null, pairCode = null, pairMade = 0;
   const ICONS = {
     bars: '<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="4" height="5" rx="1"/><rect x="8.5" y="12" width="4" height="9" rx="1"/><rect x="14" y="8" width="4" height="13" rx="1"/><rect x="19.5" y="4" width="3" height="17" rx="1"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L21 5"/></svg>'
@@ -94,21 +94,32 @@
     message('Getting ready for your phone…');
     let state; try { state = await request('phone-start'); } catch (_) { return false; }
     if (state.phone !== 'hosting' || !state.code) return false;
-    showPhone(state); return true;
+    showPhone(state); await offerApp(); return true;
+  }
+  // The phone's own page gets the app's link, so one scan does Wi-Fi and pairing. An unused code
+  // stops working after ten minutes, so a screen left waiting makes a new one.
+  async function offerApp() {
+    if (pairCode && Date.now() - pairMade < 5 * 60 * 1000) return;
+    try {
+      const link = await window.CubbyLink?.ready; if (!link) return;
+      const code = await link.beginPairing();
+      await request('phone-link', {link: link.pairingAddress(code)});
+      pairCode = code; pairMade = Date.now();
+    } catch (_) { /* The Cubby's screen still offers the code after it is online. */ }
   }
   function leave() { pairing = false; stopPairing?.(); stopPairing = null; location.replace('/'); }
   // Returns whether this screen now shows the app's code. Without a link, or a way to reach it, setup just ends.
   async function startPairing() {
     let link = null; try { link = await window.CubbyLink?.ready; } catch (_) {}
     if (!link) return false;
-    let code = null;
+    let code = pairCode && Date.now() - pairMade < 9 * 60 * 1000 ? pairCode : null;
     for (let attempt = 0; attempt < 3 && !code; attempt++) {
       try { code = await link.beginPairing(); } catch (_) { await new Promise(resolve => setTimeout(resolve, 3000)); }
     }
     if (!code) return false;
     const known = new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
     drawCode($('pair-code'), link.pairingAddress(code));
-    pairing = true; chrome(); message('Wi-Fi is connected. One more step on your phone.', 'ok');
+    pairing = true; chrome(); message('Wi-Fi is connected. Finish on your phone.', 'ok');
     stopPairing = link.onChange(() => { if (pairing && link.pairings().some(each => each.confirmed && !known.has(each.id))) { message('Phone paired. Starting Cubby…', 'ok'); leave(); } });
     return true;
   }
@@ -120,7 +131,7 @@
     let state; try { state = await request('phone-status'); } catch (_) { return watch(); }
     if (!phone) return;
     if (state.phone === 'joining') { $('phone-code').replaceChildren(); message('Joining your Wi-Fi… This can take a couple of minutes.'); return watch(); }
-    if (state.phone === 'hosting' && state.code) { showPhone(state); return; }
+    if (state.phone === 'hosting' && state.code) { showPhone(state); await offerApp(); return; }
     // Joined, or the Cubby stopped hosting: the ordinary screen says where things stand.
     hidePhone();
     // A phone that got this Cubby online has finished setup: go straight to Cubby, with no button to press.

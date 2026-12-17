@@ -37,6 +37,8 @@ BOOT_SCREEN_BUNDLE = 'runtime/native/rg353v/boot-screen'
 BOOT_SCREEN_UNIT = 'cubby-boot-screen.service'
 # Wi-Fi from a phone: the Cubby hosts this network for as long as setup takes.
 SETUP_PROFILE, SETUP_ADDRESS = 'cubby-phone-setup', '10.42.0.1'
+# The one kind of link the sign-in page will show: Cubby's grown-ups app, with a pairing code.
+APP_LINK = re.compile(r'https://[a-z0-9.-]{1,100}/parents/#pair=[A-Za-z0-9_-]{22}(?:&relay=[A-Za-z0-9%._:-]{1,150})?')
 
 
 def setup_ssid(hostname=None):
@@ -309,7 +311,8 @@ def setup_page(body):
             '.net{display:flex;align-items:center;gap:12px;background:#2e2248;border-radius:14px;padding:14px 16px;margin:0 0 8px}'
             '.net input{width:20px;height:20px;accent-color:#ffc94d}.net small{margin-left:auto;color:#cdbfe6}'
             'input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:14px 16px;border-radius:14px;border:0;margin:12px 0}'
-            'button{width:100%;font:inherit;font-weight:700;padding:16px;border:0;border-radius:14px;background:#ffc94d;color:#3a2410}</style><main>'
+            'a.go{display:block;text-align:center;text-decoration:none;margin:0 0 20px}'
+            'button,a.go{width:100%;box-sizing:border-box;font:inherit;font-weight:700;padding:16px;border:0;border-radius:14px;background:#ffc94d;color:#3a2410}</style><main>'
             + body + '</main></html>').encode()
 
 
@@ -326,12 +329,13 @@ class PhoneSetup:
         self.onboarding, self.adapter = onboarding, onboarding.adapter
         self.state, self.error, self.password, self.networks = 'off', False, '', []
         self.ssid = setup_ssid()
+        self.link = ''
         self.server = self.names = None
         self.guard = threading.Lock()
 
     def describe(self):
         # Never a key called 'error': the client on the other side of the socket reads that as a failed request.
-        result = {'phone': self.state, 'retry': self.error, 'complete': self.onboarding.complete,
+        result = {'phone': self.state, 'retry': self.error, 'app': bool(self.link), 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
         if self.state == 'hosting':
             result.update(ssid=self.ssid, code='WIFI:T:WPA;S:%s;P:%s;;' % (self.ssid, self.password))
@@ -417,6 +421,19 @@ class PhoneSetup:
                           + '<input type="text" name="password" placeholder="Wi-Fi password" autocapitalize="off" autocorrect="off" '
                           'autocomplete="off" spellcheck="false" maxlength="64"><button>Connect</button></form>')
 
+    def offer(self, link):
+        """The screen's pairing link, for the phone to open once it is back online: one scan does both."""
+        if not isinstance(link, str) or not APP_LINK.fullmatch(link):
+            raise NetworkError('invalid_request')
+        self.link = link
+        return self.describe()
+
+    def joining_page(self):
+        app = ('<p>Last step: when your phone is back on your own Wi-Fi, tap here.</p><a class="go" href="%s">Get the Cubby app</a>'
+               '<p>If this page closes first, your Cubby’s screen shows a code that does the same.</p>' % html.escape(self.link, True)) if self.link else ''
+        return setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>' + app
+                          + '<p>If your Cubby shows its first code again, the password didn’t work: join <b>' + html.escape(self.ssid) + '</b> again and retry.</p>')
+
     def chosen(self, ssid, password, delay=3):
         """From the sign-in page. Answers at once; the join happens after the reply is out."""
         with self.guard:
@@ -467,7 +484,7 @@ class PhoneSetup:
             if self.state == 'hosting':
                 self.unhost()
             if self.state != 'joining':
-                self.state, self.error, self.password = 'off', False, ''
+                self.state, self.error, self.password, self.link = 'off', False, '', ''
             return self.describe()
 
 
@@ -504,9 +521,7 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
         if not accepted:
             self.reply(self.server.setup.page())
             return
-        self.reply(setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>'
-                              '<p>Watch your Cubby’s screen. If it shows the code again, the password didn’t work: join <b>'
-                              + html.escape(self.server.setup.ssid) + '</b> again and retry.</p>'))
+        self.reply(self.server.setup.joining_page())
 
     def log_message(self, *_):
         pass  # Nothing a phone sends is written down.
@@ -552,6 +567,8 @@ class Onboarding:
             return self.status()
         if action == 'phone-status' and set(request) == {'action'}:
             return self.phone.describe()
+        if action == 'phone-link' and set(request) == {'action', 'link'}:
+            return self.phone.offer(request['link'])
         if action not in {'scan', 'connect', 'finish', 'phone-start', 'phone-stop'}:
             raise NetworkError('invalid_request')
         expected = {'action', 'bssid', 'password'} if action == 'connect' else {'action'}

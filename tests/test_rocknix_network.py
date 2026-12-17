@@ -267,6 +267,19 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertTrue(self.manager.complete)
         self.assertEqual(self.radio.tried, ['02:00:00:00:00:01'])
 
+    def test_the_phone_page_carries_only_a_cubby_app_link_so_one_scan_does_both(self):
+        self.phone.start()
+        self.assertNotIn('Get the Cubby app', self.phone.joining_page().decode())
+        good = 'https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22
+        self.manager.dispatch({'action': 'phone-link', 'link': good})
+        self.assertTrue(self.radio.hosting)  # offering the link does not stop hosting
+        self.assertIn('href="%s"' % good, self.phone.joining_page().decode())
+        for bad in ('javascript:alert(1)', 'https://evil.example/#pair=' + 'A' * 22, good + '"><script>', 'http://play.cubbyarcade.com/parents/#pair=' + 'A' * 22, 5):
+            with self.assertRaises(network.NetworkError):
+                self.manager.dispatch({'action': 'phone-link', 'link': bad})
+        self.manager.dispatch({'action': 'phone-stop'})
+        self.assertEqual(self.phone.link, '')
+
     def test_a_wrong_password_brings_the_setup_network_back_saying_so(self):
         self.phone.start()
         self.phone.join('Home', 'wrong', delay=0, sleep=lambda _: None)
