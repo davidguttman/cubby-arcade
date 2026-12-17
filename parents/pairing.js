@@ -24,20 +24,31 @@
   const STATE = 'cubby:parent-link:v1', CARRIED = 'cubby:parent-link:carried';
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = !!win.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
-  const carried = params.get('carry');
-  if (carried) {
+  // Two ways across, because which one an iPhone honours is not ours to choose: the address (after '#'),
+  // and a cookie, which iOS copies into a home-screen app when it is added.
+  const COOKIE = 'cubby_carry';
+  const fromAddress = params.get('carry');
+  let fromCookie = null; try { fromCookie = (/(?:^|;\s*)cubby_carry=([A-Za-z0-9_-]+)/.exec(win.document?.cookie || '') || [])[1] || null; } catch (_) {}
+  function take(carried) {
     try {
-      if (standalone && win.localStorage.getItem(CARRIED) !== carried) {
-        const mine = JSON.parse(win.localStorage.getItem(STATE) || 'null');
-        const theirs = JSON.parse(decodeURIComponent(escape(win.atob(carried.replace(/-/g, '+').replace(/_/g, '/')))));
-        const sound = theirs && typeof theirs.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(theirs.id) && Array.isArray(theirs.pairings) && theirs.pairings.length <= 32
-          && theirs.pairings.every(item => item && typeof item.room === 'string' && typeof item.code === 'string' && /^[A-Za-z0-9_-]{22}$/.test(item.code));
-        if (sound && !(mine && Array.isArray(mine.pairings) && mine.pairings.length)) win.localStorage.setItem(STATE, JSON.stringify(theirs));
-        win.localStorage.setItem(CARRIED, carried);   // once: Cubbies forgotten in the app stay forgotten
-      }
-    } catch (_) {}
-    if (!code) win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+      if (win.localStorage.getItem(CARRIED) === carried) return false;
+      const mine = JSON.parse(win.localStorage.getItem(STATE) || 'null');
+      const theirs = JSON.parse(decodeURIComponent(escape(win.atob(carried.replace(/-/g, '+').replace(/_/g, '/')))));
+      const sound = theirs && typeof theirs.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(theirs.id) && Array.isArray(theirs.pairings) && theirs.pairings.length <= 32
+        && theirs.pairings.every(item => item && typeof item.room === 'string' && typeof item.code === 'string' && /^[A-Za-z0-9_-]{22}$/.test(item.code));
+      const taken = sound && !(mine && Array.isArray(mine.pairings) && mine.pairings.length);
+      if (taken) win.localStorage.setItem(STATE, JSON.stringify(theirs));
+      win.localStorage.setItem(CARRIED, carried);   // once: Cubbies forgotten in the app stay forgotten
+      return taken;
+    } catch (_) { return false; }
   }
+  if (standalone) {
+    const took = (fromAddress && take(fromAddress) && 'address') || (fromCookie && take(fromCookie) && 'cookie') || null;
+    // What this home-screen app was handed when it opened, for the screen that explains an empty app.
+    win.CubbyCarryNote = 'address ' + (fromAddress ? 'yes' : 'no') + ', cookie ' + (fromCookie ? 'yes' : 'no') + ', took ' + (took || 'nothing')
+      + ', manifest ' + (win.document?.querySelector?.('link[rel="manifest"]') ? 'yes' : 'no') + ', ios ' + (ios ? 'yes' : 'no');
+  }
+  if (fromAddress && !code) win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   if (ios && !standalone) {
     win.document?.querySelector?.('link[rel="manifest"]')?.remove();
     win.CubbyCarry = function () {
@@ -48,6 +59,7 @@
           ...(item.confirmed ? {confirmed: true} : {}), ...(item.keep ? {keep: true} : {}), ...(item.label ? {label: item.label} : {}), ...(item.name ? {name: item.name} : {})}))};
         const text = win.btoa(unescape(encodeURIComponent(JSON.stringify(slim)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         if (text.length < 6000) win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search + '#carry=' + text);
+        if (text.length < 3800 && win.document) win.document.cookie = COOKIE + '=' + text + '; path=/parents/; max-age=31536000; secure; samesite=strict';
       } catch (_) {}
     };
   }

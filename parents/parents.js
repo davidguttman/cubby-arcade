@@ -15,6 +15,8 @@
     add(card, 'p', note || 'This phone isn’t paired with a Cubby yet.');
     if (!note) { const steps = add(card, 'ol'); for (const step of ['On the Cubby, open the gear tab and answer the question.', 'Choose Phones, then Add a phone.', 'Point this phone’s camera at the code.']) add(steps, 'li', step); }
     pairingAction(card);
+    // A home-screen app that opened with no Cubbies: say what it was handed, so a failed carry can be understood.
+    if (win.CubbyCarryNote) add(card, 'p', 'Home-screen app. Handed over from the browser: ' + win.CubbyCarryNote + '.', 'hint carry-note');
   }
   // The same action adds a first or another Cubby without hiding known devices.
   function pairingAction(parent) {

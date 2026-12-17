@@ -252,11 +252,11 @@ test('the list shows the newest Cubby first', async () => {
 
 test('an iPhone carries its Cubbies from Safari into the home-screen app once, and never to a server', () => {
   const code = 'a'.repeat(22), state = {id: 'phone1', pairings: [{room: 'r1', code, role: 'cubby', created: 5, confirmed: true, name: 'Indigo', games: ['x'], settings: {big: 'thing'}}]};
-  function open({standalone, hash = '', stored = {}}) {
+  function open({standalone, hash = '', stored = {}, cookie}) {
     const store = {...stored}, moved = [];
     const window = {location: {origin: 'https://play.cubbyarcade.com', pathname: '/parents/', hash, search: ''}, history: {state: null, replaceState(_, __, to) { moved.push(to); }},
       localStorage: {getItem: key => store[key] ?? null, setItem(key, value) { store[key] = value; }}, matchMedia: () => ({matches: standalone}), atob, btoa,
-      document: {querySelector: () => ({remove() { window.manifestRemoved = true; }})}};
+      document: {cookie: cookie || '', querySelector: () => ({remove() { window.manifestRemoved = true; }})}};
     vm.runInNewContext(read('parents/pairing.js').toString(), {window, URL, URLSearchParams, navigator: {userAgent: 'iPhone', standalone}, escape, unescape, encodeURIComponent, decodeURIComponent});
     return {window, store, moved};
   }
@@ -277,4 +277,11 @@ test('an iPhone carries its Cubbies from Safari into the home-screen app once, a
   assert.equal(JSON.parse(own.store['cubby:parent-link:v1']).id, 'other');
   assert.equal(open({standalone: true, hash: '#carry=bm9wZQ'}).store['cubby:parent-link:v1'], undefined);
   assert.equal(open({standalone: false}).window.CubbyCarry && open({standalone: true}).window.CubbyCarry, undefined, 'the installed app carries nothing onward');
+  // The cookie is the second way across: iOS copies cookies into a home-screen app when it is added.
+  const biscuit = /cubby_carry=([A-Za-z0-9_-]+); path=\/parents\/; max-age=31536000; secure; samesite=strict/.exec(safari.window.document.cookie);
+  assert.ok(biscuit, 'set in Safari, for this app only, sent only over HTTPS');
+  const viaCookie = open({standalone: true, cookie: 'other=1; cubby_carry=' + biscuit[1]});
+  assert.equal(JSON.parse(viaCookie.store['cubby:parent-link:v1']).pairings[0].name, 'Indigo');
+  assert.match(viaCookie.window.CubbyCarryNote, /address no, cookie yes, took cookie/);
+  assert.match(open({standalone: true}).window.CubbyCarryNote, /address no, cookie no, took nothing/);
 });
