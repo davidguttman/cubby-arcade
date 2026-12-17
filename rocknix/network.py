@@ -329,13 +329,13 @@ class PhoneSetup:
         self.onboarding, self.adapter = onboarding, onboarding.adapter
         self.state, self.error, self.password, self.networks = 'off', False, '', []
         self.ssid = setup_ssid()
-        self.link, self.pending, self.cleared = '', None, set()
+        self.link, self.pending, self.cleared, self.browser = '', None, set(), False
         self.server = self.names = None
         self.guard = threading.Lock()
 
     def describe(self):
         # Never a key called 'error': the client on the other side of the socket reads that as a failed request.
-        result = {'phone': self.state, 'retry': self.error, 'app': bool(self.link), 'held': bool(self.pending), 'complete': self.onboarding.complete,
+        result = {'phone': self.state, 'retry': self.error, 'app': bool(self.link), 'held': bool(self.pending), 'browser': self.browser, 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
         if self.state == 'hosting':
             result.update(ssid=self.ssid, code='WIFI:T:WPA;S:%s;P:%s;;' % (self.ssid, self.password))
@@ -358,6 +358,7 @@ class PhoneSetup:
             return self.describe()
 
     def host(self):
+        self.browser = False
         self.cleared.clear()  # a phone that comes back after a wrong password is asked again
         address = self.adapter.host(self.password, ssid=self.ssid)
         if address:
@@ -455,15 +456,20 @@ class PhoneSetup:
         if not self.link:
             return self.joining_page()
         origin = self.link.split('/parents/')[0]
+        # One thing on the page at a time: first only "wait", and the button only replaces it
+        # if the page has not managed to move on by itself.
         return setup_page(
-            '<h1>Connecting your Cubby…</h1><p id="say">Keep this page open. It moves on by itself in a moment.</p>'
-            '<a class="go" id="go" href="%s" hidden>Get the Cubby app</a>' % html.escape(self.link, True) + self.retry_note() +
-            '<script>(function(){var link=%s,probe=%s,tries=0;function look(){tries++;'
-            'if(tries===15){document.getElementById("go").hidden=false;document.getElementById("say").textContent='
-            '"If your phone is back on your own Wi-Fi, you can also tap below.";}'
-            'fetch(probe+"?"+Date.now(),{mode:"no-cors",cache:"no-store"}).then(function(){location.href=link;},function(){setTimeout(look,2000);});}'
+            '<h1 id="head">Connecting your Cubby…</h1><p id="say">This takes about a minute. Stay on this page: it opens the Cubby app by itself.</p>'
+            '<a class="go" id="go" href="%s" hidden>Open the Cubby app</a>' % html.escape(self.link, True) +
+            '<script>(function(){var link=%s,probe=%s,icon=%s,tries=0,gone=false;'
+            'function leave(){if(!gone){gone=true;location.href=link;}}'
+            'function look(){if(gone)return;tries++;'
+            'if(tries===20){document.getElementById("head").textContent="Almost done";document.getElementById("say").textContent='
+            '"Your Cubby should be online now. Tap below to finish.";document.getElementById("go").hidden=false;}'
+            'var picture=new Image();picture.onload=leave;picture.src=icon+"?"+Date.now();'
+            'fetch(probe+"?"+Date.now(),{mode:"no-cors",cache:"no-store"}).then(leave,function(){setTimeout(look,2000);});}'
             'fetch("/go",{method:"POST",cache:"no-store"}).then(function(){},function(){});setTimeout(look,5000);})();</script>'
-            % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest')))
+            % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest'), json.dumps(origin + '/parents/icons/icon-192.png')))
 
     def chosen(self, ssid, password, peer='', delay=3, leaves=True):
         """From the sign-in page. Answers at once. With an app link to hand over, the join
@@ -559,6 +565,7 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
         if path == '/finish':
             # Which window opened it is the one thing worth knowing afterwards; nothing else is kept.
             agent = self.headers.get('User-Agent') or ''
+            setup.browser = 'Safari/' in agent and '; wv' not in agent  # the phone is finishing by itself
             print('Cubby phone setup: finish page opened in', 'a browser' if 'Safari/' in agent and '; wv' not in agent
                   else 'the sign-in window', file=sys.stderr)
             self.reply(setup.finish_page())

@@ -300,7 +300,10 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertEqual(ask('/hotspot-detect.html').read(), b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>')
         self.assertEqual(ask('/generate_204').status, 204)
         self.assertIn(b'Continue', ask('/').read())                                       # a reload never shows the form again
-        self.assertIn(b'fetch("/go"', ask('/finish').read())
+        page = ask('/finish').read()
+        self.assertIn(b'fetch("/go"', page)
+        self.assertIn(b'id="go" href="https://play.cubbyarcade.com/parents/#pair=', page)
+        self.assertIn(b'" hidden>Open the Cubby app</a>', page)  # the button only shows if the page cannot move on by itself
         self.assertTrue(self.radio.hosting)
         ask('/go', b'x')                                                                  # the browser's page is ready
         for _ in range(500):

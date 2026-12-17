@@ -8,7 +8,7 @@
   // Phone setup: the Cubby hosts its own network and this screen shows the code that joins a phone to it.
   let phone = false, watching = null, online = false;
   // After a phone gets the Cubby online, the same screen pairs that phone with Cubby's app.
-  let pairing = false, stopPairing = null, pairCode = null, pairMade = 0;
+  let pairing = false, stopPairing = null, pairCode = null, pairMade = 0, pairKnown = null;
   const ICONS = {
     bars: '<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="4" height="5" rx="1"/><rect x="8.5" y="12" width="4" height="9" rx="1"/><rect x="14" y="8" width="4" height="13" rx="1"/><rect x="19.5" y="4" width="3" height="17" rx="1"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L21 5"/></svg>'
@@ -102,6 +102,8 @@
     if (pairCode && Date.now() - pairMade < 5 * 60 * 1000) return;
     try {
       const link = await window.CubbyLink?.ready; if (!link) return;
+      // Who was paired before any code was shown: a phone can finish pairing before this screen gets to its last step.
+      if (!pairKnown) pairKnown = new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
       const code = await link.beginPairing();
       await request('phone-link', {link: link.pairingAddress(code)});
       pairCode = code; pairMade = Date.now();
@@ -109,7 +111,7 @@
   }
   function leave() { pairing = false; stopPairing?.(); stopPairing = null; location.replace('/'); }
   // Returns whether this screen now shows the app's code. Without a link, or a way to reach it, setup just ends.
-  async function startPairing() {
+  async function startPairing(finishing) {
     let link = null; try { link = await window.CubbyLink?.ready; } catch (_) {}
     if (!link) return false;
     let code = pairCode && Date.now() - pairMade < 9 * 60 * 1000 ? pairCode : null;
@@ -117,10 +119,18 @@
       try { code = await link.beginPairing(); } catch (_) { await new Promise(resolve => setTimeout(resolve, 3000)); }
     }
     if (!code) return false;
-    const known = new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
+    const known = pairKnown || new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
+    const paired = () => link.pairings().some(each => each.confirmed && !known.has(each.id));
+    if (paired()) return false;   // already done on the phone: nothing left to show, go to Cubby
     drawCode($('pair-code'), link.pairingAddress(code));
+    // A phone that reached its own browser is finishing by itself: the code is only there in case it does not.
+    if (finishing) { $('pair-title').textContent = 'Finishing on your phone'; $('pair-text').textContent = 'Your phone is opening the Cubby app. This screen moves on when it has.'; $('pair-note').textContent = 'Nothing happening? Point your phone’s camera at this code.'; }
     pairing = true; chrome(); message('Wi-Fi is connected.', 'ok');
-    stopPairing = link.onChange(() => { if (pairing && link.pairings().some(each => each.confirmed && !known.has(each.id))) { message('Phone paired. Starting Cubby…', 'ok'); leave(); } });
+    const done = () => { if (pairing && paired()) { message('Phone paired. Starting Cubby…', 'ok'); leave(); } };
+    const stop = link.onChange(done);
+    // Also look for itself: a change heard while this page was busy must not be missed.
+    const looking = setInterval(async () => { try { await link.refresh?.(); } catch (_) {} done(); }, 2000);
+    stopPairing = () => { stop(); clearInterval(looking); };
     return true;
   }
   function watch() { clearTimeout(watching); watching = setTimeout(check, 2000); }
@@ -140,7 +150,7 @@
       const result = await request('finish'); showResult(result); focusList = true;
       if (joined && result.complete && result.internet && !settings) {
         message('Connected. Getting the next step ready…', 'ok');
-        if (!await startPairing()) { message('Connected. Starting Cubby…', 'ok'); location.replace('/'); }
+        if (!await startPairing(!!state.browser)) { message('Connected. Starting Cubby…', 'ok'); location.replace('/'); }
         return;
       }
       if (!result.internet) await scanNetworks();

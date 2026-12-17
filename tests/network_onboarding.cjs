@@ -24,7 +24,7 @@ function page(scans, phone, link) {
     matches(selector) { return selector === this.tagName; }
   }
   for (const id of ['status', 'simulation', 'title', 'intro', 'password', 'password-panel', 'keyboard', 'networks',
-    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip']) {
+    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip', 'pair-title', 'pair-text', 'pair-note']) {
     elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop', 'pair-skip'].includes(id) ? 'button' : 'div'));
   }
   elements.get('continue').hidden = true;
@@ -48,7 +48,7 @@ function page(scans, phone, link) {
     return {ok: !reply?.error, json: async () => action === 'scan' && Array.isArray(reply) ? {networks: reply} : reply};
   };
   vm.runInNewContext(fs.readFileSync('rocknix/adult/network.js', 'utf8'), {
-    document, fetch, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {},
+    document, fetch, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {}, setInterval() { return 1; }, clearInterval() {},
     setTimeout(callback, delay) { timers.push({callback, delay}); }
   });
   return {
@@ -171,5 +171,17 @@ test('the app step can be skipped', async () => {
   state = {phone: 'joined', retry: false, complete: true};
   p.timers.shift().callback(); await settle(); await settle();
   p.elements.get('pair-skip').onclick();
+  assert.deepEqual(p.went, ['/']);
+});
+
+test('a phone that paired before the last step sends the screen straight to Cubby', async () => {
+  let state = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-5658;P:x;;'};
+  let paired = [{id: 'old', confirmed: true}];
+  const link = {beginPairing: async () => 'code', pairingAddress: code => code, pairings: () => paired, onChange: () => () => {}};
+  const p = page([[nearby]], action => action === 'finish' ? {finish: {internet: true, complete: true}} : state, link); await settle();
+  paired = [{id: 'old', confirmed: true}, {id: 'phone', confirmed: true}];   // while the Cubby was joining
+  state = {phone: 'joined', retry: false, complete: true, browser: true};
+  p.timers.shift().callback(); await settle(); await settle();
+  assert.equal(p.elements.get('pair').hidden, true);
   assert.deepEqual(p.went, ['/']);
 });
