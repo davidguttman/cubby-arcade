@@ -119,7 +119,7 @@
     if (!code) return false;
     const known = new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
     drawCode($('pair-code'), link.pairingAddress(code));
-    pairing = true; chrome(); message('Wi-Fi is connected. Finish on your phone.', 'ok');
+    pairing = true; chrome(); message('Wi-Fi is connected.', 'ok');
     stopPairing = link.onChange(() => { if (pairing && link.pairings().some(each => each.confirmed && !known.has(each.id))) { message('Phone paired. Starting Cubby…', 'ok'); leave(); } });
     return true;
   }

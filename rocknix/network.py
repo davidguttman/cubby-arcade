@@ -438,11 +438,12 @@ class PhoneSetup:
             return setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>' + retry)
         origin = self.link.split('/parents/')[0]
         return setup_page(
-            '<h1>Connecting your Cubby…</h1><p id="say">Keep this page open. It moves on by itself once your phone is back on your own Wi-Fi.</p>'
+            '<h1>Connecting your Cubby…</h1><p id="say">One more step: when this page closes, point your camera at your Cubby’s screen again. '
+            'It will show a new code for the Cubby app.</p>'
             '<a class="go" id="go" href="%s" hidden>Get the Cubby app</a>' % html.escape(self.link, True) + retry +
             '<script>(function(){var link=%s,probe=%s,tries=0;function look(){tries++;'
             'if(tries===10){document.getElementById("go").hidden=false;document.getElementById("say").textContent='
-            '"Still waiting for your phone to get back online. When it has, tap below.";}'
+            '"If your phone is back on your own Wi-Fi, you can also tap below.";}'
             'fetch(probe+"?"+Date.now(),{mode:"no-cors",cache:"no-store"}).then(function(){location.href=link;},function(){setTimeout(look,2000);});}'
             'setTimeout(look,4000);})();</script>' % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest')))
 
