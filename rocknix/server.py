@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 import secrets
 import signal
+import sys
 import tempfile
 import threading
 import time
@@ -634,7 +635,7 @@ class Handler(assets.Handler):
             self.json_response({'version': app_version(self.state)})
             return
         if path == '/api/update-attention':
-            self.json_response({'attention': update_attention(self.state)})
+            self.json_response({'attention': update_attention(self.state), **update_summary(self.state)})
             return
         if path == '/api/power-state':
             self.json_response({'busy': power_busy(self.state),
@@ -755,6 +756,16 @@ class Handler(assets.Handler):
             return
         if self.path == '/api/power':
             self.request_power()
+            return
+        if self.path == '/api/update-now':
+            # From the hub, for a paired phone's grown-up: the whole of check, download and apply.
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 16 or json.loads(self.rfile.read(size)) != {}:
+                    raise ValueError('Invalid request')
+                self.json_response({'accepted': start_update(self.state)})
+            except (ValueError, TypeError):
+                self.json_response({'error': 'invalid request'}, 400)
             return
         if self.path == '/api/device-name':
             try:
@@ -938,6 +949,63 @@ def update_attention(state):
         return state.updater.dispatch({'action': 'status'}).get('phase') in {'available', 'staged'}
     except (OSError, ValueError, TypeError):
         return False
+
+
+def update_summary(state):
+    """What is installed and what is on offer, for the hub to tell a paired phone. Never fails the hub."""
+    try:
+        said = state.updater.dispatch({'action': 'status'}) if state.updater else {}
+    except (OSError, ValueError, TypeError):
+        said = {}
+    installed, version, phase = said.get('installed'), said.get('version'), said.get('phase')
+    return {'installed': installed if isinstance(installed, str) else None,
+            'available': version if isinstance(version, str) and phase in {'available', 'downloading', 'staged'} and version != installed else None,
+            'phase': phase if isinstance(phase, str) else None, 'updating': bool(getattr(state, 'update_running', False))}
+
+
+def start_update(state, sleep=time.sleep, thread=threading.Thread):
+    """Check, download and apply in turn, as the updates page does with three presses. One at a time.
+    Nothing is applied under a game, an install or a Wi-Fi change: it waits a while for the Cubby
+    to be free and gives up quietly if it never is. The updater keeps every one of its own rules."""
+    with state.lock:
+        if not state.updater or getattr(state, 'update_running', False):
+            return False
+        state.update_running = True
+
+    def phase():
+        return state.updater.dispatch({'action': 'status'}).get('phase')
+
+    def work():
+        try:
+            if phase() in {'idle', 'error', None}:
+                state.updater.dispatch({'action': 'check'})
+            for _ in range(60):
+                if phase() != 'checking': break
+                sleep(2)
+            if phase() == 'available':
+                state.updater.dispatch({'action': 'download'})
+            for _ in range(450):
+                if phase() != 'downloading': break
+                sleep(2)
+            for _ in range(150):
+                if phase() != 'staged': return
+                with state.lock:
+                    installing = any(item.get('phase') in {'checking', 'downloading'} for item in state.status.values())
+                    free = not (installing or state.active_game or state.busy or state.network_busy)
+                    if free: state.busy = True
+                if free:
+                    try: state.updater.dispatch({'action': 'apply'})
+                    except Exception:
+                        with state.lock: state.busy = False
+                        raise
+                    return
+                sleep(4)
+        except Exception as error:  # the updates page still shows where things stand
+            print('Cubby update from a phone stopped:', type(error).__name__, file=sys.stderr)
+        finally:
+            with state.lock: state.update_running = False
+    thread(target=work, daemon=True).start()
+    return True
 
 
 def check_for_update(state):

@@ -48,6 +48,7 @@
     uninstall: id => request('/api/uninstall', {id}),
     power: mode => request('/api/power', {mode}),
     updateAttention: () => request('/api/update-attention'),
+    updateNow: () => request('/api/update-now', {}),
     version: () => request('/api/version'),
     onInstallState(fn) {
       listeners.add(fn);

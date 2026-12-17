@@ -15,7 +15,7 @@ from unittest.mock import patch
 from rocknix.network import NetworkError, Onboarding, Simulation
 from rocknix.updates import app_path
 from runtime import server as assets
-from rocknix.server import State, app_version, check_for_update, make_server, relay_system_events, update_attention
+from rocknix.server import State, app_version, check_for_update, make_server, relay_system_events, start_update, update_attention, update_summary
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,6 +143,45 @@ class UpdateWatchTests(unittest.TestCase):
         for phase, expected in (('available', True), ('staged', True), ('idle', False),
                                 ('error', False), ('rolled_back', False), ('trial', False)):
             self.assertIs(update_attention(self.state(phase)), expected)
+
+
+class PhoneUpdateTests(unittest.TestCase):
+    """A paired phone's grown-up asks for the update: the server walks the updater through it."""
+    class Updater:
+        def __init__(self, phase='idle', version=None): self.phase, self.version, self.asked = phase, version, []
+        def dispatch(self, request):
+            action = request['action']
+            if action != 'status': self.asked.append(action)
+            if action == 'check': self.phase, self.version = 'available', '0.68.0'
+            if action == 'download': self.phase = 'staged'
+            if action == 'apply': self.phase = 'trial'
+            return {'phase': self.phase, 'version': self.version, 'installed': '0.67.0'}
+
+    class Now:
+        def __init__(self, target, daemon): self.target = target
+        def start(self): self.target()
+
+    def state(self, updater):
+        import threading, types
+        return types.SimpleNamespace(lock=threading.Lock(), updater=updater, status={}, active_game=None, busy=False, network_busy=False)
+
+    def test_checks_downloads_and_applies_in_turn_and_says_what_is_installed_and_on_offer(self):
+        updater = self.Updater(); state = self.state(updater)
+        self.assertEqual(update_summary(state), {'installed': '0.67.0', 'available': None, 'phase': 'idle', 'updating': False})
+        self.assertTrue(start_update(state, sleep=lambda _: None, thread=self.Now))
+        self.assertEqual(updater.asked, ['check', 'download', 'apply'])
+        self.assertTrue(state.busy)   # as the updates page leaves it: nothing else starts under an apply
+        self.assertFalse(state.update_running)
+
+    def test_never_applies_under_a_game_and_one_run_at_a_time(self):
+        updater = self.Updater('staged', '0.68.0'); state = self.state(updater); state.active_game = 'trail-mix'
+        self.assertEqual(update_summary(state)['available'], '0.68.0')
+        self.assertTrue(start_update(state, sleep=lambda _: None, thread=self.Now))
+        self.assertEqual(updater.asked, [], 'waited for the game, then gave up without applying')
+        state.update_running = True
+        self.assertFalse(start_update(state, sleep=lambda _: None, thread=self.Now))
+        state.update_running = False; state.updater = None
+        self.assertFalse(start_update(state)); self.assertEqual(update_summary(state)['installed'], None)
 
 
 class RuntimeTests(unittest.TestCase):

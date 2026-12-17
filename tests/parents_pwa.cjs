@@ -83,7 +83,7 @@ async function companionPage(pairings = [], catalog = []) {
   const app=node('div'), accepted=[], answers=[], bridges=[], events={}; let changed;
   const CubbyCompanionHost={connect(win,options){bridges.push(options); return {close(){bridges.push('closed');}};}};
   const link={pairings:() => pairings,onChange(fn) {changed=fn;},async acceptPairing(code) { accepted.push(code); pairings.push({id:'second',name:'Second Cubby',confirmed:false,players:[]}); }};
-  const window={CubbyCompanionHost,addEventListener(type,fn){events[type]=fn;},document:{getElementById:() => app,createElement:node},location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt:() => answers.shift()};
+  const window={CubbyCompanionHost,addEventListener(type,fn){events[type]=fn;},document:{getElementById:() => app,createElement:node},location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt:() => answers.shift(),confirm:() => true};
   vm.runInNewContext(read('parents/pairing.js').toString(),{window,URL,URLSearchParams,navigator:{userAgent:'iPhone'}});
   vm.runInNewContext(read('parents/parents.js').toString(),{window,setTimeout:() => 1,clearTimeout(){},fetch:async () => { throw Error('Dashboard must not fetch public catalogs'); }});
   await new Promise(resolve => setImmediate(resolve));
@@ -318,4 +318,20 @@ test('games from the Cubby\'s Store are added from its page: the phone asks, the
   const old = await companionPage([{id:'o',name:'Old',confirmed:true,connected:true,players:[],games:[],companions:[],settings:{name:'Old'}}]);
   (await old.link).settings = {send() {}}; old.change();
   assert.ok(!old.all().some(n => n.textContent === 'Add games'));
+});
+
+test('a Cubby\'s version shows on its page and a newer one is installed from there', async () => {
+  const sent = [], cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:[],companions:[],settingsDone:[],settings:{update:{installed:'0.67.0',available:null}}};
+  const p = await companionPage([cubby]); (await p.link).settings = {send(body, to) { sent.push([body, to]); return 'm'; }}; p.change();
+  const text = () => p.all().map(n => n.textContent).filter(Boolean);
+  assert.ok(text().includes('Version 0.67.0')); assert.ok(text().includes('Up to date ✓'));
+  cubby.settings.update.available = '0.68.0'; p.change();
+  const go = p.all().find(n => n.tag === 'button' && n.textContent === 'Update to 0.68.0'); assert.ok(go);
+  go.listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{update:{}},{to:'room'}]]);
+  assert.ok(text().includes('Updating…')); assert.ok(!p.all().some(n => n.textContent === 'Update to 0.68.0'), 'not asked twice');
+  cubby.settings.update = {installed:'0.68.0',available:null}; p.change();
+  assert.ok(text().includes('Version 0.68.0')); assert.ok(text().includes('Up to date ✓'));
+  cubby.settings.update = {installed:'<b>x</b>',available:'0.69.0'}; p.change();
+  assert.ok(!p.all().some(n => n.textContent === 'Cubby software'), 'a version that is not a version is not shown');
 });

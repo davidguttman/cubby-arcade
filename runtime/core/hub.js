@@ -305,7 +305,7 @@ function mount(host){
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
   // from behind the question. Changes wait on the line until this hub is the page showing.
-  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{})}));link.settings.onMessage(message=>phoneSetting(message.body));
+  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{}),...(updateInfo&&platform.updateNow?{update:updateInfo}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
    // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
    // computer): hand it over each time the hub opens, so a host that lost it has it again.
    if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
@@ -326,6 +326,8 @@ function mount(host){
   const job=phoneWork.then(async()=>{
    // A game from this Store, asked for from the phone: the same install as pressing download here.
    // It is not waited on; the phone follows it in the announcements, which carry each game's state.
+   // This Cubby's own software, asked for from the phone: check, download and install, as the updates page does.
+   if(body?.update&&typeof body.update==='object'){if(!disposed&&platform.updateNow)try{await platform.updateNow();await refreshNotice();}catch{}return;}
    const wanted=body?.install;
    if(wanted&&typeof wanted==='object'){
     const id=wanted.id,busy=['checking','downloading','verifying','pending'];
@@ -972,7 +974,9 @@ function mount(host){
  // A quiet badge for adults: gear tab, then the tile that needs attention.
  let notice=false,noticeTimer=null;
  function showNotice(){for(const target of [tabs.options,options.querySelector('[data-notice]')]){target?.classList.toggle('has-notice',notice);if(notice)target?.setAttribute('aria-description','Update available');else target?.removeAttribute('aria-description');}}
- async function refreshNotice(){try{notice=!!(await platform.updateAttention()).attention;}catch{notice=false;}if(!disposed)showNotice();}
+ // The same answer also says which version is here and which is on offer: a paired phone is told, and may ask for it.
+ let updateInfo=null;
+ async function refreshNotice(){try{const said=await platform.updateAttention();notice=!!said.attention;const before=JSON.stringify(updateInfo);updateInfo=typeof said.installed==='string'?{installed:said.installed.slice(0,40),available:typeof said.available==='string'?said.available.slice(0,40):null,updating:!!said.updating}:null;if(JSON.stringify(updateInfo)!==before)link?.announce?.();}catch{notice=false;}if(!disposed)showNotice();}
  if(platform.updateAttention){refreshNotice();noticeTimer=win.setInterval(refreshNotice,60000);}
  let appVersion='';
  function showVersion(){if(!settingsUnlocked||!appVersion||options.querySelector('.app-version'))return;element(options,'span','app-version').textContent=appVersion;}

@@ -328,6 +328,26 @@
       }
     }
   }
+  // The Cubby's own software: which version it runs, and a newer one installed from here. The Cubby
+  // says both; this phone only asks, and the Cubby's updater does the rest by its own rules.
+  const updating = new Map();   // cubby -> the version it had when this phone asked
+  function software(link, cubby, page) {
+    const told = cubby.settings?.update;
+    if (!told || typeof told.installed !== 'string' || !/^[0-9A-Za-z.+-]{1,40}$/.test(told.installed)) return;
+    const next = typeof told.available === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(told.available) ? told.available : null;
+    if (updating.has(cubby.id) && updating.get(cubby.id) !== told.installed) updating.delete(cubby.id);   // it restarted on the new one
+    const card = add(page, 'section', '', 'card software'); add(card, 'h2', 'Cubby software');
+    const line = add(card, 'div', '', 'software-line'); add(line, 'span', 'Version ' + told.installed, 'software-version');
+    if (updating.has(cubby.id) || told.updating) { add(line, 'span', 'Updating…', 'offer-state busy'); add(card, 'p', 'The Cubby downloads the update, then restarts by itself. This takes a few minutes.', 'hint'); return; }
+    if (!next) { add(line, 'span', 'Up to date ✓', 'offer-state done'); return; }
+    const go = add(line, 'button', 'Update to ' + next, 'offer-add'); go.type = 'button';
+    add(card, 'p', cubby.connected ? 'The Cubby restarts when it installs. It waits for a game to finish first.' : 'This Cubby is off or out of reach. It updates when it’s next on its home screen.', 'hint');
+    go.addEventListener('click', () => {
+      if (!win.confirm('Update ' + called(cubby) + ' to ' + next + '? It restarts when the update is installed.')) return;
+      try { link.settings.send({update: {}}, {to: cubby.id}); updating.set(cubby.id, told.installed); } catch (_) {}
+      render(link);
+    });
+  }
   function cubbyPage(link, cubby, many) {
     app.replaceChildren();
     const bar = add(app, 'div', '', 'page-bar');
@@ -369,6 +389,7 @@
         }
       }
       addGames(link, cubby, page);
+      software(link, cubby, page);
       // The Cubby's own settings it lets a paired phone change. An older Cubby says none.
       const canFeed = win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length, untold = win.HandheldGameFeeds && link.settings && !cubby.settings;
       const settings = canFeed || untold ? add(page, 'section', '', 'card') : null; if (settings) add(settings, 'h2', 'Settings', 'settings-head');

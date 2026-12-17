@@ -54,6 +54,7 @@ button.setting{display:flex;width:100%;justify-content:space-between;align-items
 .offer-title{flex:1;min-width:0;font-weight:700;font-size:16px}
 .offer-state{flex:none;font-size:14px;font-weight:700;color:var(--soft);padding-right:8px}.offer-state.done{color:var(--good)}.offer-state.busy{color:var(--honey)}
 button.offer-add{flex:none;min-height:40px;padding:6px 18px;border-radius:999px}
+.software-line{display:flex;align-items:center;justify-content:space-between;gap:12px}.software-version{font-weight:700}
 button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-size:15px}
 
 /* The guide a new Cubby's first code opens */

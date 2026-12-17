@@ -1216,3 +1216,15 @@ test('a paired phone is told this Store and can have a game from it installed, a
  assert.deepEqual(installs,['trail-mix']);
  assert.ok(announced>0,'the phone hears how it went');
 });
+
+test('a paired phone is told this Cubby\'s version and can ask it to update',async()=>{
+ let provider=null,heard=null,asked=0,said={attention:true,installed:'0.67.0',available:'0.68.0',updating:false};
+ const link={setGamesProvider(){},setSettingsProvider(fn){provider=fn;},settings:{onMessage(fn){heard=fn;}},announce(){},pairings:()=>[],onChange:()=>()=>{}};
+ mountedHub([],[],{}, {feedSettings:async()=>({players:{}}),setPlayerFeeds:async()=>({}),updateAttention:async()=>said,updateNow:async()=>{asked++;}},{CubbyLink:{ready:Promise.resolve(link)},setInterval:()=>1,clearInterval(){}});
+ await settle();await settle();
+ assert.deepEqual(JSON.parse(JSON.stringify((await provider()).update)),{installed:'0.67.0',available:'0.68.0',updating:false});
+ await heard({body:{update:{}}});
+ assert.equal(asked,1);
+ await heard({body:{update:'yes'}});
+ assert.equal(asked,1,'only a well-formed request');
+});

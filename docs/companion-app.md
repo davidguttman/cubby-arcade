@@ -98,6 +98,18 @@ phone follows the game's state in the announcements that come after. Like every 
 it is taken when the Cubby is on its home screen. A Cubby from before this tells no
 `store`, and its page shows no such section.
 
+## Updating a Cubby from the phone
+
+A Cubby's page shows **Cubby software**: the version it runs and, when there is a newer
+one, a button to install it. The handheld's server says both in its update-attention
+answer (`installed`, `available`), the hub passes them on in its settings (`update`), and
+the phone sends `{update: {}}` on `link.settings`. The hub asks its host
+(`platform.updateNow`, `/api/update-now` on the handheld), which walks the updater through
+check, download and apply as the updates page does with three presses (`start_update` in
+`rocknix/server.py`). The updater keeps all of its own rules; nothing is applied under a
+game, an install or a Wi-Fi change. A Cubby from before this tells no `update`, and its
+page shows no such section.
+
 ## Embedded game SDK
 
 The vendored SDK sets `window.CubbyLink` and a message-size constant in
