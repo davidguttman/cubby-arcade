@@ -3,6 +3,20 @@
 The phone companion lives at `https://play.cubbyarcade.com/parents/`. It is a separate
 installable web app, not the wordless player at `/play/`.
 
+## Two levels
+
+The app opens on the list of this phone's Cubbies. Each Cubby has its own page: its
+players, its games' grown-up controls, its settings, and Forget. A phone with one Cubby
+opens on that Cubby; the list is one tap back, and is where another Cubby is added.
+
+A new Cubby's first screen shows a code whose link carries `setup=1`. It opens that
+Cubby's own page before the Cubby has ever been online: the page is the setup guide
+(this phone is linked; press START on the Cubby for the Wi-Fi code; come back here), and
+it turns into the Cubby's ordinary page by itself once the Cubby is online. Such a
+pairing waits a day for the Cubby (`keep` in `link.js`), not the usual ten minutes, on
+both sides. A phone that already looks after other Cubbies lands on the new one's page
+all the same.
+
 ## Ownership and discovery
 
 This is only Cubby's generic pairing/device dashboard. Each **game** owns its

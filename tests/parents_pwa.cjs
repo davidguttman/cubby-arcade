@@ -88,11 +88,16 @@ async function companionPage(pairings = [], catalog = []) {
   vm.runInNewContext(read('parents/parents.js').toString(),{window,setTimeout:() => 1,clearTimeout(){},fetch:async () => { throw Error('Dashboard must not fetch public catalogs'); }});
   await new Promise(resolve => setImmediate(resolve));
   const all = (parent=app) => [parent,...parent.children.flatMap(child => all(child))];
-  return {app,all,accepted,answers,pairings,bridges,events,change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
+  // The app has two levels: the list of Cubbies, and one Cubby's own page.
+  const visit = name => all().find(n => n.className==='cubby-row' && all(n).some(c => c.textContent===name)).listeners.click();
+  const back = () => all().find(n => n.className==='page-back').listeners.click();
+  return {app,all,accepted,answers,pairings,bridges,events,visit,back,change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
 }
 test('paste action adds a second Cubby and invalid input keeps existing pairings visible', async () => {
   const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
-  assert.ok(p.paste(),'paired view offers pairing another Cubby');
+  assert.ok(!p.paste(),'a phone with one Cubby opens on that Cubby');
+  p.back();
+  assert.ok(p.paste(),'the list of Cubbies offers pairing another');
   p.answers.push('https://cubbyarcade.com/parents/#pair='+'a'.repeat(22));
   await p.paste().listeners.click();
   assert.deepEqual(p.accepted,['a'.repeat(22)]);
@@ -119,14 +124,18 @@ test('game-owned companions come from installed manifests, without public catalo
     {id:'old-room',name:'Older Cubby',confirmed:true,connected:true,players:[]}
   ], [{id:'good-bribes-only',title:'Good Bribes Only',artwork:'coin.png',parents:'https://game.example/parent/'},
       {id:'uninstalled',title:'Uninstalled',artwork:'other.png',parents:'https://game.example/parent/'}]);
-  const cards=p.app.children.filter(n=>n.className==='card');
-  const anchors = card => p.all(card).filter(n=>n.tag==='button' && n.className==='game');
-  assert.equal(anchors(cards[0]).length,1);
-  assert.equal(anchors(cards[0])[0].href,undefined,'game controls do not navigate away from the installed app');
-  assert.equal(anchors(cards[1]).length,0);
-  assert.ok(p.all(cards[1]).some(n=>n.textContent==='No installed games with grown-up controls.'));
-  assert.equal(anchors(cards[2]).length,0);
-  assert.ok(p.all(cards[2]).some(n=>n.textContent.includes('update Cubby')));
+  const anchors = () => p.all().filter(n=>n.tag==='button' && n.className==='game');
+  assert.equal(p.all().filter(n=>n.className==='cubby-row').length,3,'the top level lists every Cubby');
+  assert.equal(anchors().length,0,'games live on each Cubby\'s own page');
+  p.visit('Lex');
+  assert.equal(anchors().length,1);
+  assert.equal(anchors()[0].href,undefined,'game controls do not navigate away from the installed app');
+  p.back(); p.visit('Fox');
+  assert.equal(anchors().length,0);
+  assert.ok(p.all().some(n=>n.textContent==='No installed games with grown-up controls.'));
+  p.back(); p.visit('Older Cubby');
+  assert.equal(anchors().length,0);
+  assert.ok(p.all().some(n=>n.textContent.includes('update Cubby')));
   assert.ok(!p.all().some(n=>n.textContent==='Uninstalled'));
 });
 
@@ -134,13 +143,15 @@ test('game-owned companions come from installed manifests, without public catalo
 test('game controls open within the parent app using its existing link; live changes retain the frame and back restores discovery', async () => {
   const p=await companionPage([{id:'one',name:'Kitchen',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://publisher.example/controls/',title:'Controls'}}]},
     {id:'two',name:'Bedroom',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://other.example/controls/'}}]}]);
+  p.visit('Kitchen');
   const tile=p.all().find(n=>n.className==='game');tile.listeners.click();
   const frame=p.all().find(n=>n.tag==='iframe');assert.equal(frame.src,'https://publisher.example/controls/');
   assert.equal(p.bridges.length,1);assert.equal(p.bridges[0].peer,'one');assert.equal(p.bridges[0].game,'custom-game');
   p.change();assert.equal(p.all().find(n=>n.tag==='iframe'),frame,'connection announcements must not reset game edits');
   assert.equal(p.accepted.length,0,'opening controls does not accept a second pairing');
   p.all().find(n=>n.className==='companion-back').listeners.click();
-  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,2);
+  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,1,'back on that Cubby\'s page');
+  assert.ok(p.all().some(n=>n.textContent==='Kitchen'));
 });
 // The page as a phone runs it, with the hooks a resumed app fires.
 async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}, linkExtra = {}, prompt} = {}) {
@@ -218,4 +229,17 @@ test('naming a Cubby tells the Cubby when it can keep a name, and only this phon
   // The Cubby has said the name back: this phone lets go of its own copy without being asked.
   r = await rename({name:"Fox's Buddy",ownName:"Fox's Buddy",label:"Fox's Buddy",settings:{feeds,name:"Fox's Buddy"}}, null);
   assert.deepEqual(r.before, [['first', '']]);
+});
+
+test('a new Cubby\'s first code opens that Cubby\'s own setup page, also on a phone that already has others', async () => {
+  const fresh = {id:'new-room',name:null,confirmed:false,setup:true,players:[]};
+  const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,connected:true,players:[]}, fresh]);
+  assert.equal(p.all().filter(n=>n.className==='cubby-row').length,2);
+  assert.ok(p.all().some(n=>n.textContent==='Setting up'));
+  p.visit('New Cubby');
+  assert.ok(p.all().some(n=>/START button/.test(n.textContent)),'the guide says how to reach the Wi-Fi screen');
+  assert.ok(p.all().some(n=>n.textContent==='Waiting for your Cubby to get online…'));
+  Object.assign(fresh,{confirmed:true,connected:true,name:'Indigo',games:[],companions:[]}); p.change();
+  assert.ok(!p.all().some(n=>/START button/.test(n.textContent)),'the page turns into the Cubby once it is online');
+  assert.ok(p.all().some(n=>n.textContent==='Indigo')); assert.ok(p.all().some(n=>n.textContent==='Online'));
 });
