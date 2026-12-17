@@ -16,6 +16,22 @@
     if (!note) { const steps = add(card, 'ol'); for (const step of ['On the Cubby, open the gear tab and answer the question.', 'Choose Phones, then Add a phone.', 'Point this phone’s camera at the code.']) add(steps, 'li', step); }
     pairingAction(card);
   }
+  // A new Cubby's first screen sent this phone here before the Cubby has Wi-Fi. This is the guide to
+  // the rest of setup, and the page the Cubby appears on once it is online.
+  function welcome(card) {
+    add(card, 'h2', 'Welcome to Cubby');
+    add(card, 'p', 'This phone is now linked to your new Cubby. Two steps left:');
+    const steps = add(card, 'ol', '', 'welcome-steps');
+    for (const [title, text] of [
+      ['Put your Cubby on Wi-Fi', 'On the Cubby, press Next. It shows a new code. Point this phone’s camera at it, pick your Wi-Fi and type the password.'],
+      ['Come back to this page', 'When your Cubby is online it shows up right here, and you can manage it from this phone.']]) {
+      const li = add(steps, 'li'); add(li, 'strong', title); add(li, 'span', text);
+    }
+    add(card, 'p', 'Waiting for your Cubby to get online…', 'hint waiting');
+    add(card, 'h2', 'What this page is for');
+    add(card, 'p', 'It’s your side of Cubby: the games you make with your own agent, each game’s grown-up controls, and Cubby’s settings. Keep it: add it to your home screen below.');
+    const guide = add(card, 'a', 'How to make a game for Cubby ›', 'guide-link'); guide.href = 'https://play.cubbyarcade.com/docs/game-authoring.md'; guide.target = '_blank'; guide.rel = 'noopener';
+  }
   // The same action adds a first or another Cubby without hiding known devices.
   function pairingAction(parent) {
     const paste = add(parent, 'button', 'Paste pairing link', 'paste-pairing'); paste.type = 'button';
@@ -253,7 +269,8 @@
         if (typeof cubby.settings?.name === 'string' && link.settings) try { link.settings.send({name: {value: name}}, {to: cubby.id}); } catch (_) {}
         link.renamePairing(cubby.id, name === (cubby.ownName || '') ? '' : name);
       });
-      add(top, 'span', cubby.connected ? 'Connected' : cubby.confirmed ? 'Not in reach' : 'Pairing…', 'state' + (cubby.connected ? ' on' : ''));
+      add(top, 'span', cubby.connected ? 'Connected' : cubby.confirmed ? 'Not in reach' : cubby.setup ? 'Setting up' : 'Pairing…', 'state' + (cubby.connected ? ' on' : ''));
+      if (!cubby.confirmed && cubby.setup) { welcome(card); continue; }
       if (!cubby.confirmed) { add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); continue; }
       const players = add(card, 'ul', '', 'players');
       for (const player of cubby.players) { const li = add(players, 'li'); add(li, 'span', FACES[player.avatar] || '🙂', 'face'); add(li, 'span', player.name); }
@@ -315,7 +332,7 @@
   else win.CubbyLink.ready.then(async link => {
     if (!link) return unpaired(win.CubbyPairingCode ? 'That code couldn’t be used. Open Add a phone on the Cubby again and scan the new code.' : 'This browser can’t connect to a Cubby. Try the phone’s own browser.');
     link.onChange(() => render(link));
-    if (win.CubbyPairingCode) { try { await link.acceptPairing(win.CubbyPairingCode); } catch (_) {} }
+    if (win.CubbyPairingCode) { try { await link.acceptPairing(win.CubbyPairingCode, win.CubbyPairingSetup ? {keep: true} : undefined); } catch (_) {} }
     render(link);
   });
 })(window);

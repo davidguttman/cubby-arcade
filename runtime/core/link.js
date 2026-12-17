@@ -27,6 +27,8 @@
   const DEFAULT_COMPANION = 'https://play.cubbyarcade.com/parents/';
   const MAX_MESSAGE = 180000, MAX_HELD = 200, SEEN_IDS = 300;
   const PENDING_PAIRING_MS = 10 * 60 * 1000, NEGOTIATION_MS = 15000;
+  // First-time setup pairs a phone before the Cubby has ever been online, so that code waits a day, not ten minutes.
+  const SETUP_PAIRING_MS = 24 * 60 * 60 * 1000;
   const GAME_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   // Cubby's own settings ride the same held line as games' messages, under a name no
   // game can have: no game channel, and no game's page on the phone, can ever reach it.
@@ -135,13 +137,13 @@
     // `label` is what this device's owner calls the other one; `name` is what it calls itself.
     function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, label: item.label || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
       // A Cubby's own settings as it last told them, and which of this phone's changes it has dealt with.
-      settings: item.settings || null, settingsDone: Array.isArray(item.done) ? [...item.done] : [], since: item.created}; }
+      settings: item.settings || null, settingsDone: Array.isArray(item.done) ? [...item.done] : [], since: item.created, setup: !!item.keep}; }
     // One thing at a time: events from the transport and calls from the page share state.
     function queue(job) { const run = work.then(job, job); work = run.catch(() => {}); return run; }
 
     function expirePending() {
       const before = state.pairings.length;
-      state.pairings = state.pairings.filter(item => item.confirmed || now() - item.created < PENDING_PAIRING_MS);
+      state.pairings = state.pairings.filter(item => item.confirmed || now() - item.created < (item.keep ? SETUP_PAIRING_MS : PENDING_PAIRING_MS));
       return state.pairings.length !== before;
     }
     function rooms() { return transport.setRooms(state.id, state.pairings.map(item => item.room)); }
@@ -314,20 +316,20 @@
       pairingAddress(code) { return (options.companion || DEFAULT_COMPANION) + '#pair=' + code + (options.relay && options.relay !== DEFAULT_RELAY ? '&relay=' + encodeURIComponent(options.relay) : ''); },
       onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
       /* Cubby: a fresh code for a phone to scan. Any earlier unscanned code stops working. */
-      beginPairing() {
+      beginPairing(options) {
         return queue(async () => {
           load(); const code = crypto.newCode();
           state.pairings = state.pairings.filter(item => item.confirmed);
-          state.pairings.push({room: await crypto.room(code), code, role: role === 'cubby' ? 'parent' : 'cubby', created: now()});
+          state.pairings.push({room: await crypto.room(code), code, role: role === 'cubby' ? 'parent' : 'cubby', created: now(), ...(options?.keep ? {keep: true} : {})});
           save(); await rooms(); return code;
         });
       },
       /* The scanning side: join with the code it was shown. */
-      acceptPairing(code) {
+      acceptPairing(code, options) {
         return queue(async () => {
           if (!validCode(code)) throw Error('Invalid pairing code');
           load(); const room = await crypto.room(code);
-          if (!pairing(room)) { state.pairings.push({room, code, role: role === 'parent' ? 'cubby' : 'parent', created: now()}); save(); await rooms(); }
+          if (!pairing(room)) { state.pairings.push({room, code, role: role === 'parent' ? 'cubby' : 'parent', created: now(), ...(options?.keep ? {keep: true} : {})}); save(); await rooms(); }
           return room;
         });
       },

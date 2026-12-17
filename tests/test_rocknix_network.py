@@ -267,79 +267,6 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertTrue(self.manager.complete)
         self.assertEqual(self.radio.tried, ['02:00:00:00:00:01'])
 
-    def test_only_a_cubby_app_link_is_ever_handed_to_the_phone(self):
-        self.phone.start()
-        good = 'https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22
-        self.manager.dispatch({'action': 'phone-link', 'link': good})
-        self.assertTrue(self.radio.hosting)  # offering the link does not stop hosting
-        page = self.phone.finish_page().decode()
-        self.assertIn('href="%s"' % good, page)
-        self.assertIn('var link="%s"' % good, page)  # goes there by itself once the phone is online
-        self.assertIn('"https://play.cubbyarcade.com/parents/manifest.webmanifest"', page)
-        for bad in ('javascript:alert(1)', 'https://evil.example/#pair=' + 'A' * 22, good + '"><script>', 'http://play.cubbyarcade.com/parents/#pair=' + 'A' * 22, 5):
-            with self.assertRaises(network.NetworkError):
-                self.manager.dispatch({'action': 'phone-link', 'link': bad})
-        self.manager.dispatch({'action': 'phone-stop'})
-        self.assertEqual(self.phone.link, '')
-
-    def test_with_an_app_link_the_cubby_holds_its_network_until_the_phones_browser_says_go(self):
-        import urllib.request
-        self.phone.start()
-        self.phone.HOLD = 600
-        self.phone.offer('https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22)
-        server = network.SetupServer(('127.0.0.1', 0), network.SetupHandler)
-        server.setup = self.phone
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
-        base = 'http://127.0.0.1:%d' % server.server_port
-        ask = lambda path, data=None: urllib.request.urlopen(base + path, data=data, timeout=5)
-        self.assertIn(b'Pick your home Wi-Fi', ask('/hotspot-detect.html').read())      # asked to sign in
-        self.assertIn(b'/finish">Continue</a>', ask('/join', b'ssid=Home&password=correct+horse').read())
-        self.assertTrue(self.radio.hosting)                                               # still up: the phone has not left its sign-in window
-        self.assertEqual(self.phone.describe()['phone'], 'hosting')
-        self.assertEqual(ask('/hotspot-detect.html').read(), b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>')
-        self.assertEqual(ask('/generate_204').status, 204)
-        self.assertIn(b'Continue', ask('/').read())                                       # a reload never shows the form again
-        page = ask('/finish').read()
-        self.assertIn(b'fetch("/go"', page)
-        self.assertIn(b'id="go" href="https://play.cubbyarcade.com/parents/#pair=', page)
-        self.assertIn(b'" hidden>Open the Cubby app</a>', page)  # the button only shows if the page cannot move on by itself
-        self.assertTrue(self.radio.hosting)
-        ask('/go', b'x')                                                                  # the browser's page is ready
-        for _ in range(500):
-            if self.phone.state == 'joined': break
-            time.sleep(.01)
-        self.assertEqual(self.phone.state, 'joined')
-        self.assertFalse(self.radio.hosting)
-        self.assertTrue(self.manager.complete)
-
-    def test_an_android_phone_is_not_kept_waiting_for_a_browser_it_cannot_reach(self):
-        import urllib.request
-        self.phone.start()
-        self.phone.HOLD = 600
-        self.phone.offer('https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22)
-        server = network.SetupServer(('127.0.0.1', 0), network.SetupHandler)
-        server.setup = self.phone
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
-        request = urllib.request.Request('http://127.0.0.1:%d/join' % server.server_port, data=b'ssid=Home&password=correct+horse',
-                                         headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 16; Pixel; wv) Chrome/140 Mobile Safari/537.36'})
-        self.assertIn('One more scan'.encode(), urllib.request.urlopen(request, timeout=5).read())
-        for _ in range(800):
-            if self.phone.state == 'joined': break
-            time.sleep(.01)
-        self.assertEqual(self.phone.state, 'joined')
-
-    def test_a_phone_that_never_reaches_its_browser_does_not_hold_setup_up(self):
-        self.phone.start()
-        self.phone.HOLD = .05
-        self.phone.offer('https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22)
-        self.assertTrue(self.phone.chosen('Home', 'correct horse', '10.42.0.10', delay=0))
-        for _ in range(500):
-            if self.phone.state == 'joined': break
-            time.sleep(.01)
-        self.assertEqual(self.phone.state, 'joined')
-
     def test_a_wrong_password_brings_the_setup_network_back_saying_so(self):
         self.phone.start()
         self.phone.join('Home', 'wrong', 0, sleep=lambda _: None)
@@ -381,7 +308,7 @@ class PhoneSetupTests(unittest.TestCase):
         with patch.object(self.phone, 'chosen', return_value=True) as chosen:
             with urllib.request.urlopen(base + '/join', data=b'ssid=Home&password=a+b%26c', timeout=5) as reply:
                 self.assertIn('Joining'.encode(), reply.read())
-        chosen.assert_called_once_with('Home', 'a b&c', '127.0.0.1', leaves=True)
+        chosen.assert_called_once_with('Home', 'a b&c')
         with urllib.request.urlopen(base + '/join', data=b'x' * 4000, timeout=5) as reply:
             self.assertIn(b'Pick your home Wi-Fi', reply.read())
 

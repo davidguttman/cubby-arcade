@@ -18,6 +18,8 @@
     return {code: pair, relay: via};
   };
   win.CubbyPairingCode = code || null;
+  // From a new Cubby's first screen: it has never been online, so this pairing waits for it.
+  win.CubbyPairingSetup = !!code && params.get('setup') === '1';
   let own = null; try { own = win.localStorage.getItem('cubby:parent-link:name'); } catch (_) {}
   win.CubbyLinkOptions = {role: 'parent', name: own || name};   // link.js reads the stored name too, for game pages
 })(window);

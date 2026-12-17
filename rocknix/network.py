@@ -37,8 +37,6 @@ BOOT_SCREEN_BUNDLE = 'runtime/native/rg353v/boot-screen'
 BOOT_SCREEN_UNIT = 'cubby-boot-screen.service'
 # Wi-Fi from a phone: the Cubby hosts this network for as long as setup takes.
 SETUP_PROFILE, SETUP_ADDRESS = 'cubby-phone-setup', '10.42.0.1'
-# The one kind of link the sign-in page will show: Cubby's grown-ups app, with a pairing code.
-APP_LINK = re.compile(r'https://[a-z0-9.-]{1,100}/parents/#pair=[A-Za-z0-9_-]{22}(?:&relay=[A-Za-z0-9%._:-]{1,150})?')
 
 
 def setup_ssid(hostname=None):
@@ -311,31 +309,33 @@ def setup_page(body):
             '.net{display:flex;align-items:center;gap:12px;background:#2e2248;border-radius:14px;padding:14px 16px;margin:0 0 8px}'
             '.net input{width:20px;height:20px;accent-color:#ffc94d}.net small{margin-left:auto;color:#cdbfe6}'
             'input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:14px 16px;border-radius:14px;border:0;margin:12px 0}'
-            'a.go{display:block;text-align:center;text-decoration:none;margin:0 0 20px}'
-            'button,a.go{width:100%;box-sizing:border-box;font:inherit;font-weight:700;padding:16px;border:0;border-radius:14px;background:#ffc94d;color:#3a2410}</style><main>'
+            'button{width:100%;font:inherit;font-weight:700;padding:16px;border:0;border-radius:14px;background:#ffc94d;color:#3a2410}</style><main>'
             + body + '</main></html>').encode()
 
 
 class PhoneSetup:
-    """A grown-up sets up Wi-Fi from their phone instead of the controller.
+    """A grown-up puts the Cubby on Wi-Fi from their phone instead of the controller.
 
     The Cubby looks for networks, then hosts its own for a while; its screen shows a
     code that joins a phone to it. Every web address on that network opens one page:
     pick the home network, type its password. The Cubby then stops hosting and joins
     with the same `connect` the controller uses. A wrong password brings the setup
     network back, saying so. The password is held only for that one attempt.
+
+    The phone shows that page in a small sign-in window which closes when this network
+    goes. That is fine: pairing with Cubby's app is a separate step on the Cubby's first
+    screen, in the phone's real browser, before or after this one.
     """
     def __init__(self, onboarding):
         self.onboarding, self.adapter = onboarding, onboarding.adapter
         self.state, self.error, self.password, self.networks = 'off', False, '', []
         self.ssid = setup_ssid()
-        self.link, self.pending, self.cleared, self.browser = '', None, set(), False
         self.server = self.names = None
         self.guard = threading.Lock()
 
     def describe(self):
         # Never a key called 'error': the client on the other side of the socket reads that as a failed request.
-        result = {'phone': self.state, 'retry': self.error, 'app': bool(self.link), 'held': bool(self.pending), 'browser': self.browser, 'complete': self.onboarding.complete,
+        result = {'phone': self.state, 'retry': self.error, 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
         if self.state == 'hosting':
             result.update(ssid=self.ssid, code='WIFI:T:WPA;S:%s;P:%s;;' % (self.ssid, self.password))
@@ -358,8 +358,6 @@ class PhoneSetup:
             return self.describe()
 
     def host(self):
-        self.browser = False
-        self.cleared.clear()  # a phone that comes back after a wrong password is asked again
         address = self.adapter.host(self.password, ssid=self.ssid)
         if address:
             try:
@@ -423,77 +421,18 @@ class PhoneSetup:
                           + '<input type="text" name="password" placeholder="Wi-Fi password" autocapitalize="off" autocorrect="off" '
                           'autocomplete="off" spellcheck="false" maxlength="64"><button>Connect</button></form>')
 
-    def offer(self, link):
-        """The screen's pairing link, for the phone to open once it is back online: one scan does both."""
-        if not isinstance(link, str) or not APP_LINK.fullmatch(link):
-            raise NetworkError('invalid_request')
-        self.link = link
-        return self.describe()
-
-    # A phone shows the setup page in a small sign-in window that it throws away when the
-    # network goes. So the Cubby holds its network up after the form is in, tells the phone
-    # the network is now fine (which lets a link leave that window for the real browser),
-    # and only joins the home Wi-Fi once a page in the real browser says it is ready. That
-    # page survives the change of network and goes on to Cubby's app by itself.
-    HOLD = 45  # seconds to wait for the phone's browser before joining anyway
-
-    def retry_note(self):
-        return ('<p>If your Cubby shows its code again, the password didn’t work: join <b>' + html.escape(self.ssid)
-                + '</b> again and retry.</p>')
-
     def joining_page(self):
-        """After the form, with no app link to hand over: nothing more for the phone to do."""
-        return setup_page('<h1>Joining…</h1><p>This page is about to close, and your phone will go back to its own Wi-Fi.</p>'
-                          '<p><b>One more scan:</b> point your camera at your Cubby’s screen again for the Cubby app.</p>' + self.retry_note())
+        return setup_page('<h1>Joining…</h1><p>This window is about to close, and your phone will go back to its own Wi-Fi.</p>'
+                          '<p>Watch your Cubby’s screen. If it shows its Wi-Fi code again, the password didn’t work: join <b>'
+                          + html.escape(self.ssid) + '</b> again and retry.</p>')
 
-    def leave_page(self):
-        """After the form, inside the phone's sign-in window: one press takes it to the real browser."""
-        return setup_page('<h1>Got it.</h1><p>One more press to finish in your browser.</p>'
-                          '<a class="go" href="http://%s/finish">Continue</a>' % SETUP_ADDRESS)
-
-    def finish_page(self):
-        """In the phone's real browser. Tells the Cubby to go, waits to be online, then opens the app."""
-        if not self.link:
-            return self.joining_page()
-        origin = self.link.split('/parents/')[0]
-        # One thing on the page at a time: first only "wait", and the button only replaces it
-        # if the page has not managed to move on by itself.
-        return setup_page(
-            '<h1 id="head">Connecting your Cubby…</h1><p id="say">This takes about a minute. Stay on this page: it opens the Cubby app by itself.</p>'
-            '<a class="go" id="go" href="%s" hidden>Open the Cubby app</a>' % html.escape(self.link, True) +
-            '<script>(function(){var link=%s,probe=%s,icon=%s,tries=0,gone=false;'
-            'function leave(){if(!gone){gone=true;location.href=link;}}'
-            'function look(){if(gone)return;tries++;'
-            'if(tries===20){document.getElementById("head").textContent="Almost done";document.getElementById("say").textContent='
-            '"Your Cubby should be online now. Tap below to finish.";document.getElementById("go").hidden=false;}'
-            'var picture=new Image();picture.onload=leave;picture.src=icon+"?"+Date.now();'
-            'fetch(probe+"?"+Date.now(),{mode:"no-cors",cache:"no-store"}).then(leave,function(){setTimeout(look,2000);});}'
-            'fetch("/go",{method:"POST",cache:"no-store"}).then(function(){},function(){});setTimeout(look,5000);})();</script>'
-            % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest'), json.dumps(origin + '/parents/icons/icon-192.png')))
-
-    def chosen(self, ssid, password, peer='', delay=3, leaves=True):
-        """From the sign-in page. Answers at once. With an app link to hand over, the join
-        waits for the phone's browser (`go`) or HOLD seconds; without one it starts now."""
+    def chosen(self, ssid, password, delay=3):
+        """From the sign-in page. Answers at once; the join happens after the reply is out."""
         with self.guard:
-            if self.state != 'hosting' or self.pending or not any(row['ssid'] == ssid for row in self.networks):
-                return False
-            self.pending = (ssid, password, delay)
-            if self.link and leaves:
-                self.cleared.add(peer)
-                timer = threading.Timer(self.HOLD, self.go)
-                timer.daemon = True
-                timer.start()
-                return True
-        self.go()
-        return True
-
-    def go(self):
-        with self.guard:
-            pending, self.pending = self.pending, None
-            if not pending or self.state != 'hosting':
+            if self.state != 'hosting' or not any(row['ssid'] == ssid for row in self.networks):
                 return False
             self.state = 'joining'
-        threading.Thread(target=self.join, args=pending, daemon=True).start()
+        threading.Thread(target=self.join, args=(ssid, password, delay), daemon=True).start()
         return True
 
     def join(self, ssid, password, delay=3, sleep=time.sleep):
@@ -537,7 +476,7 @@ class PhoneSetup:
             if self.state == 'hosting':
                 self.unhost()
             if self.state != 'joining':
-                self.state, self.error, self.password, self.link, self.pending = 'off', False, '', '', None
+                self.state, self.error, self.password = 'off', False, ''
             return self.describe()
 
 
@@ -560,47 +499,18 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        setup, path = self.server.setup, self.path.split('?')[0]
-        peer, host = self.client_address[0], (self.headers.get('Host') or '').lower()
-        if path == '/finish':
-            # Which window opened it is the one thing worth knowing afterwards; nothing else is kept.
-            agent = self.headers.get('User-Agent') or ''
-            setup.browser = 'Safari/' in agent and '; wv' not in agent  # the phone is finishing by itself
-            print('Cubby phone setup: finish page opened in', 'a browser' if 'Safari/' in agent and '; wv' not in agent
-                  else 'the sign-in window', file=sys.stderr)
-            self.reply(setup.finish_page())
-        elif peer in setup.cleared and (path in ('/generate_204', '/gen_204') or host.startswith('connectivitycheck.')):
-            self.send_response(204)  # Android's check: this network is fine now
-            self.send_header('Content-Length', '0')
-            self.end_headers()
-        elif peer in setup.cleared and (host == 'captive.apple.com' or path in ('/hotspot-detect.html', '/library/test/success.html')):
-            self.reply(b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>')  # Apple's check, word for word
-        elif peer in setup.cleared and setup.pending:
-            self.reply(setup.leave_page())
-        else:
-            self.reply(setup.page())
+        self.reply(self.server.setup.page())
 
     def do_POST(self):
-        setup = self.server.setup
-        if self.path.split('?')[0] == '/go':
-            setup.go()
-            self.reply(b'ok')
-            return
         try:
             size = int(self.headers.get('Content-Length') or 0)
             if not 0 < size <= 2048:
                 raise ValueError
             fields = urllib.parse.parse_qs(self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=4)
-            # Android's sign-in window has no way out to the browser (seen on a real phone), so it is
-            # not kept waiting for one: the Cubby joins now and its screen shows the app's code.
-            leaves = 'Android' not in (self.headers.get('User-Agent') or '')
-            accepted = setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0], self.client_address[0], leaves=leaves)
+            accepted = self.server.setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0])
         except (ValueError, UnicodeError):
             accepted = False
-        if not accepted:
-            self.reply(setup.page())
-            return
-        self.reply(setup.leave_page() if setup.link and leaves else setup.joining_page())
+        self.reply(self.server.setup.joining_page() if accepted else self.server.setup.page())
 
     def log_message(self, *_):
         pass  # Nothing a phone sends is written down.
@@ -655,8 +565,6 @@ class Onboarding:
             return self.status()
         if action == 'phone-status' and set(request) == {'action'}:
             return self.phone.describe()
-        if action == 'phone-link' and set(request) == {'action', 'link'}:
-            return self.phone.offer(request['link'])
         if action not in {'scan', 'connect', 'finish', 'skip', 'phone-start', 'phone-stop'}:
             raise NetworkError('invalid_request')
         expected = {'action', 'bssid', 'password'} if action == 'connect' else {'action'}
