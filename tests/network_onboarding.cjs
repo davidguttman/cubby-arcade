@@ -24,8 +24,8 @@ function page(scans, phone, link) {
     matches(selector) { return selector === this.tagName; }
   }
   for (const id of ['status', 'simulation', 'title', 'intro', 'password', 'password-panel', 'keyboard', 'networks',
-    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip', 'pair-title', 'pair-text', 'pair-note']) {
-    elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop', 'pair-skip'].includes(id) ? 'button' : 'div'));
+    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip', 'pair-title', 'pair-text', 'pair-note', 'later', 'power']) {
+    elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop', 'pair-skip', 'later', 'power'].includes(id) ? 'button' : 'div'));
   }
   elements.get('continue').hidden = true;
   elements.get('connect').hidden = true;
@@ -183,5 +183,19 @@ test('a phone that paired before the last step sends the screen straight to Cubb
   state = {phone: 'joined', retry: false, complete: true, browser: true};
   p.timers.shift().callback(); await settle(); await settle();
   assert.equal(p.elements.get('pair').hidden, true);
+  assert.deepEqual(p.went, ['/']);
+});
+
+test('set up later leaves first-time setup for Cubby, and power off takes two presses', async () => {
+  const hosting = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-5658;P:x;;'};
+  const p = page([[nearby]], () => hosting); await settle();
+  assert.equal(p.elements.get('later').hidden, false);
+  p.elements.get('power').onclick(); await settle();
+  assert.ok(!p.calls.includes('power'), 'one press only arms it');
+  assert.equal(p.elements.get('power').textContent, 'Press again to power off');
+  p.elements.get('power').onclick(); await settle();
+  assert.ok(p.calls.includes('power'));
+  p.elements.get('later').onclick(); await settle();
+  assert.ok(p.calls.includes('skip'));
   assert.deepEqual(p.went, ['/']);
 });

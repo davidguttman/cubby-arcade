@@ -8,6 +8,7 @@
   // Phone setup: the Cubby hosts its own network and this screen shows the code that joins a phone to it.
   let phone = false, watching = null, online = false;
   // After a phone gets the Cubby online, the same screen pairs that phone with Cubby's app.
+  let ready = false, armed = 0;
   let pairing = false, stopPairing = null, pairCode = null, pairMade = 0, pairKnown = null;
   const ICONS = {
     bars: '<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="4" height="5" rx="1"/><rect x="8.5" y="12" width="4" height="9" rx="1"/><rect x="14" y="8" width="4" height="13" rx="1"/><rect x="19.5" y="4" width="3" height="17" rx="1"/></svg>',
@@ -65,6 +66,8 @@
     $('intro').hidden = settings || !!selected;
     $('back').hidden = !selected && !settings;
     $('continue').hidden = settings || !knownComplete || pairing;
+    // First-time setup only: leave it for later, or turn the Cubby off, without the hardware button.
+    $('later').hidden = $('power').hidden = settings || knownComplete || !!selected || !ready;
     $('phone').hidden = !phone; $('pair').hidden = !pairing; $('phone-start').hidden = phone || pairing || !!selected || online;
     document.body.classList.toggle('phoning', phone || pairing);
     document.body.classList.toggle('can-leave', !!selected || knownComplete);
@@ -148,10 +151,12 @@
     const joined = state.phone === 'joined';
     operation(async () => {
       const result = await request('finish'); showResult(result); focusList = true;
-      if (joined && result.complete && result.internet && !settings) {
-        message('Connected. Getting the next step ready…', 'ok');
-        if (!await startPairing(!!state.browser)) { message('Connected. Starting Cubby…', 'ok'); location.replace('/'); }
-        return;
+      if (joined && result.complete && result.internet) {
+        // From the gear tab too, unless a phone is already paired with this Cubby.
+        let paired = false;
+        if (settings) try { paired = (await window.CubbyLink?.ready)?.pairings().some(each => each.confirmed) ?? true; } catch (_) { paired = true; }
+        if (!paired) { message('Connected. Getting the next step ready…', 'ok'); if (await startPairing(!!state.browser)) return; }
+        if (!settings) { message('Connected. Starting Cubby…', 'ok'); location.replace('/'); return; }
       }
       if (!result.internet) await scanNetworks();
     });
@@ -218,6 +223,12 @@
     await listNetworks().catch(() => {});
   });
   $('back').onclick = back;
+  $('later').onclick = () => operation(async () => { hidePhone(); await request('skip'); location.replace('/'); });
+  // Two presses, so a stray one never turns it off.
+  $('power').onclick = () => {
+    if (Date.now() - armed > 4000) { armed = Date.now(); $('power').textContent = 'Press again to power off'; setTimeout(() => { $('power').textContent = 'Power off'; }, 4000); return; }
+    operation(async () => { hidePhone(); await request('phone-stop').catch(() => {}); message('Powering off…'); await request('power', {mode: 'poweroff'}); });
+  };
   $('pair-skip').onclick = leave;
   $('continue').onclick = () => { $('password').value = ''; location.replace('/'); };
   function move(dx, dy) {
@@ -270,7 +281,7 @@
     // A saved connection can already be online at first boot. Persist the
     // verified onboarding result before offering a route to the launcher.
     if (result.internet && !result.complete) result = await request('finish');
-    showResult(result);
+    ready = true; showResult(result);
     window.CubbyUIReady?.();
     // First-time setup starts with the phone; the controller is one button away.
     if (!result.internet && !result.complete && await startPhone()) { chrome(); focusList = true; return; }

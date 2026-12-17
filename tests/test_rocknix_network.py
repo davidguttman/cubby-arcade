@@ -350,6 +350,13 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertIn('didn’t work', self.phone.page().decode())
         self.assertEqual(self.radio.hosted[0], self.radio.hosted[1])  # the same code still joins the phone
 
+    def test_set_up_later_ends_first_time_setup_without_wifi_and_stops_hosting(self):
+        self.phone.start()
+        self.assertEqual(self.manager.dispatch({'action': 'skip'}), {'internet': False, 'complete': True, 'simulation': False})
+        self.assertTrue(self.manager.complete)
+        self.assertFalse(self.radio.hosting)
+        self.assertEqual(self.phone.state, 'off')
+
     def test_a_network_the_cubby_did_not_find_is_refused_and_the_controller_ends_phone_setup(self):
         self.phone.start()
         self.assertFalse(self.phone.chosen('Elsewhere', 'x', delay=0))

@@ -622,21 +622,30 @@ class Onboarding:
     def status(self):
         return dict(self.adapter.status(), complete=self.complete)
 
+    def mark(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix='.network-onboarded-', dir=self.state)
+        try:
+            with os.fdopen(fd, 'w') as stream:
+                json.dump({'schema': 1, 'complete': True}, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.state / 'network-onboarded.json')
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
     def finish(self):
         result = self.status()
         if result['internet']:
-            self.state.mkdir(parents=True, exist_ok=True)
-            fd, temporary = tempfile.mkstemp(prefix='.network-onboarded-', dir=self.state)
-            try:
-                with os.fdopen(fd, 'w') as stream:
-                    json.dump({'schema': 1, 'complete': True}, stream)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, self.state / 'network-onboarded.json')
-                result['complete'] = True
-            finally:
-                Path(temporary).unlink(missing_ok=True)
+            self.mark()
+            result['complete'] = True
         return result
+
+    def skip(self):
+        """An adult chose to set up later. First-time setup is over without Wi-Fi: Cubby opens with
+        whatever is installed, and Wi-Fi (phone or controller) stays on the gear tab's Wi-Fi tile."""
+        self.mark()
+        return {'internet': False, 'complete': True, 'simulation': self.adapter.simulation}
 
     def dispatch(self, request):
         if not isinstance(request, dict):
@@ -648,7 +657,7 @@ class Onboarding:
             return self.phone.describe()
         if action == 'phone-link' and set(request) == {'action', 'link'}:
             return self.phone.offer(request['link'])
-        if action not in {'scan', 'connect', 'finish', 'phone-start', 'phone-stop'}:
+        if action not in {'scan', 'connect', 'finish', 'skip', 'phone-start', 'phone-stop'}:
             raise NetworkError('invalid_request')
         expected = {'action', 'bssid', 'password'} if action == 'connect' else {'action'}
         if set(request) != expected:
@@ -662,6 +671,8 @@ class Onboarding:
             self.phone.stop()
             if action == 'phone-stop':
                 return self.phone.describe()
+            if action == 'skip':
+                return self.skip()
             if action == 'scan':
                 return {'networks': self.adapter.scan(), 'simulation': self.adapter.simulation}
             if action == 'connect':
