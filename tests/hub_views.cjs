@@ -1200,3 +1200,19 @@ test('tokenless native launch uses the bridge without token UI or account calls'
  let launched=0,accounts=0;const {host}=mountedHub(games,[],{tokens:false},{launch:async()=>{if(++launched===1)throw Error('temporary launch failure');},account:async()=>{accounts++;throw Error('must not read account');}});await settle();
  assert(host.querySelector('.token-budget').hidden);const play=host.querySelector('.play-game');assert(!play.disabled);assert.equal(play.getAttribute('aria-label'),'Play game');play.click();play.click();await settle();assert.equal(launched,1);play.click();await settle();assert.equal(launched,2);assert.equal(accounts,0);assert.equal(host.ownerDocument.defaultView.location.href,undefined);
 });
+
+test('a paired phone is told this Store and can have a game from it installed, and nothing else',async()=>{
+ const offers=[{id:'trail-mix',title:'Trail Mix',artwork:'https://trailmix.cubbyarcade.com/discovery/cover.png'},{id:'owned',title:'Owned',artwork:'/media/local.png'}];
+ const installs=[];let provider=null,heard=null,announced=0;
+ const link={setGamesProvider(){},setSettingsProvider(fn){provider=fn;},settings:{onMessage(fn){heard=fn;}},announce(){announced++;},pairings:()=>[],onChange:()=>()=>{}};
+ mountedHub([{id:'owned',title:'Owned',artwork:'cover.png',entrypoint:'/games/owned/'}],offers,{install:true},
+  {install:async id=>{installs.push(id);},feedSettings:async()=>({players:{}}),setPlayerFeeds:async()=>({})},{CubbyLink:{ready:Promise.resolve(link)}});
+ await settle();await settle();
+ const told=await provider();
+ assert.deepEqual(JSON.parse(JSON.stringify(told.store.games)),[{id:'trail-mix',title:'Trail Mix',artwork:'https://trailmix.cubbyarcade.com/discovery/cover.png',state:'store'},{id:'owned',title:'Owned',state:'installed'}],'only public pictures go to a phone');
+ await heard({body:{install:{id:'not-in-this-store'}}});await heard({body:{install:{id:'owned'}}});await heard({body:{install:{id:7}}});
+ assert.deepEqual(installs,[],'only a game this Store offers and this Cubby lacks');
+ await heard({body:{install:{id:'trail-mix'}}});await settle();await settle();
+ assert.deepEqual(installs,['trail-mix']);
+ assert.ok(announced>0,'the phone hears how it went');
+});
