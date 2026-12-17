@@ -126,20 +126,20 @@ an in-app retry/back path rather than navigating away.
 
 ## Install
 
-- Android/Chrome and desktop Chrome/Edge: open the page and choose **Install Cubby**
-  when offered, or use the browser's **Install app / Add to Home Screen** menu.
-- iPhone/iPad: open the page in Safari, tap **Share → Add to Home Screen** and
-  leave **Open as Web App** enabled when that option appears.
-- Open the new Cubby house icon. Install first, then pair from that app. On iOS,
-  browser and Home Screen storage can be separate: an existing Safari pairing
-  may not carry over. If needed, open the Cubby's gear tab → Phones → Add a phone
-  and display a fresh code. In the camera's QR preview, copy the link **before
-  opening it**, reopen the installed Cubby app, and choose **Paste pairing link**.
-  Do not copy Safari's address bar: opening the link consumes the code and removes
-  it from that address. If you already opened it, display a new code first.
-  The same paste action can add another Cubby when the app is already paired.
-  The app validates the Cubby address and consumes the code using the existing
-  pairing flow; invalid links leave existing pairings visible and unchanged.
+The installation card shows steps for the phone it is on (iPhone, Android with or without the browser's
+own install prompt, other) and a small looping picture of where to tap. It is absent in the installed app.
+
+- Android/Chrome and desktop Chrome/Edge: **Install Cubby** when offered, or the browser's
+  **Install app / Add to Home screen** menu. The installed app shares Chrome's storage, so its Cubbies
+  are already there.
+- iPhone/iPad: **Share → Add to Home Screen**. A home-screen app on iOS has its own storage, apart from
+  Safari's, so the Cubbies linked in Safari are carried across: while the page is open in Safari on iOS its
+  address holds them after `#carry=` (never sent to a server; only ids, codes and names), and the
+  home-screen app takes them in the first time it opens, then cleans its address. iOS starts a
+  home-screen app at the page's own address only when the page has no manifest, so `pairing.js` removes
+  the manifest link in Safari on iOS; the Apple meta tags and touch icon still make it a standalone app.
+  An app that already has Cubbies keeps its own, and a carry is taken once, so Cubbies forgotten in the
+  app stay forgotten. **Paste pairing link** remains as the manual way.
 
 Installation needs HTTPS (or a localhost development origin) and browser support.
 The installation card is absent in the standalone app. The manifest has a stable,

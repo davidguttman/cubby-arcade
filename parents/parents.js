@@ -353,6 +353,7 @@
   function render(link) {
     // Keep the embedded document and any in-progress edits alive while the
     // shared connection updates; the bridge pushes state into it separately.
+    win.CubbyCarry?.();   // iPhone: keep the page's address able to hand these Cubbies to the home-screen app
     if (active) return;
     if (newer) freshen();
     const cubbies = link.pairings();

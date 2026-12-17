@@ -8,12 +8,14 @@
 <body><main>
 <div id="app" aria-live="polite"></div>
 <p id="offline-note" class="card hint" role="status" hidden>You’re offline. Your pairings stay on this device. Reconnect to reach your Cubby and open game settings.</p>
-<section id="install-card" class="card" aria-labelledby="install-title" hidden>
-<h2 id="install-title">Keep Cubby handy</h2>
-<p>Add Cubby to your home screen for its own icon and app window.</p>
+<section id="install-card" class="card install" aria-labelledby="install-title" hidden>
+<p class="eyebrow">Keep Cubby handy</p>
+<h2 id="install-title" class="big">Add Cubby to your home screen</h2>
+<p>Then it opens with one tap, like any app. Your Cubbies come with it.</p>
+<div id="install-demo" class="demo" aria-hidden="true"></div>
+<ol id="install-steps" class="steps"></ol>
 <button id="install-button" type="button" hidden>Install Cubby</button>
 <p id="install-help" class="hint" hidden></p>
-<p class="hint">Install first, then pair in the installed app. Some phones keep the app’s pairing separate from the browser.</p>
 </section>
 </main>
 <script src="shell.js"></script><script src="pairing.js"></script><script src="../runtime/core/game-feeds.js"></script><script src="../runtime/core/link.js"></script><script src="companion-host.js"></script><script src="parents.js"></script><script src="install.js"></script></body></html>
