@@ -74,7 +74,7 @@
     $('continue').hidden = settings || !knownComplete || pairing;
     // First-time setup only: leave it for later, or turn the Cubby off, without the hardware button.
     $('later').hidden = $('power').hidden = settings || knownComplete || !!selected || !ready;
-    $('start').hidden = !starting; $('phone').hidden = !phone; $('pair').hidden = !pairing; $('phone-start').hidden = starting || phone || pairing || !!selected || online;
+    $('start').hidden = !starting; $('phone').hidden = !phone; $('pair').hidden = !pairing; $('phone-start').hidden = starting || phone || pairing || !!selected || (online && !settings);   // from the gear tab, any time: typing on a phone beats the controller
     $('phone-back').hidden = settings;
     document.body.classList.toggle('phoning', starting || phone || pairing);
     document.body.classList.toggle('can-leave', !!selected || knownComplete);

@@ -2,21 +2,45 @@
 
 The device image runs **ROCKNIX → Wayland/Sway → WPE/Cog → Cubby**. Wi-Fi is
 owned by ROCKNIX, not a separate network manager inside the browser's rootfs.
-Internet is required to complete initial setup and fetch new content. It is not
-required to launch already installed games after setup.
+Internet is required to fetch new content. First-time setup asks for it, and an adult
+may choose **Set up later**; installed games launch without it.
 
 ## Adult flow
 
-On first launch the local device server opens a distinct **Connect Cubby** page. It
-starts with **Use your phone**: the Cubby looks for networks, then hosts its own
-(`Cubby-` and the last four characters of its serial, with a fresh password each time) and shows a code that joins a phone to it.
-Every web address on that network opens one page served by the host helper, where the
-adult picks the home network and types its password on the phone. The Cubby then stops
-hosting and joins with the same `connect` the controller uses; a wrong password brings
-the setup network back, saying so on both screens. The radio cannot host and look at
-once, so any controller action ends phone setup first. **Use the controller instead**
-gives the steps below, and a Cubby that cannot host goes straight to them. A phone that
-gets the Cubby online ends setup: the screen goes to Cubby with no button to press.
+On first launch the local device server opens first-time setup, in two screens:
+
+- **Set up your Cubby.** A code for Cubby's own page on a phone
+  (`/parents/#pair=…&setup=1`, see [the phone app](companion-app.md)). Scanning it links
+  that phone before the Cubby has ever been online, and opens the phone's guide to the
+  rest. The code is made once for the whole of setup and kept across a restart
+  (`cubby:setup-code:v1`), and its pairing waits a day, because a phone may be waiting on
+  it. The screen has no button that moves on: the phone's guide says to press **START**,
+  so nobody skips past the code unread.
+- **Connect to Wi-Fi.** The Cubby looks for networks, then hosts its own (`Cubby-` and
+  the last four characters of its serial, a fresh password each time) and shows, on the
+  right, a code that joins a phone to it. Every web address on that network opens one
+  page served by the host helper, where the adult picks the home network and types its
+  password on the phone. The Cubby then stops hosting and joins with the same `connect`
+  the controller uses; a wrong password brings the setup network back, saying so on
+  both screens. The radio cannot host and look at once, so any controller action ends
+  phone setup first. A phone shows that page in a sign-in window that closes when the
+  setup network goes; that is expected, since the phone's own page is already open in
+  its browser. **Back** returns to the first screen; **Use the controller instead**
+  gives the steps below, and a Cubby that cannot host, or has no phone link, goes
+  straight to them.
+
+Once online, a phone that scanned the first code is linked by itself and the screen
+goes to Cubby. If no phone did, the first code is shown once more, with **Skip for now**.
+
+Both screens carry **Set up later** and **Power off**. Set up later ends first-time
+setup without Wi-Fi (`skip` writes the same completion marker): Cubby opens with
+whatever is installed, and the gear tab's Wi-Fi tile offers the phone and the
+controller from then on. **Use a phone** is there whenever that page is open, online or
+not, so a new network or password is typed on the phone; hosting drops the current
+Wi-Fi for as long as it lasts, and leaving phone setup lets the saved network reconnect
+(seen on an RG34XXSP: back on its network within six seconds). Power off takes two presses.
+
+The controller steps:
 
 1. Find nearby Wi-Fi networks and choose a supported home network.
 2. Enter the password with D-pad + A on the on-screen keyboard. L/R switches

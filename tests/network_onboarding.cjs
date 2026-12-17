@@ -5,7 +5,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const nearby = {ssid: 'Fixture Wi-Fi', bssid: '02:00:00:00:00:01', signal: 90,
   security: 'WPA2', supported: true, connected: false};
 
-function page(scans, phone, link, seed) {
+function page(scans, phone, link, seed, first) {
   const elements = new Map(), calls = [], timers = [], went = [], kept = {...seed};
   let inFlight = 0, maxInFlight = 0;
   class Element {
@@ -41,7 +41,7 @@ function page(scans, phone, link, seed) {
     calls.push(action); maxInFlight = Math.max(maxInFlight, ++inFlight);
     // Keep each request in flight for a microtask so overlapping calls are visible.
     await Promise.resolve();
-    const reply = action === 'scan' ? scans.shift() : phone && (action.startsWith('phone-') || phone(action)?.finish) ? (phone(action).finish || phone(action)) : {internet: false, complete: false};
+    const reply = action === 'scan' ? scans.shift() : first && action === 'status' ? first : phone && (action.startsWith('phone-') || phone(action)?.finish) ? (phone(action).finish || phone(action)) : {internet: false, complete: false};
     inFlight--;
     if (reply instanceof Error) throw reply;
     if (action === 'scan') assert.notEqual(reply, undefined, 'unexpected extra scan');
@@ -207,4 +207,14 @@ test('a Cubby with no phone link goes straight to the Wi-Fi code', async () => {
   const p = page([[nearby]], () => hosting); await settle(); await settle();
   assert.deepEqual(p.calls, ['status', 'phone-start']);
   assert.equal(p.elements.get('phone').hidden, false);
+});
+
+test('from the gear tab the phone can set up Wi-Fi again, even while the Cubby is online', async () => {
+  const p = page([[nearby], [nearby]], () => hosting, fakeLink(), undefined, {internet: true, complete: true}); await settle(); await settle();
+  assert.equal(p.elements.get('start').hidden, true, 'not first-time setup');
+  assert.equal(p.elements.get('phone-start').hidden, false, 'offered although online');
+  p.elements.get('phone-start').onclick(); await settle(); await settle();
+  assert.ok(p.calls.includes('phone-start'));
+  assert.equal(p.elements.get('phone').hidden, false);
+  assert.equal(p.elements.get('phone-back').hidden, true, 'no first screen to go back to');
 });

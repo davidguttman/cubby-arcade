@@ -893,7 +893,9 @@ retaining compatibility with existing ZIP releases.
 
 ### Separate marketing and interactive sites
 
-The production sites are two **Render Static Sites** built from this repository:
+`https://play.cubbyarcade.com/` is a **Render Static Site** built from this repository.
+`https://cubbyarcade.com/` is not: it is the separate Ploy site (its own repository,
+published with the `ploy` tool), and `website/` here no longer serves it.
 
 - `https://cubbyarcade.com/` and `https://www.cubbyarcade.com/` contain marketing,
   waitlist signup and download links only.

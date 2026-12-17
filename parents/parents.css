@@ -126,7 +126,3 @@ main:has(.with-feeds) #install-card{display:none}
 #install-card{margin-top:14px}
 .card .needs-update{margin-top:0!important}
 .card p+h2{margin-top:16px}
-.welcome-steps{margin:8px 0 12px;padding-left:22px}.welcome-steps li{margin:0 0 10px}.welcome-steps strong{display:block}.welcome-steps span{display:block;opacity:.85}
-.waiting{display:flex;align-items:center;gap:8px}.waiting::before{content:"";width:10px;height:10px;border-radius:50%;background:#ffc94d;animation:waiting .9s ease-in-out infinite alternate}@keyframes waiting{to{opacity:.25}}
-.guide-link{display:inline-block;margin-top:8px;color:inherit;font-weight:600}
-@media (prefers-reduced-motion:reduce){.waiting::before{animation:none}}
