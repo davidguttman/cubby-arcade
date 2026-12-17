@@ -48,10 +48,10 @@ test('worker uses fresh shell online and deletes only its own obsolete caches', 
   let result; w.events.fetch({request:{method:'GET',url:'https://cubby.example/parents/parents.js',mode:'cors'},respondWith(p) { result = p; }});
   assert.equal(await (await result).text(), 'fresh');
 });
-function installPage({ios = false, standalone = false, online = true} = {}) {
+function installPage({ios = false, standalone = false, online = true, agent} = {}) {
   const events = {}, elements = {}, registration = [];
-  for (const id of ['install-card','install-button','install-help','offline-note']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
-  const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:ios?'iPhone':'Android',serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
+  for (const id of ['install-card','install-button','install-help','offline-note','install-steps','install-demo']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
+  const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:agent||(ios?'iPhone':'Android'),serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
   const window = {document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
   vm.runInNewContext(read('parents/install.js').toString(), {window});
   return {events,elements,navigator,registration};
@@ -284,4 +284,13 @@ test('an iPhone carries its Cubbies from Safari into the home-screen app once, a
   assert.equal(JSON.parse(viaCookie.store['cubby:parent-link:v1']).pairings[0].name, 'Indigo');
   assert.match(viaCookie.window.CubbyCarryNote, /address no, cookie yes, took cookie/);
   assert.match(open({standalone: true}).window.CubbyCarryNote, /address no, cookie no, took nothing/);
+});
+
+test('install steps match the phone: Safari 26 hides Share behind its menu button, older Safari has it on the bar', () => {
+  const steps = agent => { const p = installPage({agent}); p.elements['install-steps'].dataset = {}; p.events.online(); return p.elements['install-steps'].innerHTML; };
+  const now = steps('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1');
+  assert.match(now, /Tap the menu button[\s\S]*Tap Share[\s\S]*Tap View More[\s\S]*Tap Add to Home Screen[\s\S]*Tap Add</);
+  const older = steps('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
+  assert.match(older, /Tap Share[\s\S]*Tap Add to Home Screen[\s\S]*Tap Add</); assert.doesNotMatch(older, /menu button|View More/);
+  assert.match(steps('Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile Safari/537.36'), /Tap ⋮[\s\S]*Add to Home screen/);
 });

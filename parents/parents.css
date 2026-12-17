@@ -72,6 +72,8 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 .page-lines{padding:22px 14px;display:flex;flex-direction:column;gap:9px}.page-lines i{display:block;height:9px;border-radius:5px;background:var(--raised)}.page-lines i:nth-child(2){width:70%}.page-lines i:nth-child(3){width:85%}
 .chrome{position:absolute;left:0;right:0;height:36px;display:grid;place-items:center;background:var(--panel);color:var(--honey)}
 .ios .chrome{bottom:0;border-top:1px solid var(--line)}.android .chrome{top:0;place-items:center end;padding-right:12px;border-bottom:1px solid var(--line)}.android .page-lines{padding-top:54px}
+.ios26 .chrome{place-items:center start;padding-left:16px;height:40px;background:transparent;border:0}.ios26 .chrome .glyph{padding:6px;width:32px;height:32px;border-radius:50%;background:var(--panel)}.ios26 .chrome .tap{left:15px;top:3px}
+.install .steps.long li{animation:none}
 .chrome .glyph{width:20px;height:20px}.chrome b{font-size:20px;line-height:1}
 .tap{position:absolute;width:34px;height:34px;border-radius:50%;border:2px solid var(--honey);opacity:0;animation:tap 9s infinite}
 .ios .chrome .tap{left:calc(50% - 17px);top:1px}.android .chrome .tap{right:1px;top:1px}
