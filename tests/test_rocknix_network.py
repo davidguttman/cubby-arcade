@@ -361,6 +361,55 @@ class PhoneSetupTests(unittest.TestCase):
         started.return_value.terminate.assert_called_once()
 
 
+class FactoryResetTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name) / 'cubby'
+        self.state = self.base / 'state'
+        (self.state / 'profile/wpe').mkdir(parents=True)
+        (self.state / 'games/trail-mix').mkdir(parents=True)
+        (self.state / 'profile/wpe/localstorage').write_text('players, saves, paired phones')
+        (self.state / 'network-onboarded.json').write_text('{"schema": 1, "complete": true}')
+        (self.base / 'updates').mkdir()
+        (self.base / 'updates/record.json').write_text('{"sequence": 680001}')
+        self.profiles = Path(self.temp.name) / 'profiles'
+        self.profiles.mkdir()
+        for name in ('cubby-11111111-1111-4111-8111-111111111111', 'cubby-phone-setup', 'someone-elses'):
+            (self.profiles / (name + '.nmconnection')).write_text('[wifi]\n')
+        self.adapter = network.NetworkManager(self.profiles)
+        self.calls = []
+        self.adapter.command = lambda *args, **kw: self.calls.append(args) or ''
+
+    def test_asking_only_leaves_a_mark_and_restarts_so_nothing_is_erased_under_the_running_session(self):
+        manager = network.Onboarding(network.Simulation(), self.state)
+        ran = []
+        with patch.object(network.threading, 'Timer', lambda delay, fn, args: Mock(start=lambda: ran.append(args))):
+            self.assertEqual(network.request_factory_reset(manager), {'accepted': True})
+        self.assertEqual(ran, [('reboot',)])
+        self.assertTrue((self.base / 'factory-reset').is_file())
+        self.assertTrue((self.state / 'profile/wpe/localstorage').exists(), 'still there until the next start')
+
+    def test_the_next_start_erases_what_a_family_put_there_and_keeps_cubbys_own_software(self):
+        self.assertFalse(network.finish_factory_reset(self.state, self.adapter), 'no mark, nothing touched')
+        self.assertTrue((self.state / 'games/trail-mix').exists())
+        (self.base / 'factory-reset').write_text('1\n')
+        self.assertTrue(network.finish_factory_reset(self.state, self.adapter, sleep=lambda _: None))
+        self.assertEqual(list(self.state.iterdir()), [], 'players, saves, games, paired phones and the setup mark')
+        self.assertEqual(sorted(path.name for path in self.profiles.iterdir()), ['someone-elses.nmconnection'], 'only the Wi-Fi logins Cubby made')
+        self.assertIn(('connection', 'delete', 'uuid', '11111111-1111-4111-8111-111111111111'), self.calls)
+        self.assertTrue((self.base / 'updates/record.json').exists(), 'the installed version is not forgotten')
+        self.assertFalse((self.base / 'factory-reset').exists(), 'once: the next start is an ordinary one')
+        self.assertFalse(network.Onboarding(network.Simulation(), self.state).complete, 'so first-time setup opens')
+
+    def test_a_network_manager_that_is_not_ready_does_not_keep_the_logins(self):
+        (self.base / 'factory-reset').write_text('1\n')
+        def refuse(*args, **kw): raise network.NetworkError('unavailable')
+        self.adapter.command = refuse
+        self.assertTrue(network.finish_factory_reset(self.state, self.adapter, sleep=lambda _: None))
+        self.assertEqual(sorted(path.name for path in self.profiles.iterdir()), ['someone-elses.nmconnection'])
+
+
 class NetworkHttpTests(unittest.TestCase):
     def setUp(self):
         import threading

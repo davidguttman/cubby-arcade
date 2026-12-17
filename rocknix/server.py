@@ -757,6 +757,26 @@ class Handler(assets.Handler):
         if self.path == '/api/power':
             self.request_power()
             return
+        if self.path == '/api/factory-reset':
+            # From the hub's save page, behind the adult question and two confirmations there.
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 16 or json.loads(self.rfile.read(size)) != {}:
+                    raise ValueError('Invalid request')
+                with self.state.lock:
+                    installing = any(item.get('phase') in {'checking', 'downloading'} for item in self.state.status.values())
+                    if installing or self.state.active_game or self.state.busy or self.state.network_busy:
+                        self.json_response({'error': 'busy'}, 409)
+                        return
+                if not self.state.network:
+                    raise network.NetworkError('unavailable')
+                self.state.network.dispatch({'action': 'factory-reset'})
+                self.json_response({'accepted': True})
+            except network.NetworkError:
+                self.json_response({'error': 'unavailable'}, 503)
+            except (ValueError, TypeError):
+                self.json_response({'error': 'invalid request'}, 400)
+            return
         if self.path == '/api/update-now':
             # From the hub, for a paired phone's grown-up: the whole of check, download and apply.
             try:

@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
 import socket
 import socketserver
@@ -230,6 +231,22 @@ class NetworkManager:
         return self.status()
 
 
+    def forget_all(self, sleep=time.sleep):
+        """Every Wi-Fi login this helper made, for a factory reset. NetworkManager may still be
+        starting when this runs early in a session, so it is asked a few times; the files go
+        whatever it answers."""
+        for profile in sorted(self.profiles.glob('cubby-*.nmconnection')):
+            if profile.is_symlink():
+                continue
+            name = profile.stem
+            for attempt in range(5):
+                try:
+                    self.command('connection', 'delete', *(('id', name) if name == SETUP_PROFILE else ('uuid', name.removeprefix('cubby-'))))
+                    break
+                except NetworkError:
+                    sleep(1)
+            profile.unlink(missing_ok=True)
+
     def forget_others(self, kept, ssid):
         """One saved login per network. An earlier one for the same network (an old password, or the
         same one typed again) would compete with this one after a restart, and with two the Cubby has
@@ -318,6 +335,9 @@ class Simulation:
             raise NetworkError('connection_failed')
         self.online = True
         return self.status()
+
+    def forget_all(self, sleep=None):
+        self.online = False
 
     def host(self, password, ssid=None):
         return None  # No radio, so no sign-in page: the screen and its requests are what is simulated.
@@ -652,6 +672,45 @@ def request_power(request, delay=.3):
     return {'accepted': True}
 
 
+FACTORY_MARK = 'factory-reset'
+
+
+def request_factory_reset(manager, delay=.3, run=run_power):
+    """An adult asked, twice, for this Cubby to start again as new. Nothing is erased under the
+    running session, whose browser would write its storage back on the way down: a mark is left
+    beside the state, the Cubby restarts, and the erasing happens before the next session starts."""
+    manager.phone.stop()
+    mark = manager.state.parent / FACTORY_MARK
+    with open(mark, 'w') as stream:
+        stream.write('1\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    threading.Timer(delay, run, ('reboot',)).start()
+    return {'accepted': True}
+
+
+def finish_factory_reset(state, adapter, sleep=time.sleep):
+    """At the start of a session, before its browser: if the mark is there, remove everything a
+    family put on this Cubby. Players, saves, installed games and paired phones all live under
+    the state directory; saved Wi-Fi is the logins this helper made. Cubby's own software, its
+    serial and its update record are elsewhere and stay. The mark goes last, so an interrupted
+    reset is finished at the next start. Returns whether a reset was carried out."""
+    state = Path(state)
+    mark = state.parent / FACTORY_MARK
+    if not mark.is_file() or mark.is_symlink():
+        return False
+    adapter.forget_all(sleep=sleep)
+    if state.is_dir() and not state.is_symlink():
+        for entry in state.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+    os.sync()
+    mark.unlink(missing_ok=True)
+    return True
+
+
 class HostHandler(socketserver.StreamRequestHandler):
     def handle(self):
         # Mode 0700 directory plus root peer check: even a local non-root user
@@ -667,6 +726,8 @@ class HostHandler(socketserver.StreamRequestHandler):
             request = json.loads(line)
             if isinstance(request, dict) and request.get('action') == 'power':
                 result = request_power(request)
+            elif request == {'action': 'factory-reset'}:
+                result = request_factory_reset(self.server.manager)
             elif isinstance(request, dict) and str(request.get('action')).startswith('system-'):
                 if not self.server.events:
                     raise NetworkError('unavailable')
@@ -820,6 +881,12 @@ def main():
     path = Path(args.socket)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
+    # Before the socket exists: the session's browser starts once it does, and must find a Cubby already erased.
+    try:
+        if finish_factory_reset(args.state, NetworkManager()):
+            print('Cubby factory reset: done', file=sys.stderr)
+    except Exception as error:  # Never keeps a Cubby from starting; the mark stays and it is tried again.
+        print('Cubby factory reset did not finish:', type(error).__name__, file=sys.stderr)
     # Invoked once per private essway mount namespace. No reuse of another
     # session's listener: chroot-run owns and removes exactly this socket.
     with HostServer(str(path), HostHandler) as server:

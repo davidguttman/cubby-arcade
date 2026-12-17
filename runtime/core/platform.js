@@ -291,6 +291,7 @@
       onInstallState: native.onInstallState && native.onInstallState.bind(native),
       updateAttention: native.updateAttention && native.updateAttention.bind(native),
       updateNow: native.updateNow && native.updateNow.bind(native),
+      factoryReset: native.factoryReset && native.factoryReset.bind(native),
       version: native.version && native.version.bind(native),
       setFeedProfile,
       async useProfile(id){

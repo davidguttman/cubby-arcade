@@ -149,3 +149,22 @@ saves using the [offline boot-artwork installer and exact restore procedure](../
 App updates carry the service that holds it on screen until the hub paints; the
 early loader stays a boot-partition file. Framebuffer layouts
 outside the documented guard retain the stock screen.
+
+## Factory reset
+
+The gear tab's **Game saves** page ends with **Factory reset…**. It removes everything a
+family put on the Cubby (every player, saved game and installed game, its paired phones,
+its name and its Wi-Fi) and leaves Cubby's own software, serial and update record. The
+Cubby restarts into first-time setup.
+
+It is asked for on one screen, which opens with Cancel under the cursor, and is then done
+only by holding **L and R together for three seconds** while a bar fills; letting go
+empties the bar. No run of stray presses can do it, and there is no button that erases.
+
+Nothing is erased under the running session, whose browser would write its storage back
+on the way down. The host helper leaves a mark beside the state directory
+(`/storage/cubby/factory-reset`) and restarts the Cubby; at the start of the next session,
+before its browser exists, `finish_factory_reset` in `rocknix/network.py` removes the Wi-Fi
+logins this helper made and everything under `/storage/cubby/state`, then the mark. An
+interrupted reset is finished at the next start. It is refused while a game is running or
+something is installing.

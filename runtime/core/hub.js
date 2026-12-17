@@ -243,8 +243,9 @@ function mount(host){
  // that player, or undefined on a Cubby with one player, exactly as before players.
  let saveBusy=false,saveIds=[],saveProfile;
  const manyPlayers=()=>!!profiles&&profiles.list().length>1;
- function closeSaveManagement(){if(saveBusy)return;saveDialog.close();adult=false;tabs.options.focus();}
- function saveBack(){if(saveDialog.querySelector('.cancel-reset'))renderSaveList();else if(saveDialog.querySelector('.choose-save,.close-saves')&&saveProfile&&manyPlayers())renderSavePlayers();else closeSaveManagement();}
+ function closeSaveManagement(){if(saveBusy)return;stopFactoryHold();saveDialog.close();adult=false;tabs.options.focus();}
+ // L and R together is also the way out of a page: while they fill the bar, they are not that.
+ function saveBack(){if(saveDialog.querySelector('.cancel-factory')){if(!(saveDialog.querySelector('.factory-hold')&&shouldersHeld()))leaveFactoryReset();return;}if(saveDialog.querySelector('.cancel-reset'))renderSaveList();else if(saveDialog.querySelector('.choose-save,.close-saves')&&saveProfile&&manyPlayers())renderSavePlayers();else closeSaveManagement();}
  function saveText(parent,tag,text,cls){const node=element(parent,tag,cls);node.textContent=text;return node;}
  function saveButton(parent,label,fn,cls){const b=saveText(parent,'button',label,cls);b.type='button';b.addEventListener('click',fn);return b;}
  // A copy's saves are named by its game and its feed: its title alone matches the plain game's row.
@@ -261,7 +262,7 @@ function mount(host){
   saveProfile=undefined;saveDialog.replaceChildren();button(saveDialog,'back','Back',closeSaveManagement,'close-players dialog-back');
   const rows=element(saveDialog,'div','save-rows');
   for(const p of profiles.list()){const b=saveButton(rows,p.name,()=>loadSaves(p.id),'choose-player');b.prepend?.(playerFace(b,p.id));}
-  rows.querySelector('.choose-player').focus();
+  rows.querySelector('.choose-player').focus();factoryEntry(()=>renderSavePlayers());
  }
  function renderSaveList(message=''){
   saveHeading();saveText(saveDialog,'p','Delete a game’s saved progress to start it fresh. The game stays installed.');
@@ -269,7 +270,38 @@ function mount(host){
   if(!saveIds.length)saveText(saveDialog,'p','No saved games.');
   const rows=element(saveDialog,'div','save-rows');
   for(const id of saveIds)saveButton(rows,saveTitle(id),()=>confirmSaveReset(id),'choose-save');
-  saveButton(saveDialog,'Back',saveBack,'close-saves').focus();
+  saveButton(saveDialog,'Back',saveBack,'close-saves').focus();factoryEntry(()=>renderSaveList());
+ }
+ // Factory reset: everything a family put on this Cubby goes, and it starts again at first-time setup. It is asked
+ // for on one screen, which opens with Cancel under the cursor, and then done only by holding L and R together while a
+ // bar fills: no run of stray presses, and no child mashing A, can do it. Letting go empties the bar.
+ const FACTORY_HOLD_MS=3000;
+ let factoryBack=null,factoryTimer=null;
+ function shouldersHeld(){try{return Array.from(win.navigator?.getGamepads?.()||[]).some(pad=>pad&&pad.buttons?.[4]?.pressed&&pad.buttons?.[5]?.pressed);}catch{return false;}}
+ function stopFactoryHold(){if(factoryTimer!==null){win.clearInterval(factoryTimer);factoryTimer=null;}}
+ function leaveFactoryReset(){stopFactoryHold();factoryBack?.();}
+ function factoryEntry(back){if(!platform.factoryReset)return;saveButton(saveDialog,'Factory reset…',()=>{if(!saveBusy){factoryBack=back;confirmFactoryReset(1);}},'factory-reset');}
+ function confirmFactoryReset(step){
+  if(saveBusy)return;stopFactoryHold();saveDialog.replaceChildren();saveText(saveDialog,'h1','Factory reset');
+  saveText(saveDialog,'p',step===1?'Erase everything on this Cubby? Every player, every saved game, every installed game, its Wi-Fi and its paired phones are removed. Cubby’s own software stays.':'This cannot be undone. To erase this Cubby, hold L and R together until the bar fills. Let go to stop.');
+  const feedback=saveText(saveDialog,'p','','save-feedback');feedback.setAttribute('role','status');
+  let bar=null;
+  if(step===2){bar=element(saveDialog,'progress','factory-hold');bar.max=100;bar.value=0;bar.setAttribute('aria-label','Hold L and R to erase');}
+  const actions=element(saveDialog,'div','save-actions');
+  const cancel=saveButton(actions,'Cancel',leaveFactoryReset,'cancel-factory cancel-reset');
+  if(step===1)saveButton(actions,'Erase everything',()=>{if(!saveBusy)confirmFactoryReset(2);},'confirm-reset confirm-factory');
+  else{
+   let held=0;
+   factoryTimer=win.setInterval(async()=>{
+    if(disposed||saveBusy||!saveDialog.open){stopFactoryHold();return;}
+    held=shouldersHeld()?held+50:0;bar.value=Math.min(100,held/FACTORY_HOLD_MS*100);
+    if(held<FACTORY_HOLD_MS)return;
+    stopFactoryHold();saveBusy=true;feedback.textContent='Erasing… The Cubby will restart.';cancel.disabled=true;
+    try{await platform.factoryReset();}
+    catch{if(disposed)return;saveBusy=false;bar.value=0;feedback.textContent='This Cubby could not be reset just now. Close any game and try again.';cancel.disabled=false;cancel.focus();}
+   },50);
+  }
+  cancel.focus();
  }
  function confirmSaveReset(id){
   if(saveBusy)return;saveHeading();saveText(saveDialog,'h2',saveTitle(id));

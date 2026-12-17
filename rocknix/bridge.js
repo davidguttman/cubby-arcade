@@ -49,6 +49,7 @@
     power: mode => request('/api/power', {mode}),
     updateAttention: () => request('/api/update-attention'),
     updateNow: () => request('/api/update-now', {}),
+    factoryReset: () => request('/api/factory-reset', {}),
     version: () => request('/api/version'),
     onInstallState(fn) {
       listeners.add(fn);

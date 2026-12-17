@@ -1228,3 +1228,27 @@ test('a paired phone is told this Cubby\'s version and can ask it to update',asy
  await heard({body:{update:'yes'}});
  assert.equal(asked,1,'only a well-formed request');
 });
+
+test('factory reset sits on the saves page and is only done by holding L and R until the bar fills',async()=>{
+ let resets=0,tick=null,down=false;
+ const pads={navigator:{getGamepads:()=>[{buttons:[0,1,2,3,4,5].map(i=>({pressed:down&&(i===4||i===5)}))}]},setInterval:fn=>{tick=fn;return 7;},clearInterval(){tick=null;}};
+ const {host,hub}=mountedHub([],[],{}, {savedGames:async()=>[],resetGameSaves:async()=>{},factoryReset:async()=>{resets++;}},pads);await settle();
+ hub.show('options');passGate(host);host.querySelector('.manage-saves').click();await settle();
+ const dialog=host.querySelector('.save-management');
+ dialog.querySelector('.factory-reset').click();
+ assert.ok(dialog.querySelectorAll('p').some(p=>/Erase everything on this Cubby\?/.test(p.textContent)));
+ assert.equal(host.ownerDocument.activeElement.textContent,'Cancel','a stray press cancels');
+ dialog.querySelector('.confirm-factory').click();
+ assert.ok(dialog.querySelectorAll('p').some(p=>/hold L and R together until the bar fills/.test(p.textContent)));
+ assert.equal(dialog.querySelector('.confirm-factory'),null,'no button erases');
+ assert.equal(host.ownerDocument.activeElement.textContent,'Cancel');
+ const bar=dialog.querySelector('.factory-hold');
+ down=true;for(let i=0;i<30;i++)await tick();
+ assert.ok(bar.value>40&&bar.value<60);assert.equal(resets,0,'half way is not enough');
+ down=false;await tick();assert.equal(bar.value,0,'letting go empties the bar');
+ down=true;for(let i=0;i<59;i++)await tick();assert.equal(resets,0);
+ await tick();await settle();assert.equal(resets,1,'three seconds held');
+ const plain=mountedHub([],[],{}, {savedGames:async()=>[],resetGameSaves:async()=>{}});await settle();
+ plain.hub.show('options');passGate(plain.host);plain.host.querySelector('.manage-saves').click();await settle();
+ assert.equal(plain.host.querySelector('.factory-reset'),null,'absent where a host cannot do it');
+});
