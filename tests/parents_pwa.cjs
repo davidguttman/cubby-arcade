@@ -243,3 +243,9 @@ test('a new Cubby\'s first code opens that Cubby\'s own setup page, also on a ph
   assert.ok(!p.all().some(n=>/START button/.test(n.textContent)),'the page turns into the Cubby once it is online');
   assert.ok(p.all().some(n=>n.textContent==='Indigo')); assert.ok(p.all().some(n=>n.textContent==='Online'));
 });
+
+test('the list shows the newest Cubby first', async () => {
+  const p=await companionPage([{id:'a',name:'Oldest',confirmed:true,players:[],since:100},{id:'b',name:'Newest',confirmed:true,players:[],since:300},{id:'c',name:'Middle',confirmed:true,players:[],since:200}]);
+  const names=p.all().filter(n=>n.className==='cubby-name').map(n=>n.textContent);
+  assert.deepEqual(names,['Newest','Middle','Oldest']);
+});

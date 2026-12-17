@@ -250,7 +250,8 @@
   function home(link, cubbies) {
     app.replaceChildren(); head();
     add(app, 'h2', cubbies.length === 1 ? 'Your Cubby' : 'Your Cubbies', 'section');
-    for (const cubby of cubbies) {
+    // Newest first: the Cubby just added is the one its owner is looking for.
+    for (const cubby of [...cubbies].sort((a, b) => (b.since || 0) - (a.since || 0))) {
       const row = add(app, 'button', '', 'cubby-row'); row.type = 'button'; row.setAttribute('aria-label', called(cubby) + ', ' + said(cubby)[0]);
       const mark = add(row, 'span', '', 'cubby-mark'); mark.innerHTML = HOUSE;
       const text = add(row, 'span', '', 'cubby-text'); add(text, 'span', called(cubby), 'cubby-name');
