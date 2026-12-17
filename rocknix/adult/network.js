@@ -84,7 +84,7 @@
   }
   function showPhone(state) {
     phone = true; leavePassword(); drawCode($('phone-code'), state.code); $('phone-name').textContent = state.ssid || 'Cubby-Setup';
-    message(state.retry ? 'That password didn’t work. Join ' + (state.ssid || 'Cubby-Setup') + ' on your phone and try again.' : 'Waiting for your phone…', state.retry ? 'bad' : undefined);
+    message(state.retry ? 'That password didn’t work. Join ' + (state.ssid || 'Cubby-Setup') + ' on your phone and try again.' : state.held ? 'Got your Wi-Fi. Press Continue on your phone.' : 'Waiting for your phone…', state.retry ? 'bad' : state.held ? 'ok' : undefined);
     watch();
   }
   function hidePhone() { phone = false; clearTimeout(watching); watching = null; chrome(); }
