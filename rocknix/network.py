@@ -442,8 +442,8 @@ class PhoneSetup:
 
     def joining_page(self):
         """After the form, with no app link to hand over: nothing more for the phone to do."""
-        return setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>'
-                          + self.retry_note())
+        return setup_page('<h1>Joining…</h1><p>This page is about to close, and your phone will go back to its own Wi-Fi.</p>'
+                          '<p><b>One more scan:</b> point your camera at your Cubby’s screen again for the Cubby app.</p>' + self.retry_note())
 
     def leave_page(self):
         """After the form, inside the phone's sign-in window: one press takes it to the real browser."""
@@ -465,14 +465,14 @@ class PhoneSetup:
             'fetch("/go",{method:"POST",cache:"no-store"}).then(function(){},function(){});setTimeout(look,5000);})();</script>'
             % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest')))
 
-    def chosen(self, ssid, password, peer='', delay=3):
+    def chosen(self, ssid, password, peer='', delay=3, leaves=True):
         """From the sign-in page. Answers at once. With an app link to hand over, the join
         waits for the phone's browser (`go`) or HOLD seconds; without one it starts now."""
         with self.guard:
             if self.state != 'hosting' or self.pending or not any(row['ssid'] == ssid for row in self.networks):
                 return False
             self.pending = (ssid, password, delay)
-            if self.link:
+            if self.link and leaves:
                 self.cleared.add(peer)
                 timer = threading.Timer(self.HOLD, self.go)
                 timer.daemon = True
@@ -558,8 +558,9 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
         peer, host = self.client_address[0], (self.headers.get('Host') or '').lower()
         if path == '/finish':
             # Which window opened it is the one thing worth knowing afterwards; nothing else is kept.
-            print('Cubby phone setup: finish page opened in', 'a browser' if 'Safari/' in (self.headers.get('User-Agent') or '')
-                  or 'Chrome/' in (self.headers.get('User-Agent') or '') else 'the sign-in window', file=sys.stderr)
+            agent = self.headers.get('User-Agent') or ''
+            print('Cubby phone setup: finish page opened in', 'a browser' if 'Safari/' in agent and '; wv' not in agent
+                  else 'the sign-in window', file=sys.stderr)
             self.reply(setup.finish_page())
         elif peer in setup.cleared and (path in ('/generate_204', '/gen_204') or host.startswith('connectivitycheck.')):
             self.send_response(204)  # Android's check: this network is fine now
@@ -583,13 +584,16 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             if not 0 < size <= 2048:
                 raise ValueError
             fields = urllib.parse.parse_qs(self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=4)
-            accepted = setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0], self.client_address[0])
+            # Android's sign-in window has no way out to the browser (seen on a real phone), so it is
+            # not kept waiting for one: the Cubby joins now and its screen shows the app's code.
+            leaves = 'Android' not in (self.headers.get('User-Agent') or '')
+            accepted = setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0], self.client_address[0], leaves=leaves)
         except (ValueError, UnicodeError):
             accepted = False
         if not accepted:
             self.reply(setup.page())
             return
-        self.reply(setup.leave_page() if setup.link else setup.joining_page())
+        self.reply(setup.leave_page() if setup.link and leaves else setup.joining_page())
 
     def log_message(self, *_):
         pass  # Nothing a phone sends is written down.

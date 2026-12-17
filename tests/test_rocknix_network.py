@@ -310,6 +310,23 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertFalse(self.radio.hosting)
         self.assertTrue(self.manager.complete)
 
+    def test_an_android_phone_is_not_kept_waiting_for_a_browser_it_cannot_reach(self):
+        import urllib.request
+        self.phone.start()
+        self.phone.HOLD = 600
+        self.phone.offer('https://play.cubbyarcade.com/parents/#pair=' + 'A' * 22)
+        server = network.SetupServer(('127.0.0.1', 0), network.SetupHandler)
+        server.setup = self.phone
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        request = urllib.request.Request('http://127.0.0.1:%d/join' % server.server_port, data=b'ssid=Home&password=correct+horse',
+                                         headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 16; Pixel; wv) Chrome/140 Mobile Safari/537.36'})
+        self.assertIn('One more scan'.encode(), urllib.request.urlopen(request, timeout=5).read())
+        for _ in range(800):
+            if self.phone.state == 'joined': break
+            time.sleep(.01)
+        self.assertEqual(self.phone.state, 'joined')
+
     def test_a_phone_that_never_reaches_its_browser_does_not_hold_setup_up(self):
         self.phone.start()
         self.phone.HOLD = .05
@@ -354,7 +371,7 @@ class PhoneSetupTests(unittest.TestCase):
         with patch.object(self.phone, 'chosen', return_value=True) as chosen:
             with urllib.request.urlopen(base + '/join', data=b'ssid=Home&password=a+b%26c', timeout=5) as reply:
                 self.assertIn('Joining'.encode(), reply.read())
-        chosen.assert_called_once_with('Home', 'a b&c', '127.0.0.1')
+        chosen.assert_called_once_with('Home', 'a b&c', '127.0.0.1', leaves=True)
         with urllib.request.urlopen(base + '/join', data=b'x' * 4000, timeout=5) as reply:
             self.assertIn(b'Pick your home Wi-Fi', reply.read())
 
