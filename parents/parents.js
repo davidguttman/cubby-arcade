@@ -23,7 +23,7 @@
     add(card, 'p', 'This phone is now linked to your new Cubby. Two steps left:');
     const steps = add(card, 'ol', '', 'welcome-steps');
     for (const [title, text] of [
-      ['Put your Cubby on Wi-Fi', 'On the Cubby, press Next. It shows a new code. Point this phone’s camera at it, pick your Wi-Fi and type the password.'],
+      ['Put your Cubby on Wi-Fi', 'On the Cubby, press the START button. It shows a new code. Point this phone’s camera at it, pick your Wi-Fi and type the password.'],
       ['Come back to this page', 'When your Cubby is online it shows up right here, and you can manage it from this phone.']]) {
       const li = add(steps, 'li'); add(li, 'strong', title); add(li, 'span', text);
     }

@@ -25,7 +25,7 @@
   // The password field is for attached keyboards; the controller drives the on-screen keys.
   function visibleButtons() { return [...document.querySelectorAll('button')].filter(b => !b.disabled && b.getClientRects().length); }
   function focusDefault() {
-    (starting ? $('start-next') : pairing ? $('pair-skip') : phone ? $('phone-stop') : selected ? $('keyboard').querySelector('button')
+    (starting ? null : pairing ? $('pair-skip') : phone ? $('phone-stop') : selected ? $('keyboard').querySelector('button')
       : !$('continue').hidden ? $('continue')
       : $('networks').querySelector('button') || visibleButtons()[0])?.focus();
   }
@@ -123,7 +123,7 @@
     if (!window.CubbyQR) return false;
     const made = await setupCode(); if (!made) return false;
     drawCode($('start-code'), made.link.pairingAddress(made.code) + '&setup=1');
-    starting = true; chrome(); message('Start with your phone, then press Next.');
+    starting = true; chrome(); message('Waiting for your phone…'); document.activeElement?.blur?.();
     return true;
   }
   function leave() { pairing = false; stopPairing?.(); stopPairing = null; try { localStorage.removeItem(SETUP_KEY); } catch (_) {} location.replace('/'); }
@@ -265,6 +265,7 @@
     const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     if (moves[event.key] && document.activeElement !== $('password')) { event.preventDefault(); move(...moves[event.key]); }
     if (event.key === 'Escape') { event.preventDefault(); back(); }
+    if (event.key === 'Enter' && starting && !document.activeElement?.matches?.('button')) { event.preventDefault(); $('start-next').onclick(); }
   });
   let lastAction=0, lastButtons=[];
   function poll(now) {
@@ -272,6 +273,7 @@
     if (pad && !pending) {
       const down=pad.buttons.map(b=>b.pressed);
       const edge = n => down[n] && !lastButtons[n];
+      if (edge(9) && starting) $('start-next').onclick();   // START: the phone's guide says so
       if (edge(0)) document.activeElement?.click();
       if (edge(1)) back();
       if ((edge(4) || edge(5)) && selected) board?.toggleCase();

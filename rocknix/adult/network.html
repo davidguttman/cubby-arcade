@@ -18,8 +18,9 @@
 <p id="status" role="status" aria-live="polite">Checking the connection…</p>
 <section id="start" class="phone-panel" aria-label="Start on your phone" hidden>
 <div id="start-code" class="phone-code" role="img" aria-label="Code that opens Cubby’s page on a phone"></div>
-<div class="phone-steps"><h2>Start on your phone</h2><ol><li>Point your phone’s camera at this code.</li><li>Open the link. It walks you through setup.</li></ol>
-<button id="start-next" class="primary">Next: connect to Wi-Fi</button></div>
+<div class="phone-steps"><h2>Start on your phone</h2><ol><li>Point your phone’s camera at this code.</li><li>Open the link.</li><li>Follow the steps on your phone.</li></ol>
+<!-- No visible way on: the phone’s guide says which button moves on, so nobody skips past this code unread. -->
+<button id="start-next" hidden></button></div>
 </section>
 <section id="phone" class="phone-panel" aria-label="Connect Cubby to your Wi-Fi" hidden>
 <div id="phone-code" class="phone-code" role="img" aria-label="Code that joins a phone to this Cubby"></div>
