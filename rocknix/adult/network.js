@@ -65,7 +65,10 @@
     }
   }
   function chrome() {
-    $('title').textContent = selected ? selected.ssid : settings ? 'Wi-Fi' : 'Connect Cubby';
+    // Each first-time screen says what it is for: the phone first, Wi-Fi second.
+    const remote = starting || pairing;
+    $('title').textContent = selected ? selected.ssid : settings ? 'Wi-Fi' : starting ? 'Set up your Cubby' : pairing ? 'Link your phone' : 'Connect to Wi-Fi';
+    $('intro').textContent = remote ? 'Your phone is the grown-up’s remote for this Cubby: its games, players and settings.' : 'Cubby needs internet to finish setup and get games and updates.';
     $('intro').hidden = settings || !!selected;
     $('back').hidden = !selected && !settings;
     $('continue').hidden = settings || !knownComplete || pairing;
