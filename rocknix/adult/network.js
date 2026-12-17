@@ -82,7 +82,7 @@
   }
   function showPhone(state) {
     phone = true; leavePassword(); drawCode(state.code);
-    message(state.error ? 'That password didn’t work. Join Cubby-Setup on your phone and try again.' : 'Waiting for your phone…', state.error ? 'bad' : undefined);
+    message(state.retry ? 'That password didn’t work. Join Cubby-Setup on your phone and try again.' : 'Waiting for your phone…', state.retry ? 'bad' : undefined);
     watch();
   }
   function hidePhone() { phone = false; clearTimeout(watching); watching = null; chrome(); }

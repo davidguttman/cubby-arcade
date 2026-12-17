@@ -247,7 +247,8 @@ class NetworkManager:
             self.dhcp = (run or subprocess.Popen)(['/usr/bin/busybox', 'udhcpd', '-f', str(leases / 'udhcpd.conf')],
                                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                   stderr=subprocess.DEVNULL, close_fds=True)
-        except (OSError, NetworkError):
+        except (OSError, NetworkError) as error:
+            print('Cubby setup network did not start:', type(error).__name__, file=sys.stderr)
             self.unhost()
             raise NetworkError('unavailable') from None
         return SETUP_ADDRESS
@@ -321,7 +322,8 @@ class PhoneSetup:
         self.guard = threading.Lock()
 
     def describe(self):
-        result = {'phone': self.state, 'error': self.error, 'complete': self.onboarding.complete,
+        # Never a key called 'error': the client on the other side of the socket reads that as a failed request.
+        result = {'phone': self.state, 'retry': self.error, 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
         if self.state == 'hosting':
             result.update(ssid=SETUP_SSID, code='WIFI:T:WPA;S:%s;P:%s;;' % (SETUP_SSID, self.password))
@@ -336,7 +338,11 @@ class PhoneSetup:
                                                       'olive', 'peach', 'robin', 'sunny')) for _ in range(2)) \
                 + '-' + str(secrets.randbelow(9000) + 1000)
             self.error = False
-            self.host()
+            try:
+                self.host()
+            except Exception as error:  # Said once for the adult log; the screen falls back to the controller.
+                print('Cubby phone setup did not start:', type(error).__name__, error, file=sys.stderr)
+                raise
             return self.describe()
 
     def host(self):
@@ -345,12 +351,14 @@ class PhoneSetup:
             try:
                 self.names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 self.names.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                self.names.settimeout(1)  # so a closed socket is let go of, not held by a waiting thread
                 self.names.bind((address, 53))
                 threading.Thread(target=self.answer_names, args=(self.names, address), daemon=True).start()
                 self.server = SetupServer((address, 80), SetupHandler)
                 self.server.setup = self
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
-            except OSError:
+            except OSError as error:
+                print('Cubby phone setup page did not start:', error, file=sys.stderr)
                 self.unhost()
                 raise NetworkError('unavailable') from None
         self.state = 'hosting'
@@ -377,8 +385,9 @@ class PhoneSetup:
                 answer = (b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04' + socket.inet_aton(address)) if wanted == 1 else b''
                 sock.sendto(data[:2] + b'\x81\x80\x00\x01' + (b'\x00\x01' if answer else b'\x00\x00')
                             + b'\x00\x00\x00\x00' + data[12:end + 5] + answer, peer)
-            except IndexError:
-                continue
+            except (IndexError, TimeoutError):
+                if sock.fileno() < 0:
+                    return
             except OSError:
                 return
 

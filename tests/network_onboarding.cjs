@@ -120,8 +120,8 @@ test('an error during an empty-scan retry ends the operation instead of hiding i
 });
 
 test('first-time setup starts with the phone code, and the controller is one press away', async () => {
-  const hosting = {phone: 'hosting', error: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-Setup;P:x;;'};
-  const p = page([[nearby]], action => action === 'phone-stop' ? {phone: 'off', error: false, complete: false} : hosting); await settle();
+  const hosting = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-Setup;P:x;;'};
+  const p = page([[nearby]], action => action === 'phone-stop' ? {phone: 'off', retry: false, complete: false} : hosting); await settle();
   assert.deepEqual(p.calls, ['status', 'phone-start']);
   assert.equal(p.elements.get('phone').hidden, false);
   assert.equal(p.status(), 'Waiting for your phone…');
@@ -134,12 +134,12 @@ test('first-time setup starts with the phone code, and the controller is one pre
 });
 
 test('a joined phone setup finishes on the ordinary screen', async () => {
-  let state = {phone: 'hosting', error: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-Setup;P:x;;'};
+  let state = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-Setup;P:x;;'};
   const p = page([[nearby]], () => state); await settle();
-  state = {phone: 'joining', error: false, complete: false};
+  state = {phone: 'joining', retry: false, complete: false};
   p.timers.shift().callback(); await settle();
   assert.match(p.status(), /^Joining your Wi-Fi/);
-  state = {phone: 'joined', error: false, complete: true};
+  state = {phone: 'joined', retry: false, complete: true};
   p.timers.shift().callback(); await settle();
   assert.equal(p.elements.get('phone').hidden, true);
   assert.ok(p.calls.includes('finish'));

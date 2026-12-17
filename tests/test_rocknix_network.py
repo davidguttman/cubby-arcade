@@ -233,6 +233,7 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertEqual(said['code'], 'WIFI:T:WPA;S:Cubby-Setup;P:%s;;' % self.radio.hosted[0])
         self.assertRegex(self.radio.hosted[0], r'^[a-z]+-[a-z]+-\d{4}$')
         self.assertEqual(self.manager.dispatch({'action': 'phone-status'})['code'], said['code'])
+        self.assertNotIn('error', said)  # HostClient reads an 'error' key as a failed request
         self.manager.dispatch({'action': 'phone-stop'})
         self.assertFalse(self.radio.hosting)
         self.assertNotIn('code', self.manager.dispatch({'action': 'phone-status'}))
@@ -264,7 +265,7 @@ class PhoneSetupTests(unittest.TestCase):
         self.phone.start()
         self.phone.join('Home', 'wrong', delay=0, sleep=lambda _: None)
         said = self.phone.describe()
-        self.assertEqual((said['phone'], said['error']), ('hosting', True))
+        self.assertEqual((said['phone'], said['retry']), ('hosting', True))
         self.assertTrue(self.radio.hosting)
         self.assertFalse(self.manager.complete)
         self.assertIn('didn’t work', self.phone.page().decode())
