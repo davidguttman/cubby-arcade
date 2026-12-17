@@ -3,6 +3,20 @@
 The phone companion lives at `https://play.cubbyarcade.com/parents/`. It is a separate
 installable web app, not the wordless player at `/play/`.
 
+## Two levels
+
+The app opens on the list of this phone's Cubbies. Each Cubby has its own page: its
+players, its games' grown-up controls, its settings, and Forget. A phone with one Cubby
+opens on that Cubby; the list is one tap back, and is where another Cubby is added.
+
+A new Cubby's first screen shows a code whose link carries `setup=1`. It opens that
+Cubby's own page before the Cubby has ever been online: the page is the setup guide
+(this phone is linked; press START on the Cubby for the Wi-Fi code; come back here), and
+it turns into the Cubby's ordinary page by itself once the Cubby is online. Such a
+pairing waits a day for the Cubby (`keep` in `link.js`), not the usual ten minutes, on
+both sides. A phone that already looks after other Cubbies lands on the new one's page
+all the same.
+
 ## Ownership and discovery
 
 This is only Cubby's generic pairing/device dashboard. Each **game** owns its
@@ -112,20 +126,20 @@ an in-app retry/back path rather than navigating away.
 
 ## Install
 
-- Android/Chrome and desktop Chrome/Edge: open the page and choose **Install Cubby**
-  when offered, or use the browser's **Install app / Add to Home Screen** menu.
-- iPhone/iPad: open the page in Safari, tap **Share → Add to Home Screen** and
-  leave **Open as Web App** enabled when that option appears.
-- Open the new Cubby house icon. Install first, then pair from that app. On iOS,
-  browser and Home Screen storage can be separate: an existing Safari pairing
-  may not carry over. If needed, open the Cubby's gear tab → Phones → Add a phone
-  and display a fresh code. In the camera's QR preview, copy the link **before
-  opening it**, reopen the installed Cubby app, and choose **Paste pairing link**.
-  Do not copy Safari's address bar: opening the link consumes the code and removes
-  it from that address. If you already opened it, display a new code first.
-  The same paste action can add another Cubby when the app is already paired.
-  The app validates the Cubby address and consumes the code using the existing
-  pairing flow; invalid links leave existing pairings visible and unchanged.
+The installation card shows steps for the phone it is on (iPhone, Android with or without the browser's
+own install prompt, other) and a small looping picture of where to tap. It is absent in the installed app.
+
+- Android/Chrome and desktop Chrome/Edge: **Install Cubby** when offered, or the browser's
+  **Install app / Add to Home screen** menu. The installed app shares Chrome's storage, so its Cubbies
+  are already there.
+- iPhone/iPad: **Share → Add to Home Screen**. A home-screen app on iOS has its own storage, apart from
+  Safari's, so the Cubbies linked in Safari are carried across: while the page is open in Safari on iOS its
+  address holds them after `#carry=` (never sent to a server; only ids, codes and names), and the
+  home-screen app takes them in the first time it opens, then cleans its address. iOS starts a
+  home-screen app at the page's own address only when the page has no manifest, so `pairing.js` removes
+  the manifest link in Safari on iOS; the Apple meta tags and touch icon still make it a standalone app.
+  An app that already has Cubbies keeps its own, and a carry is taken once, so Cubbies forgotten in the
+  app stay forgotten. **Paste pairing link** remains as the manual way.
 
 Installation needs HTTPS (or a localhost development origin) and browser support.
 The installation card is absent in the standalone app. The manifest has a stable,

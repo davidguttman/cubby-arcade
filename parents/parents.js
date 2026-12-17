@@ -15,46 +15,8 @@
     add(card, 'p', note || 'This phone isn’t paired with a Cubby yet.');
     if (!note) { const steps = add(card, 'ol'); for (const step of ['On the Cubby, open the gear tab and answer the question.', 'Choose Phones, then Add a phone.', 'Point this phone’s camera at the code.']) add(steps, 'li', step); }
     pairingAction(card);
-  }
-  // A new Cubby's first screen sends a phone straight here, to that Cubby's own setup page, whatever other
-  // Cubbies this phone already looks after. It is the guide to the rest of setup, and it is where the
-  // Cubby turns up once it is online.
-  function openSetup(link, cubbyId) {
-    if (active) return;
-    app.replaceChildren();
-    const panel = add(app, 'section', '', 'setup-panel'), bar = add(panel, 'div', '', 'companion-bar');
-    const back = add(bar, 'button', '‹ All Cubbies', 'companion-back'); back.type = 'button';
-    add(bar, 'span', 'New Cubby', 'companion-title');
-    const body = add(panel, 'div', '', 'card setup-body');
-    function draw() {
-      const cubby = link.pairings().find(item => item.id === cubbyId);
-      if (!cubby) return close();
-      body.replaceChildren();
-      if (cubby.confirmed) {
-        add(body, 'h2', 'Your Cubby is online');
-        add(body, 'p', (cubby.name || 'Cubby') + ' is linked to this phone. From here you look after its games and settings.');
-        const go = add(body, 'button', 'See your Cubby', 'setup-done'); go.type = 'button'; go.addEventListener('click', close);
-        return;
-      }
-      add(body, 'h2', 'Welcome to Cubby');
-      add(body, 'p', 'This phone is now linked to your new Cubby. Two steps left:');
-      const steps = add(body, 'ol', '', 'welcome-steps');
-      for (const [title, text] of [
-        ['Put your Cubby on Wi-Fi', 'On the Cubby, press the START button. It shows a new code. Point this phone’s camera at it, pick your Wi-Fi and type the password.'],
-        ['Come back to this page', 'When your Cubby is online it shows up right here.']]) {
-        const li = add(steps, 'li'); add(li, 'strong', title); add(li, 'span', text);
-      }
-      add(body, 'p', 'Waiting for your Cubby to get online…', 'hint waiting');
-      add(body, 'h2', 'What this page is for');
-      add(body, 'p', 'It’s the grown-up’s side of Cubby: the games you make with your own agent, each game’s grown-up controls, and Cubby’s settings.');
-      const guide = add(body, 'a', 'How to make a game for Cubby ›', 'guide-link'); guide.href = 'https://play.cubbyarcade.com/docs/game-authoring.md'; guide.target = '_blank'; guide.rel = 'noopener';
-    }
-    const stopWatching = link.onChange(draw);
-    function close() { if (!active) return; active = null; stopWatching(); app.classList?.remove('with-setup'); render(link); }
-    active = {close}; app.classList?.add('with-setup');
-    back.addEventListener('click', () => { if (win.history?.state?.cubbyCompanion) win.history.back(); else close(); });
-    win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
-    draw();
+    // A home-screen app that opened with no Cubbies: say what it was handed, so a failed carry can be understood.
+    if (win.CubbyCarryNote) add(card, 'p', 'Home-screen app. Handed over from the browser: ' + win.CubbyCarryNote + '.', 'hint carry-note');
   }
   // The same action adds a first or another Cubby without hiding known devices.
   function pairingAction(parent) {
@@ -77,7 +39,7 @@
         }
         const link = await win.CubbyLink.ready;
         if (!link) throw Error('Pairing unavailable');
-        await link.acceptPairing(parsed.code); render(link);
+        const room = await link.acceptPairing(parsed.code); if (link.pairings().some(item => item.id === room)) show(link, room); else render(link);
       } catch (_) {
         error.textContent = 'That link couldn’t be used. Show a fresh Cubby code and copy its camera preview link before opening it. Your existing pairings are unchanged.';
         error.hidden = false;
@@ -250,7 +212,7 @@
     win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
     draw(); if (active) back.focus?.();
   }
-  win.addEventListener?.('popstate', () => active?.close());
+  win.addEventListener?.('popstate', () => { if (active) active.close(); else if (view && win.CubbyLink) win.CubbyLink.ready.then(link => { if (link) list(link); }); });
   win.addEventListener?.('pagehide', () => active?.close());
   // A newer app is out when the site's stamp is no longer the one this page loaded. The
   // shell is always fetched fresh, so a reload is the whole update; it happens only on
@@ -271,76 +233,38 @@
   doc.addEventListener?.('visibilitychange', () => { if (doc.visibilityState === 'visible') freshen(); });
   win.addEventListener?.('pageshow', freshen);
   win.setInterval?.(freshen, 15 * 60 * 1000);
-  function render(link) {
-    // Keep the embedded document and any in-progress edits alive while the
-    // shared connection updates; the bridge pushes state into it separately.
-    if (active) return;
-    if (newer) freshen();
-    const cubbies = link.pairings();
-    if (!cubbies.length) return unpaired();
+  // Two levels, like any app: the list of this phone's Cubbies, and one Cubby's own page. `view` is the
+  // Cubby whose page is open. A phone with one Cubby opens on that Cubby until its owner goes back to the list.
+  let view = null, listed = false;
+  const HOUSE = '<svg class="house" viewBox="0 0 48 48" aria-hidden="true"><path class="roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/><rect class="door" x="11" y="20" width="26" height="18" rx="6"/><g class="face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/><path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>';
+  const called = cubby => cubby.name || (cubby.setup && !cubby.confirmed ? 'New Cubby' : 'Cubby');
+  function said(cubby) { return cubby.connected ? ['Online', ' on'] : cubby.confirmed ? ['Away', ''] : cubby.setup ? ['Setting up', ' new'] : ['Pairing…', ' new']; }
+  function show(link, id) { view = id; listed = false; win.history?.pushState({cubbyPage: true}, '', win.location.pathname); render(link); win.scrollTo?.(0, 0); }
+  function list(link) { view = null; listed = true; render(link); }
+  function rename(link, cubby) {
+    // A name for each Cubby, so two in one house can be told apart. A Cubby that can be named keeps it,
+    // so every phone and the Cubby's own screens show the same one; an older Cubby is only named on this phone.
+    const next = win.prompt('Name this Cubby', cubby.name || 'Cubby'); if (next === null) return;
+    const name = next.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (typeof cubby.settings?.name === 'string' && link.settings) try { link.settings.send({name: {value: name}}, {to: cubby.id}); } catch (_) {}
+    link.renamePairing(cubby.id, name === (cubby.ownName || '') ? '' : name);
+  }
+  function home(link, cubbies) {
     app.replaceChildren(); head();
-    for (const cubby of cubbies) {
-      const card = add(app, 'section', '', 'card'), top = add(card, 'div', '', 'top'), title = add(top, 'button', '', 'name'); title.type = 'button';
-      add(title, 'span', cubby.name || 'Cubby'); add(title, 'span', '✎', 'pen'); title.setAttribute('aria-label', 'Rename ' + (cubby.name || 'Cubby'));
-      // A name for each Cubby, so two in one house can be told apart. A Cubby that can be
-      // named keeps it, so every phone, the Cubby's own updates page and a plugged-in computer
-      // show the same one; this phone shows it at once and lets go of its own copy when the
-      // Cubby says the name back. An older Cubby is only named on this phone.
-      if (cubby.label && cubby.label === cubby.ownName) link.renamePairing(cubby.id, '');
-      title.addEventListener('click', () => {
-        const next = win.prompt('Name this Cubby', cubby.name || 'Cubby'); if (next === null) return;
-        const name = next.replace(/\s+/g, ' ').trim().slice(0, 40);
-        if (typeof cubby.settings?.name === 'string' && link.settings) try { link.settings.send({name: {value: name}}, {to: cubby.id}); } catch (_) {}
-        link.renamePairing(cubby.id, name === (cubby.ownName || '') ? '' : name);
-      });
-      add(top, 'span', cubby.connected ? 'Connected' : cubby.confirmed ? 'Not in reach' : cubby.setup ? 'Setting up' : 'Pairing…', 'state' + (cubby.connected ? ' on' : ''));
-      if (!cubby.confirmed && cubby.setup) {
-        add(card, 'p', 'This new Cubby isn’t online yet.', 'hint');
-        const go = add(card, 'button', 'Continue setup', 'setup-continue'); go.type = 'button'; go.addEventListener('click', () => openSetup(link, cubby.id));
-        continue;
-      }
-      if (!cubby.confirmed) { add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); continue; }
-      const players = add(card, 'ul', '', 'players');
-      for (const player of cubby.players) { const li = add(players, 'li'); add(li, 'span', FACES[player.avatar] || '🙂', 'face'); add(li, 'span', player.name); }
-      if (!cubby.connected) add(card, 'p', 'Showing the last information synced from this Cubby. Each game’s companion manages its own changes.', 'hint');
-      add(card, 'h2', 'Games');
-      if (!Array.isArray(cubby.companions)) {
-        add(card, 'p', 'Open the Cubby launcher to sync its installed game companions. If no list appears, update Cubby first.', 'hint');
-      } else {
-        const seen = new Set(), installed = cubby.companions.flatMap(game => {
-          if (!game || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(game.id) || !cubby.games?.includes(game.id) || seen.has(game.id)) return [];
-          try { const companion = win.CubbyLinkAPI.validateCompanion(game.companion); seen.add(game.id); return [{id: game.id, companion}]; }
-          catch (_) { return []; }
-        });
-        if (!installed.length) add(card, 'p', 'No installed games with grown-up controls.', 'hint');
-        else {
-          if (!cubby.connected) add(card, 'p', 'Last synced games', 'hint');
-          const grid = add(card, 'div', '', 'games');
-          for (const game of installed) {
-            const companion = game.companion, title = companion.title || game.id.replace(/-/g, ' ');
-            const a = add(grid, 'button', '', 'game'); a.type = 'button';
-            a.addEventListener('click', () => openCompanion(link, cubby, game));
-            if (companion.artwork) { const img = add(a, 'img'); img.src = companion.artwork; img.alt = ''; img.loading = 'lazy'; }
-            add(a, 'span', title);
-          }
-        }
-      }
-      // The Cubby's own settings it lets a paired phone change. An older Cubby says none.
-      if (win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length) {
-        add(card, 'h2', 'Settings', 'settings-head');
-        const feeds = add(card, 'button', '', 'setting'); feeds.type = 'button';
-        add(feeds, 'span', 'Game feeds'); add(feeds, 'span', '›', 'chevron');
-        feeds.addEventListener('click', () => openFeeds(link, cubby.id));
-      } else if (win.HandheldGameFeeds && link.settings && !cubby.settings) {
-        // Nothing here would look like nothing to find. A Cubby tells its settings from its
-        // home screen, so silence is an older Cubby, one mid-game, or one not heard from since
-        // this app updated: say what makes them appear, which is true of all three.
-        add(card, 'h2', 'Settings', 'settings-head');
-        add(card, 'p', 'Settings show here once this Cubby is on its home screen with version 0.60 or newer. To update it, open its gear tab and choose updates.', 'hint needs-update');
-      }
+    add(app, 'h2', cubbies.length === 1 ? 'Your Cubby' : 'Your Cubbies', 'section');
+    // Newest first: the Cubby just added is the one its owner is looking for.
+    for (const cubby of [...cubbies].sort((a, b) => (b.since || 0) - (a.since || 0))) {
+      const row = add(app, 'button', '', 'cubby-row'); row.type = 'button'; row.setAttribute('aria-label', called(cubby) + ', ' + said(cubby)[0]);
+      const mark = add(row, 'span', '', 'cubby-mark'); mark.innerHTML = HOUSE;
+      const text = add(row, 'span', '', 'cubby-text'); add(text, 'span', called(cubby), 'cubby-name');
+      const [word, cls] = said(cubby), line = add(text, 'span', '', 'cubby-line'); add(line, 'span', word, 'state' + cls);
+      if (cubby.confirmed && cubby.players.length) add(line, 'span', cubby.players.map(player => FACES[player.avatar] || '🙂').join(' '), 'cubby-faces');
+      add(row, 'span', '›', 'chevron');
+      row.addEventListener('click', () => show(link, cubby.id));
     }
-    const pairingCard = add(app, 'section', '', 'card');
+    const pairingCard = add(app, 'section', '', 'card add-card');
     add(pairingCard, 'h2', 'Add another Cubby');
+    add(pairingCard, 'p', 'A new Cubby shows a code on its first screen. One that’s already set up shows one under its gear tab → Phones → Add a phone. Point this phone’s camera at it.');
     pairingAction(pairingCard);
     // What this phone calls itself on the Cubby's Phones page; the Cubby hears it next time they connect.
     const me = add(app, 'button', '', 'quiet self'); me.type = 'button';
@@ -351,10 +275,95 @@
       win.CubbyLinkOptions.name = next.trim().slice(0, 40);
       link.announce?.(); render(link);   // the Cubby hears the new name now
     });
-    for (const cubby of cubbies) {
-      const remove = add(app, 'button', 'Forget ' + (cubby.name || 'this Cubby'), 'quiet'); remove.type = 'button';
-      remove.addEventListener('click', () => { if (win.confirm('Forget ' + (cubby.name || 'this Cubby') + '? You can pair again from its settings.')) link.removePairing(cubby.id); });
+  }
+  // The guide a new Cubby's first code opens: this phone is linked, the Cubby is not online yet.
+  function guide(page) {
+    const card = add(page, 'section', '', 'card guide');
+    add(card, 'p', 'Welcome', 'eyebrow');
+    add(card, 'h2', 'This phone is linked to your new Cubby', 'big');
+    add(card, 'p', 'Two steps left. It takes about two minutes.');
+    const steps = add(card, 'ol', '', 'steps');
+    for (const [done, title, text] of [
+      [true, 'Link this phone', 'Done.'],
+      [false, 'Put your Cubby on Wi-Fi', 'Press the START button on the Cubby. It shows a new code on the right. Point this phone’s camera at it, pick your Wi-Fi and type the password.'],
+      [false, 'Come back here', 'This page changes by itself when your Cubby is online.']]) {
+      const li = add(steps, 'li', '', done ? 'done' : ''); add(li, 'span', done ? '✓' : '', 'step-mark');
+      const words = add(li, 'span', '', 'step-text'); add(words, 'strong', title); add(words, 'span', text);
     }
+    add(card, 'p', 'Waiting for your Cubby to get online…', 'waiting');
+    const about = add(page, 'section', '', 'card');
+    add(about, 'h2', 'What this page is for');
+    add(about, 'p', 'It’s the grown-up’s side of Cubby. The games you make with your own agent show up here, along with each game’s grown-up controls and Cubby’s settings.');
+    add(about, 'p', 'To get back here any time, go to cubbyarcade.com and tap My Cubbies, or add this page to your home screen below.', 'hint');
+    const more = add(about, 'a', 'How to make a game for Cubby ›', 'guide-link'); more.href = 'https://play.cubbyarcade.com/docs/game-authoring.md'; more.target = '_blank'; more.rel = 'noopener';
+  }
+  function cubbyPage(link, cubby, many) {
+    app.replaceChildren();
+    const bar = add(app, 'div', '', 'page-bar');
+    const back = add(bar, 'button', '‹ Cubbies', 'page-back'); back.type = 'button';
+    back.addEventListener('click', () => { if (win.history?.state?.cubbyPage) win.history.back(); else list(link); });
+    const hero = add(app, 'section', '', 'hero'), mark = add(hero, 'span', '', 'cubby-mark big'); mark.innerHTML = HOUSE;
+    const title = add(hero, 'button', '', 'name'); title.type = 'button';
+    add(title, 'span', called(cubby)); add(title, 'span', '✎', 'pen'); title.setAttribute('aria-label', 'Rename ' + called(cubby));
+    if (cubby.label && cubby.label === cubby.ownName) link.renamePairing(cubby.id, '');
+    title.addEventListener('click', () => rename(link, cubby));
+    const [word, cls] = said(cubby); add(hero, 'span', word, 'state' + cls);
+    const page = add(app, 'div', '', 'page');
+    if (!cubby.confirmed && cubby.setup) guide(page);
+    else if (!cubby.confirmed) { const card = add(page, 'section', '', 'card'); add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); }
+    else {
+      if (!cubby.connected) add(page, 'p', 'This Cubby is off or out of reach. You’re seeing what it last told this phone.', 'away-note');
+      const who = add(page, 'section', '', 'card'); add(who, 'h2', 'Players');
+      const players = add(who, 'ul', '', 'players');
+      for (const player of cubby.players) { const li = add(players, 'li'); add(li, 'span', FACES[player.avatar] || '🙂', 'face'); add(li, 'span', player.name); }
+      const card = add(page, 'section', '', 'card'); add(card, 'h2', 'Games');
+      if (!Array.isArray(cubby.companions)) {
+        add(card, 'p', 'Open the Cubby launcher to sync its installed game companions. If no list appears, update Cubby first.', 'hint');
+      } else {
+        const seen = new Set(), installed = cubby.companions.flatMap(game => {
+          if (!game || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(game.id) || !cubby.games?.includes(game.id) || seen.has(game.id)) return [];
+          try { const companion = win.CubbyLinkAPI.validateCompanion(game.companion); seen.add(game.id); return [{id: game.id, companion}]; }
+          catch (_) { return []; }
+        });
+        if (!installed.length) add(card, 'p', 'No installed games with grown-up controls.', 'hint');
+        else {
+          const grid = add(card, 'div', '', 'games');
+          for (const game of installed) {
+            const companion = game.companion, label = companion.title || game.id.replace(/-/g, ' ');
+            const a = add(grid, 'button', '', 'game'); a.type = 'button';
+            a.addEventListener('click', () => openCompanion(link, cubby, game));
+            if (companion.artwork) { const img = add(a, 'img'); img.src = companion.artwork; img.alt = ''; img.loading = 'lazy'; }
+            add(a, 'span', label);
+          }
+        }
+      }
+      // The Cubby's own settings it lets a paired phone change. An older Cubby says none.
+      const canFeed = win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length, untold = win.HandheldGameFeeds && link.settings && !cubby.settings;
+      const settings = canFeed || untold ? add(page, 'section', '', 'card') : null; if (settings) add(settings, 'h2', 'Settings', 'settings-head');
+      if (canFeed) {
+        const feeds = add(settings, 'button', '', 'setting'); feeds.type = 'button';
+        add(feeds, 'span', 'Game feeds'); add(feeds, 'span', '›', 'chevron');
+        feeds.addEventListener('click', () => openFeeds(link, cubby.id));
+      } else if (untold) {
+        // Nothing here would look like nothing to find. A Cubby tells its settings from its home screen, so
+        // silence is an older Cubby, one mid-game, or one not heard from since this app updated.
+        add(settings, 'p', 'Settings show here once this Cubby is on its home screen with version 0.60 or newer. To update it, open its gear tab and choose updates.', 'hint needs-update');
+      }
+    }
+    const remove = add(app, 'button', 'Forget ' + called(cubby), 'quiet forget'); remove.type = 'button';
+    remove.addEventListener('click', () => { if (win.confirm('Forget ' + called(cubby) + '? You can pair again from its settings.')) { link.removePairing(cubby.id); list(link); } });
+  }
+  function render(link) {
+    // Keep the embedded document and any in-progress edits alive while the
+    // shared connection updates; the bridge pushes state into it separately.
+    win.CubbyCarry?.();   // iPhone: keep the page's address able to hand these Cubbies to the home-screen app
+    if (active) return;
+    if (newer) freshen();
+    const cubbies = link.pairings();
+    if (!cubbies.length) { view = null; return unpaired(); }
+    if (!view && !listed && cubbies.length === 1) view = cubbies[0].id;
+    const open = view && cubbies.find(cubby => cubby.id === view);
+    if (open) cubbyPage(link, open, cubbies.length > 1); else { view = null; home(link, cubbies); }
   }
   if (!win.CubbyLink) unpaired('This browser can’t connect to a Cubby. Try the phone’s own browser.');
   else win.CubbyLink.ready.then(async link => {
@@ -362,8 +371,7 @@
     link.onChange(() => render(link));
     let fresh = null;
     if (win.CubbyPairingCode) { try { fresh = await link.acceptPairing(win.CubbyPairingCode, win.CubbyPairingSetup ? {keep: true} : undefined); } catch (_) {} }
-    render(link);
-    // From a new Cubby's first screen: straight to that Cubby's own page, not the list of every Cubby.
-    if (fresh && win.CubbyPairingSetup && link.pairings().some(item => item.id === fresh)) openSetup(link, fresh);
+    // A code just scanned opens that Cubby's own page, not the list of every Cubby.
+    if (fresh && link.pairings().some(item => item.id === fresh)) show(link, fresh); else render(link);
   });
 })(window);

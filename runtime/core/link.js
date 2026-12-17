@@ -329,7 +329,10 @@
         return queue(async () => {
           if (!validCode(code)) throw Error('Invalid pairing code');
           load(); const room = await crypto.room(code);
-          if (!pairing(room)) { state.pairings.push({room, code, role: role === 'parent' ? 'cubby' : 'parent', created: now(), ...(options?.keep ? {keep: true} : {})}); save(); await rooms(); }
+          const known = pairing(room);
+          if (!known) { state.pairings.push({room, code, role: role === 'parent' ? 'cubby' : 'parent', created: now(), ...(options?.keep ? {keep: true} : {})}); save(); await rooms(); }
+          // The same code scanned again, this time from a new Cubby's first screen: let it wait as long.
+          else if (options?.keep && !known.confirmed && !known.keep) { known.keep = true; known.created = now(); save(); }
           return room;
         });
       },

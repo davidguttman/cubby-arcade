@@ -48,10 +48,10 @@ test('worker uses fresh shell online and deletes only its own obsolete caches', 
   let result; w.events.fetch({request:{method:'GET',url:'https://cubby.example/parents/parents.js',mode:'cors'},respondWith(p) { result = p; }});
   assert.equal(await (await result).text(), 'fresh');
 });
-function installPage({ios = false, standalone = false, online = true} = {}) {
+function installPage({ios = false, standalone = false, online = true, agent} = {}) {
   const events = {}, elements = {}, registration = [];
-  for (const id of ['install-card','install-button','install-help','offline-note']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
-  const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:ios?'iPhone':'Android',serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
+  for (const id of ['install-card','install-button','install-help','offline-note','install-steps','install-demo']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
+  const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:agent||(ios?'iPhone':'Android'),serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
   const window = {document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
   vm.runInNewContext(read('parents/install.js').toString(), {window});
   return {events,elements,navigator,registration};
@@ -88,11 +88,16 @@ async function companionPage(pairings = [], catalog = []) {
   vm.runInNewContext(read('parents/parents.js').toString(),{window,setTimeout:() => 1,clearTimeout(){},fetch:async () => { throw Error('Dashboard must not fetch public catalogs'); }});
   await new Promise(resolve => setImmediate(resolve));
   const all = (parent=app) => [parent,...parent.children.flatMap(child => all(child))];
-  return {app,all,accepted,answers,pairings,bridges,events,change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
+  // The app has two levels: the list of Cubbies, and one Cubby's own page.
+  const visit = name => all().find(n => n.className==='cubby-row' && all(n).some(c => c.textContent===name)).listeners.click();
+  const back = () => all().find(n => n.className==='page-back').listeners.click();
+  return {app,all,accepted,answers,pairings,bridges,events,visit,back,change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
 }
 test('paste action adds a second Cubby and invalid input keeps existing pairings visible', async () => {
   const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
-  assert.ok(p.paste(),'paired view offers pairing another Cubby');
+  assert.ok(!p.paste(),'a phone with one Cubby opens on that Cubby');
+  p.back();
+  assert.ok(p.paste(),'the list of Cubbies offers pairing another');
   p.answers.push('https://cubbyarcade.com/parents/#pair='+'a'.repeat(22));
   await p.paste().listeners.click();
   assert.deepEqual(p.accepted,['a'.repeat(22)]);
@@ -119,14 +124,18 @@ test('game-owned companions come from installed manifests, without public catalo
     {id:'old-room',name:'Older Cubby',confirmed:true,connected:true,players:[]}
   ], [{id:'good-bribes-only',title:'Good Bribes Only',artwork:'coin.png',parents:'https://game.example/parent/'},
       {id:'uninstalled',title:'Uninstalled',artwork:'other.png',parents:'https://game.example/parent/'}]);
-  const cards=p.app.children.filter(n=>n.className==='card');
-  const anchors = card => p.all(card).filter(n=>n.tag==='button' && n.className==='game');
-  assert.equal(anchors(cards[0]).length,1);
-  assert.equal(anchors(cards[0])[0].href,undefined,'game controls do not navigate away from the installed app');
-  assert.equal(anchors(cards[1]).length,0);
-  assert.ok(p.all(cards[1]).some(n=>n.textContent==='No installed games with grown-up controls.'));
-  assert.equal(anchors(cards[2]).length,0);
-  assert.ok(p.all(cards[2]).some(n=>n.textContent.includes('update Cubby')));
+  const anchors = () => p.all().filter(n=>n.tag==='button' && n.className==='game');
+  assert.equal(p.all().filter(n=>n.className==='cubby-row').length,3,'the top level lists every Cubby');
+  assert.equal(anchors().length,0,'games live on each Cubby\'s own page');
+  p.visit('Lex');
+  assert.equal(anchors().length,1);
+  assert.equal(anchors()[0].href,undefined,'game controls do not navigate away from the installed app');
+  p.back(); p.visit('Fox');
+  assert.equal(anchors().length,0);
+  assert.ok(p.all().some(n=>n.textContent==='No installed games with grown-up controls.'));
+  p.back(); p.visit('Older Cubby');
+  assert.equal(anchors().length,0);
+  assert.ok(p.all().some(n=>n.textContent.includes('update Cubby')));
   assert.ok(!p.all().some(n=>n.textContent==='Uninstalled'));
 });
 
@@ -134,13 +143,15 @@ test('game-owned companions come from installed manifests, without public catalo
 test('game controls open within the parent app using its existing link; live changes retain the frame and back restores discovery', async () => {
   const p=await companionPage([{id:'one',name:'Kitchen',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://publisher.example/controls/',title:'Controls'}}]},
     {id:'two',name:'Bedroom',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://other.example/controls/'}}]}]);
+  p.visit('Kitchen');
   const tile=p.all().find(n=>n.className==='game');tile.listeners.click();
   const frame=p.all().find(n=>n.tag==='iframe');assert.equal(frame.src,'https://publisher.example/controls/');
   assert.equal(p.bridges.length,1);assert.equal(p.bridges[0].peer,'one');assert.equal(p.bridges[0].game,'custom-game');
   p.change();assert.equal(p.all().find(n=>n.tag==='iframe'),frame,'connection announcements must not reset game edits');
   assert.equal(p.accepted.length,0,'opening controls does not accept a second pairing');
   p.all().find(n=>n.className==='companion-back').listeners.click();
-  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,2);
+  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,1,'back on that Cubby\'s page');
+  assert.ok(p.all().some(n=>n.textContent==='Kitchen'));
 });
 // The page as a phone runs it, with the hooks a resumed app fires.
 async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}, linkExtra = {}, prompt} = {}) {
@@ -218,4 +229,68 @@ test('naming a Cubby tells the Cubby when it can keep a name, and only this phon
   // The Cubby has said the name back: this phone lets go of its own copy without being asked.
   r = await rename({name:"Fox's Buddy",ownName:"Fox's Buddy",label:"Fox's Buddy",settings:{feeds,name:"Fox's Buddy"}}, null);
   assert.deepEqual(r.before, [['first', '']]);
+});
+
+test('a new Cubby\'s first code opens that Cubby\'s own setup page, also on a phone that already has others', async () => {
+  const fresh = {id:'new-room',name:null,confirmed:false,setup:true,players:[]};
+  const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,connected:true,players:[]}, fresh]);
+  assert.equal(p.all().filter(n=>n.className==='cubby-row').length,2);
+  assert.ok(p.all().some(n=>n.textContent==='Setting up'));
+  p.visit('New Cubby');
+  assert.ok(p.all().some(n=>/START button/.test(n.textContent)),'the guide says how to reach the Wi-Fi screen');
+  assert.ok(p.all().some(n=>n.textContent==='Waiting for your Cubby to get online…'));
+  Object.assign(fresh,{confirmed:true,connected:true,name:'Indigo',games:[],companions:[]}); p.change();
+  assert.ok(!p.all().some(n=>/START button/.test(n.textContent)),'the page turns into the Cubby once it is online');
+  assert.ok(p.all().some(n=>n.textContent==='Indigo')); assert.ok(p.all().some(n=>n.textContent==='Online'));
+});
+
+test('the list shows the newest Cubby first', async () => {
+  const p=await companionPage([{id:'a',name:'Oldest',confirmed:true,players:[],since:100},{id:'b',name:'Newest',confirmed:true,players:[],since:300},{id:'c',name:'Middle',confirmed:true,players:[],since:200}]);
+  const names=p.all().filter(n=>n.className==='cubby-name').map(n=>n.textContent);
+  assert.deepEqual(names,['Newest','Middle','Oldest']);
+});
+
+test('an iPhone carries its Cubbies from Safari into the home-screen app once, and never to a server', () => {
+  const code = 'a'.repeat(22), state = {id: 'phone1', pairings: [{room: 'r1', code, role: 'cubby', created: 5, confirmed: true, name: 'Indigo', games: ['x'], settings: {big: 'thing'}}]};
+  function open({standalone, hash = '', stored = {}, cookie}) {
+    const store = {...stored}, moved = [];
+    const window = {location: {origin: 'https://play.cubbyarcade.com', pathname: '/parents/', hash, search: ''}, history: {state: null, replaceState(_, __, to) { moved.push(to); }},
+      localStorage: {getItem: key => store[key] ?? null, setItem(key, value) { store[key] = value; }}, matchMedia: () => ({matches: standalone}), atob, btoa,
+      document: {cookie: cookie || '', querySelector: () => ({remove() { window.manifestRemoved = true; }})}};
+    vm.runInNewContext(read('parents/pairing.js').toString(), {window, URL, URLSearchParams, navigator: {userAgent: 'iPhone', standalone}, escape, unescape, encodeURIComponent, decodeURIComponent});
+    return {window, store, moved};
+  }
+  const safari = open({standalone: false, stored: {'cubby:parent-link:v1': JSON.stringify(state)}});
+  assert.equal(safari.window.manifestRemoved, true, 'so the home-screen app starts at this very address');
+  safari.window.CubbyCarry();
+  const address = safari.moved.at(-1); assert.match(address, /^\/parents\/#carry=[A-Za-z0-9_-]+$/, 'after #, which no server sees');
+  const app = open({standalone: true, hash: address.slice('/parents/'.length)});
+  const taken = JSON.parse(app.store['cubby:parent-link:v1']);
+  assert.equal(taken.id, 'phone1'); assert.equal(taken.pairings[0].code, code); assert.equal(taken.pairings[0].name, 'Indigo');
+  assert.equal(taken.pairings[0].settings, undefined, 'only what the link needs is carried');
+  assert.equal(app.moved.at(-1), '/parents/', 'and the address is cleaned');
+  // Forgotten in the app, then opened again from the same icon: they stay forgotten.
+  const again = open({standalone: true, hash: address.slice('/parents/'.length), stored: {...app.store, 'cubby:parent-link:v1': JSON.stringify({id: 'phone1', pairings: []})}});
+  assert.equal(JSON.parse(again.store['cubby:parent-link:v1']).pairings.length, 0);
+  // An app that already has its own Cubbies keeps them; nonsense is ignored.
+  const own = open({standalone: true, hash: address.slice('/parents/'.length), stored: {'cubby:parent-link:v1': JSON.stringify({id: 'other', pairings: [{room: 'z', code}]})}});
+  assert.equal(JSON.parse(own.store['cubby:parent-link:v1']).id, 'other');
+  assert.equal(open({standalone: true, hash: '#carry=bm9wZQ'}).store['cubby:parent-link:v1'], undefined);
+  assert.equal(open({standalone: false}).window.CubbyCarry && open({standalone: true}).window.CubbyCarry, undefined, 'the installed app carries nothing onward');
+  // The cookie is the second way across: iOS copies cookies into a home-screen app when it is added.
+  const biscuit = /cubby_carry=([A-Za-z0-9_-]+); path=\/parents\/; max-age=31536000; secure; samesite=strict/.exec(safari.window.document.cookie);
+  assert.ok(biscuit, 'set in Safari, for this app only, sent only over HTTPS');
+  const viaCookie = open({standalone: true, cookie: 'other=1; cubby_carry=' + biscuit[1]});
+  assert.equal(JSON.parse(viaCookie.store['cubby:parent-link:v1']).pairings[0].name, 'Indigo');
+  assert.match(viaCookie.window.CubbyCarryNote, /address no, cookie yes, took cookie/);
+  assert.match(open({standalone: true}).window.CubbyCarryNote, /address no, cookie no, took nothing/);
+});
+
+test('install steps match the phone: Safari 26 hides Share behind its menu button, older Safari has it on the bar', () => {
+  const steps = agent => { const p = installPage({agent}); p.elements['install-steps'].dataset = {}; p.events.online(); return p.elements['install-steps'].innerHTML; };
+  const now = steps('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1');
+  assert.match(now, /Tap the menu button[\s\S]*Tap Share[\s\S]*Tap View More[\s\S]*Tap Add to Home Screen[\s\S]*Tap Add</);
+  const older = steps('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
+  assert.match(older, /Tap Share[\s\S]*Tap Add to Home Screen[\s\S]*Tap Add</); assert.doesNotMatch(older, /menu button|View More/);
+  assert.match(steps('Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile Safari/537.36'), /Tap ⋮[\s\S]*Add to Home screen/);
 });
