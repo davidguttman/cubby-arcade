@@ -3,8 +3,10 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from rocknix import network
 
@@ -182,6 +184,138 @@ class NetworkTests(unittest.TestCase):
                 adapter.command('device', 'status')
             self.assertEqual(run.call_args.kwargs['stderr'], subprocess.DEVNULL)
             self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
+
+
+class Radio:
+    """A radio that hosts or looks, never both, like the real one."""
+    simulation = False
+
+    def __init__(self, right='correct horse'):
+        self.right, self.hosting, self.online, self.hosted, self.tried = right, False, False, [], []
+        self.rows = [{'ssid': 'Home', 'bssid': '02:00:00:00:00:01', 'signal': 80, 'security': 'WPA2', 'supported': True, 'connected': False},
+                     {'ssid': 'Office', 'bssid': '02:00:00:00:00:02', 'signal': 60, 'security': 'WPA2 802.1X', 'supported': False, 'connected': False}]
+
+    def scan(self):
+        if self.hosting:
+            raise network.NetworkError('connection_failed')
+        return self.rows
+
+    def status(self):
+        return {'internet': self.online, 'simulation': False}
+
+    def host(self, password):
+        self.hosting = True
+        self.hosted.append(password)
+        return None  # no sockets in this test
+
+    def unhost(self):
+        self.hosting = False
+
+    def connect(self, bssid, password):
+        self.tried.append(bssid)
+        if self.hosting or password != self.right:
+            raise network.NetworkError('connection_failed')
+        self.online = True
+        return self.status()
+
+
+class PhoneSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.radio = Radio()
+        self.manager = network.Onboarding(self.radio, self.temp.name)
+        self.phone = self.manager.phone
+
+    def test_the_screen_gets_a_code_that_joins_a_phone_and_a_fresh_password_each_time(self):
+        said = self.manager.dispatch({'action': 'phone-start'})
+        self.assertEqual(said['phone'], 'hosting')
+        self.assertEqual(said['code'], 'WIFI:T:WPA;S:Cubby-Setup;P:%s;;' % self.radio.hosted[0])
+        self.assertRegex(self.radio.hosted[0], r'^[a-z]+-[a-z]+-\d{4}$')
+        self.assertEqual(self.manager.dispatch({'action': 'phone-status'})['code'], said['code'])
+        self.manager.dispatch({'action': 'phone-stop'})
+        self.assertFalse(self.radio.hosting)
+        self.assertNotIn('code', self.manager.dispatch({'action': 'phone-status'}))
+        self.manager.dispatch({'action': 'phone-start'})
+        self.assertEqual(len(self.radio.hosted), 2)
+
+    def test_the_page_lists_only_networks_a_cubby_can_join_and_escapes_their_names(self):
+        self.radio.rows.append(dict(self.radio.rows[0], ssid='<b>&"x', bssid='02:00:00:00:00:03'))
+        self.phone.start()
+        page = self.phone.page().decode()
+        self.assertIn('value="Home" checked', page)
+        self.assertNotIn('Office', page)
+        self.assertIn('&lt;b&gt;&amp;&quot;x', page)
+        self.assertNotIn(self.radio.hosted[0], page)
+
+    def test_the_right_password_joins_finishes_setup_and_stops_hosting(self):
+        self.phone.start()
+        self.assertTrue(self.phone.chosen('Home', 'correct horse', delay=0))
+        self.assertFalse(self.phone.chosen('Home', 'again', delay=0))  # one attempt at a time
+        for _ in range(200):
+            if self.phone.state == 'joined': break
+            time.sleep(.01)
+        self.assertEqual(self.phone.describe()['phone'], 'joined')
+        self.assertFalse(self.radio.hosting)
+        self.assertTrue(self.manager.complete)
+        self.assertEqual(self.radio.tried, ['02:00:00:00:00:01'])
+
+    def test_a_wrong_password_brings_the_setup_network_back_saying_so(self):
+        self.phone.start()
+        self.phone.join('Home', 'wrong', delay=0, sleep=lambda _: None)
+        said = self.phone.describe()
+        self.assertEqual((said['phone'], said['error']), ('hosting', True))
+        self.assertTrue(self.radio.hosting)
+        self.assertFalse(self.manager.complete)
+        self.assertIn('didn’t work', self.phone.page().decode())
+        self.assertEqual(self.radio.hosted[0], self.radio.hosted[1])  # the same code still joins the phone
+
+    def test_a_network_the_cubby_did_not_find_is_refused_and_the_controller_ends_phone_setup(self):
+        self.phone.start()
+        self.assertFalse(self.phone.chosen('Elsewhere', 'x', delay=0))
+        self.assertFalse(self.phone.chosen('Office', 'x', delay=0))
+        self.assertEqual(self.manager.dispatch({'action': 'scan'})['networks'], self.radio.rows)
+        self.assertEqual(self.phone.state, 'off')
+        with self.assertRaises(network.NetworkError):
+            self.manager.dispatch({'action': 'phone-start', 'ssid': 'x'})
+
+    def test_real_sign_in_page_answers_any_address_and_takes_the_form(self):
+        import urllib.request
+        self.phone.start()
+        server = network.SetupServer(('127.0.0.1', 0), network.SetupHandler)
+        server.setup = self.phone
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        base = 'http://127.0.0.1:%d' % server.server_port
+        for path in ('/', '/hotspot-detect.html', '/generate_204'):
+            with urllib.request.urlopen(base + path, timeout=5) as reply:
+                self.assertEqual(reply.status, 200)
+                self.assertIn(b'Pick your home Wi-Fi', reply.read())
+        with patch.object(self.phone, 'chosen', return_value=True) as chosen:
+            with urllib.request.urlopen(base + '/join', data=b'ssid=Home&password=a+b%26c', timeout=5) as reply:
+                self.assertIn('Joining'.encode(), reply.read())
+        chosen.assert_called_once_with('Home', 'a b&c')
+        with urllib.request.urlopen(base + '/join', data=b'x' * 4000, timeout=5) as reply:
+            self.assertIn(b'Pick your home Wi-Fi', reply.read())
+
+    def test_setup_network_profile_is_private_keeps_its_password_out_of_argv_and_is_removed(self):
+        calls = []
+        manager = network.NetworkManager(Path(self.temp.name) / 'profiles', Path(self.temp.name) / 'setup')
+        def command(*arguments, timeout=20):
+            calls.append(arguments)
+            return 'wlan0:wifi\n' if 'status' in arguments else ''
+        started = Mock()
+        with patch.object(manager, 'command', side_effect=command):
+            self.assertEqual(manager.host('amber-fern-1234', run=started), '10.42.0.1')
+            profile = Path(self.temp.name) / 'profiles/cubby-phone-setup.nmconnection'
+            text = profile.read_text()
+            self.assertEqual(profile.stat().st_mode & 0o777, 0o600)
+            self.assertIn('mode=ap', text); self.assertIn('psk=amber-fern-1234', text); self.assertIn('autoconnect=false', text)
+            self.assertFalse(any('amber-fern-1234' in part for call in calls for part in call))
+            self.assertEqual(started.call_args.args[0][:2], ['/usr/bin/busybox', 'udhcpd'])
+            manager.unhost()
+        self.assertFalse(profile.exists())
+        started.return_value.terminate.assert_called_once()
 
 
 class NetworkHttpTests(unittest.TestCase):

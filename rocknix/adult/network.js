@@ -5,6 +5,8 @@
   const token = document.querySelector('meta[name="cubby-session"]').content;
   // `settings` means the adult came from the hub; otherwise this is required first-run setup.
   let selected = null, pending = false, knownComplete = false, settings = false, focusList = false, board = null;
+  // Phone setup: the Cubby hosts its own network and this screen shows the code that joins a phone to it.
+  let phone = false, watching = null, online = false;
   const ICONS = {
     bars: '<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="4" height="5" rx="1"/><rect x="8.5" y="12" width="4" height="9" rx="1"/><rect x="14" y="8" width="4" height="13" rx="1"/><rect x="19.5" y="4" width="3" height="17" rx="1"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L21 5"/></svg>'
@@ -17,7 +19,7 @@
   // The password field is for attached keyboards; the controller drives the on-screen keys.
   function visibleButtons() { return [...document.querySelectorAll('button')].filter(b => !b.disabled && b.getClientRects().length); }
   function focusDefault() {
-    (selected ? $('keyboard').querySelector('button')
+    (phone ? $('phone-stop') : selected ? $('keyboard').querySelector('button')
       : !$('continue').hidden ? $('continue')
       : $('networks').querySelector('button') || visibleButtons()[0])?.focus();
   }
@@ -61,15 +63,49 @@
     $('intro').hidden = settings || !!selected;
     $('back').hidden = !selected && !settings;
     $('continue').hidden = settings || !knownComplete;
+    $('phone').hidden = !phone; $('phone-start').hidden = phone || !!selected || online;
+    document.body.classList.toggle('phoning', phone);
     document.body.classList.toggle('can-leave', !!selected || knownComplete);
     document.body.classList.toggle('entering', !!selected);
   }
   function showResult(result) {
-    knownComplete = result.complete || knownComplete;
+    knownComplete = result.complete || knownComplete; online = !!result.internet;
     chrome();
     if (result.internet) message('Internet is working. Cubby can get games and updates.', 'ok');
     else if (knownComplete) message('You are offline. Installed games still work; downloads wait for internet.', 'warn');
     else message('Internet is not available. Connect Wi-Fi, then check again.', 'warn');
+  }
+  function drawCode(text) {
+    const squares = window.CubbyQR.matrix(text), size = squares.length + 8; let path = '';
+    squares.forEach((row, y) => row.forEach((dark, x) => { if (dark) path += 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z'; }));
+    $('phone-code').innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" shape-rendering="crispEdges"><rect width="' + size + '" height="' + size + '" fill="#fff" stroke="none"/><path d="' + path + '" fill="#000" stroke="none"/></svg>';
+  }
+  function showPhone(state) {
+    phone = true; leavePassword(); drawCode(state.code);
+    message(state.error ? 'That password didn’t work. Join Cubby-Setup on your phone and try again.' : 'Waiting for your phone…', state.error ? 'bad' : undefined);
+    watch();
+  }
+  function hidePhone() { phone = false; clearTimeout(watching); watching = null; chrome(); }
+  // Returns whether this screen now shows the code. A Cubby that cannot host says no, and the controller list is used.
+  async function startPhone() {
+    if (!window.CubbyQR) return false;
+    message('Getting ready for your phone…');
+    let state; try { state = await request('phone-start'); } catch (_) { return false; }
+    if (state.phone !== 'hosting' || !state.code) return false;
+    showPhone(state); return true;
+  }
+  function watch() { clearTimeout(watching); watching = setTimeout(check, 2000); }
+  async function check() {
+    watching = null;
+    if (!phone) return;
+    if (pending) return watch();
+    let state; try { state = await request('phone-status'); } catch (_) { return watch(); }
+    if (!phone) return;
+    if (state.phone === 'joining') { $('phone-code').replaceChildren(); message('Joining your Wi-Fi… This can take a couple of minutes.'); return watch(); }
+    if (state.phone === 'hosting' && state.code) { showPhone(state); return; }
+    // Joined, or the Cubby stopped hosting: the ordinary screen says where things stand.
+    hidePhone();
+    operation(async () => { const result = await request('finish'); showResult(result); focusList = true; if (!result.internet) await scanNetworks(); });
   }
   function choose(entry) {
     if (!entry.supported) { message('Enterprise and WEP networks are not supported. Choose a home Wi-Fi network.', 'bad'); return; }
@@ -121,6 +157,8 @@
     else if (!result.internet && !knownComplete) message('Choose your Wi-Fi network.');
   }
   $('rescan').onclick = () => operation(scanNetworks);
+  $('phone-start').onclick = () => operation(async () => { if (await startPhone()) { chrome(); focusList = true; } else message('Phone setup isn’t available right now. Use the controller.', 'warn'); });
+  $('phone-stop').onclick = () => operation(async () => { hidePhone(); focusList = true; await request('phone-stop').catch(() => {}); await scanNetworks(); });
   $('verify').onclick = () => operation(async () => { message('Checking internet access…'); showResult(await request('finish')); });
   $('connect').onclick = () => operation(async () => {
     if (!selected) return;
@@ -144,7 +182,8 @@
     candidates[0]?.button.focus(); document.activeElement?.scrollIntoView({block:'nearest'});
   }
   function back() {
-    if (selected) { leavePassword(); focusDefault(); }
+    if (phone) $('phone-stop').click();
+    else if (selected) { leavePassword(); focusDefault(); }
     else if (settings) location.replace('/#options');
     else if (knownComplete) location.replace('/');
   }
@@ -182,6 +221,8 @@
     if (result.internet && !result.complete) result = await request('finish');
     showResult(result);
     window.CubbyUIReady?.();
+    // First-time setup starts with the phone; the controller is one button away.
+    if (!result.internet && !result.complete && await startPhone()) { chrome(); focusList = true; return; }
     if (!result.internet) await scanNetworks();
     else await listNetworks().catch(() => {});
   });

@@ -7,11 +7,14 @@ may separately start key-only native management; consumer images do not.
 """
 from __future__ import annotations
 import argparse
+import html
+import http.server
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import socket
 import socketserver
@@ -21,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -31,6 +35,8 @@ ERRORS = {'invalid_request', 'connection_failed', 'busy', 'unavailable', 'unsupp
 POWER_MODES = {'poweroff', 'reboot'}
 BOOT_SCREEN_BUNDLE = 'runtime/native/rg353v/boot-screen'
 BOOT_SCREEN_UNIT = 'cubby-boot-screen.service'
+# Wi-Fi from a phone: the Cubby hosts this network for as long as setup takes.
+SETUP_SSID, SETUP_PROFILE, SETUP_ADDRESS = 'Cubby-Setup', 'cubby-phone-setup', '10.42.0.1'
 
 
 class NetworkError(Exception):
@@ -130,8 +136,8 @@ def persist_wifi_enabled(os_release=Path('/etc/os-release')):
 class NetworkManager:
     simulation = False
 
-    def __init__(self, profiles=Path('/storage/.config/NetworkManager/system-connections')):
-        self.profiles = Path(profiles)
+    def __init__(self, profiles=Path('/storage/.config/NetworkManager/system-connections'), setup=Path('/run/cubby-network/setup')):
+        self.profiles, self.setup, self.dhcp = Path(profiles), Path(setup), None
 
     def command(self, *arguments, timeout=20):
         try:
@@ -213,6 +219,54 @@ class NetworkManager:
         return self.status()
 
 
+    def host(self, password, run=None):
+        """Host the setup network and hand joining phones an address. Returns the
+        address the sign-in page is served on. The radio cannot scan or stay on another
+        network while it hosts: scan first."""
+        interface = self.interface()
+        self.unhost()
+        self.profiles.mkdir(parents=True, exist_ok=True)
+        profile = self.profiles / (SETUP_PROFILE + '.nmconnection')
+        content = (f'[connection]\nid={SETUP_PROFILE}\nuuid={uuid.uuid4()}\ntype=wifi\nautoconnect=false\n'
+                   f'interface-name={interface}\n[wifi]\nmode=ap\nband=bg\nssid='
+                   + ''.join(str(b) + ';' for b in SETUP_SSID.encode())
+                   + f'\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={escape_keyfile(password)}\n'
+                   f'[ipv4]\nmethod=manual\naddress1={SETUP_ADDRESS}/24\n[ipv6]\nmethod=disabled\n')
+        try:
+            with open(profile, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+                stream.write(content)
+            self.command('connection', 'load', str(profile))
+            self.command('--wait', '30', 'connection', 'up', 'id', SETUP_PROFILE, timeout=35)
+            leases = self.setup
+            leases.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (leases / 'leases').write_bytes(b'')
+            (leases / 'udhcpd.conf').write_text(
+                f'interface {interface}\nstart 10.42.0.10\nend 10.42.0.60\nmax_leases 32\n'
+                f'lease_file {leases}/leases\noption subnet 255.255.255.0\noption router {SETUP_ADDRESS}\n'
+                f'option dns {SETUP_ADDRESS}\noption lease 600\n')
+            self.dhcp = (run or subprocess.Popen)(['/usr/bin/busybox', 'udhcpd', '-f', str(leases / 'udhcpd.conf')],
+                                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                  stderr=subprocess.DEVNULL, close_fds=True)
+        except (OSError, NetworkError):
+            self.unhost()
+            raise NetworkError('unavailable') from None
+        return SETUP_ADDRESS
+
+    def unhost(self):
+        dhcp, self.dhcp = self.dhcp, None
+        if dhcp is not None:
+            dhcp.terminate()
+            try:
+                dhcp.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                dhcp.kill()
+        try:
+            self.command('connection', 'delete', 'id', SETUP_PROFILE)
+        except NetworkError:
+            pass  # Not hosting.
+        (self.profiles / (SETUP_PROFILE + '.nmconnection')).unlink(missing_ok=True)
+
+
 class Simulation:
     """Explicit desktop fixture. Never detects or changes the host's network."""
     simulation = True
@@ -233,11 +287,218 @@ class Simulation:
         self.online = True
         return self.status()
 
+    def host(self, password):
+        return None  # No radio, so no sign-in page: the screen and its requests are what is simulated.
+
+    def unhost(self):
+        pass
+
+
+def setup_page(body):
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Connect your Cubby</title><style>body{margin:0;font:17px/1.4 -apple-system,system-ui,sans-serif;background:#1f1633;color:#fff4e6}'
+            'main{max-width:26rem;margin:0 auto;padding:28px 20px}h1{font-size:28px;margin:0 0 4px}p{color:#cdbfe6;margin:0 0 20px}.bad{color:#ff8f7f}'
+            '.net{display:flex;align-items:center;gap:12px;background:#2e2248;border-radius:14px;padding:14px 16px;margin:0 0 8px}'
+            '.net input{width:20px;height:20px;accent-color:#ffc94d}.net small{margin-left:auto;color:#cdbfe6}'
+            'input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:14px 16px;border-radius:14px;border:0;margin:12px 0}'
+            'button{width:100%;font:inherit;font-weight:700;padding:16px;border:0;border-radius:14px;background:#ffc94d;color:#3a2410}</style><main>'
+            + body + '</main></html>').encode()
+
+
+class PhoneSetup:
+    """A grown-up sets up Wi-Fi from their phone instead of the controller.
+
+    The Cubby looks for networks, then hosts its own for a while; its screen shows a
+    code that joins a phone to it. Every web address on that network opens one page:
+    pick the home network, type its password. The Cubby then stops hosting and joins
+    with the same `connect` the controller uses. A wrong password brings the setup
+    network back, saying so. The password is held only for that one attempt.
+    """
+    def __init__(self, onboarding):
+        self.onboarding, self.adapter = onboarding, onboarding.adapter
+        self.state, self.error, self.password, self.networks = 'off', False, '', []
+        self.server = self.names = None
+        self.guard = threading.Lock()
+
+    def describe(self):
+        result = {'phone': self.state, 'error': self.error, 'complete': self.onboarding.complete,
+                  'simulation': self.adapter.simulation}
+        if self.state == 'hosting':
+            result.update(ssid=SETUP_SSID, code='WIFI:T:WPA;S:%s;P:%s;;' % (SETUP_SSID, self.password))
+        return result
+
+    def start(self):
+        with self.guard:
+            if self.state in ('hosting', 'joining'):
+                return self.describe()
+            self.networks = [row for row in self.adapter.scan() if row['supported']]
+            self.password = '-'.join(secrets.choice(('amber', 'berry', 'cocoa', 'daisy', 'ember', 'fern', 'honey', 'maple',
+                                                      'olive', 'peach', 'robin', 'sunny')) for _ in range(2)) \
+                + '-' + str(secrets.randbelow(9000) + 1000)
+            self.error = False
+            self.host()
+            return self.describe()
+
+    def host(self):
+        address = self.adapter.host(self.password)
+        if address:
+            try:
+                self.names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self.names.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                self.names.bind((address, 53))
+                threading.Thread(target=self.answer_names, args=(self.names, address), daemon=True).start()
+                self.server = SetupServer((address, 80), SetupHandler)
+                self.server.setup = self
+                threading.Thread(target=self.server.serve_forever, daemon=True).start()
+            except OSError:
+                self.unhost()
+                raise NetworkError('unavailable') from None
+        self.state = 'hosting'
+
+    def unhost(self):
+        server, names, self.server, self.names = self.server, self.names, None, None
+        if server:
+            server.shutdown()
+            server.server_close()
+        if names:
+            names.close()
+        self.adapter.unhost()
+
+    @staticmethod
+    def answer_names(sock, address):
+        """Every name is this Cubby, so a phone's own check for a sign-in page finds ours."""
+        while True:
+            try:
+                data, peer = sock.recvfrom(512)
+                end = 12
+                while data[end]:
+                    end += data[end] + 1
+                wanted = int.from_bytes(data[end + 1:end + 3], 'big')
+                answer = (b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04' + socket.inet_aton(address)) if wanted == 1 else b''
+                sock.sendto(data[:2] + b'\x81\x80\x00\x01' + (b'\x00\x01' if answer else b'\x00\x00')
+                            + b'\x00\x00\x00\x00' + data[12:end + 5] + answer, peer)
+            except IndexError:
+                continue
+            except OSError:
+                return
+
+    def page(self):
+        seen, rows = set(), ''
+        for row in self.networks:
+            if row['ssid'] in seen:
+                continue
+            rows += '<label class="net"><input type="radio" name="ssid" value="%s"%s><span>%s</span><small>%s</small></label>' % (
+                html.escape(row['ssid'], True), '' if seen else ' checked', html.escape(row['ssid']),
+                'open' if row['security'] in ('', '--') else '')
+            seen.add(row['ssid'])
+        if not rows:
+            return setup_page('<h1>Connect your Cubby</h1><p>Your Cubby found no Wi-Fi nearby. Move it closer to your router, '
+                              'then on the Cubby choose the controller and try again.</p>')
+        return setup_page('<h1>Connect your Cubby</h1><p>Pick your home Wi-Fi. Your Cubby found these nearby.</p>'
+                          + ('<p class="bad">That didn’t work. Check the password and try again.</p>' if self.error else '')
+                          + '<form method="post" action="/join">' + rows
+                          + '<input type="text" name="password" placeholder="Wi-Fi password" autocapitalize="off" autocorrect="off" '
+                          'autocomplete="off" spellcheck="false" maxlength="64"><button>Connect</button></form>')
+
+    def chosen(self, ssid, password, delay=3):
+        """From the sign-in page. Answers at once; the join happens after the reply is out."""
+        with self.guard:
+            if self.state != 'hosting' or not any(row['ssid'] == ssid for row in self.networks):
+                return False
+            self.state = 'joining'
+        threading.Thread(target=self.join, args=(ssid, password, delay), daemon=True).start()
+        return True
+
+    def join(self, ssid, password, delay=3, sleep=time.sleep):
+        sleep(delay)
+        with self.onboarding.lock:
+            joined = False
+            try:
+                self.unhost()
+                rows = []
+                for _ in range(8):  # The radio needs a moment to see networks again after hosting.
+                    try:
+                        rows = [row for row in self.adapter.scan() if row['ssid'] == ssid and row['supported']]
+                    except NetworkError:
+                        rows = []
+                    if rows:
+                        break
+                    sleep(2)
+                for row in rows[:3]:
+                    try:
+                        self.adapter.connect(row['bssid'], password)
+                        joined = True
+                        break
+                    except NetworkError:
+                        continue
+                if joined:
+                    self.onboarding.finish()
+            finally:
+                password = None
+                with self.guard:
+                    if joined:
+                        self.state, self.error = 'joined', False
+                    else:
+                        self.error = True
+                        try:
+                            self.host()
+                        except NetworkError:
+                            self.state = 'off'
+
+    def stop(self):
+        with self.guard:
+            if self.state == 'hosting':
+                self.unhost()
+            if self.state != 'joining':
+                self.state, self.error, self.password = 'off', False, ''
+            return self.describe()
+
+
+class SetupServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    setup = None
+
+
+class SetupHandler(http.server.BaseHTTPRequestHandler):
+    """The one page on the setup network. Whatever address a phone asks for, it gets this."""
+    timeout = 10
+
+    def reply(self, body):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.reply(self.server.setup.page())
+
+    def do_POST(self):
+        try:
+            size = int(self.headers.get('Content-Length') or 0)
+            if not 0 < size <= 2048:
+                raise ValueError
+            fields = urllib.parse.parse_qs(self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=4)
+            accepted = self.server.setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0])
+        except (ValueError, UnicodeError):
+            accepted = False
+        if not accepted:
+            self.reply(self.server.setup.page())
+            return
+        self.reply(setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>'
+                              '<p>Watch your Cubby’s screen. If it asks again, the password didn’t work: join <b>Cubby-Setup</b> again and retry.</p>'))
+
+    def log_message(self, *_):
+        pass  # Nothing a phone sends is written down.
+
 
 class Onboarding:
     def __init__(self, adapter, state):
         self.adapter, self.state = adapter, Path(state)
         self.lock = threading.Lock()
+        self.phone = PhoneSetup(self)
 
     @property
     def complete(self):
@@ -271,7 +532,9 @@ class Onboarding:
         action = request.get('action')
         if action == 'status' and set(request) == {'action'}:
             return self.status()
-        if action not in {'scan', 'connect', 'finish'}:
+        if action == 'phone-status' and set(request) == {'action'}:
+            return self.phone.describe()
+        if action not in {'scan', 'connect', 'finish', 'phone-start', 'phone-stop'}:
             raise NetworkError('invalid_request')
         expected = {'action', 'bssid', 'password'} if action == 'connect' else {'action'}
         if set(request) != expected:
@@ -279,6 +542,12 @@ class Onboarding:
         if not self.lock.acquire(blocking=False):
             raise NetworkError('busy')
         try:
+            if action == 'phone-start':
+                return self.phone.start()
+            # The radio hosts or looks, never both: the controller's actions end phone setup.
+            self.phone.stop()
+            if action == 'phone-stop':
+                return self.phone.describe()
             if action == 'scan':
                 return {'networks': self.adapter.scan(), 'simulation': self.adapter.simulation}
             if action == 'connect':
@@ -513,6 +782,10 @@ def main():
             server.serve_forever()
         finally:
             signal.signal(signal.SIGTERM, previous)
+            try:
+                server.manager.phone.stop()  # Never leave the setup network up behind a closed browser.
+            except Exception as error:
+                print('Cubby phone setup did not stop:', error, file=sys.stderr)
             if management:
                 management.close()
 
