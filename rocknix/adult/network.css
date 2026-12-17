@@ -70,6 +70,8 @@ body.phoning #networks,body.phoning #actions,body.phoning .list-hints{display:no
 .phone-steps ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;font-size:16px;line-height:1.3;color:#e6dcf4}
 .phone-steps button{align-self:flex-start}
 .phone-buttons{display:flex;flex-wrap:wrap;gap:8px}
+/* The Wi-Fi code sits on the other side from the first code, so nobody takes it for the one they already scanned. */
+#phone{flex-direction:row-reverse}
 
 .update-card{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 8px 24px;text-align:center}
 #version{font-size:30px;font-weight:750}
