@@ -394,7 +394,7 @@ class PhoneSetup:
                 while data[end]:
                     end += data[end] + 1
                 wanted = int.from_bytes(data[end + 1:end + 3], 'big')
-                answer = (b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04' + socket.inet_aton(address)) if wanted == 1 else b''
+                answer = (b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x03\x00\x04' + socket.inet_aton(address)) if wanted == 1 else b''
                 sock.sendto(data[:2] + b'\x81\x80\x00\x01' + (b'\x00\x01' if answer else b'\x00\x00')
                             + b'\x00\x00\x00\x00' + data[12:end + 5] + answer, peer)
             except (IndexError, TimeoutError):
@@ -429,10 +429,22 @@ class PhoneSetup:
         return self.describe()
 
     def joining_page(self):
-        app = ('<p>Last step: when your phone is back on your own Wi-Fi, tap here.</p><a class="go" href="%s">Get the Cubby app</a>'
-               '<p>If this page closes first, your Cubby’s screen shows a code that does the same.</p>' % html.escape(self.link, True)) if self.link else ''
-        return setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>' + app
-                          + '<p>If your Cubby shows its first code again, the password didn’t work: join <b>' + html.escape(self.ssid) + '</b> again and retry.</p>')
+        """What the phone shows once the form is in. This page outlives the setup network: it
+        waits for the phone to be back online, then goes to Cubby's app by itself, where the
+        pairing waits for the Cubby. The button is for a phone that will not move on its own."""
+        retry = ('<p>If your Cubby shows its code again, the password didn’t work: join <b>' + html.escape(self.ssid)
+                 + '</b> again and retry.</p>')
+        if not self.link:
+            return setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>' + retry)
+        origin = self.link.split('/parents/')[0]
+        return setup_page(
+            '<h1>Connecting your Cubby…</h1><p id="say">Keep this page open. It moves on by itself once your phone is back on your own Wi-Fi.</p>'
+            '<a class="go" id="go" href="%s" hidden>Get the Cubby app</a>' % html.escape(self.link, True) + retry +
+            '<script>(function(){var link=%s,probe=%s,tries=0;function look(){tries++;'
+            'if(tries===10){document.getElementById("go").hidden=false;document.getElementById("say").textContent='
+            '"Still waiting for your phone to get back online. When it has, tap below.";}'
+            'fetch(probe+"?"+Date.now(),{mode:"no-cors",cache:"no-store"}).then(function(){location.href=link;},function(){setTimeout(look,2000);});}'
+            'setTimeout(look,4000);})();</script>' % (json.dumps(self.link), json.dumps(origin + '/parents/manifest.webmanifest')))
 
     def chosen(self, ssid, password, delay=3):
         """From the sign-in page. Answers at once; the join happens after the reply is out."""

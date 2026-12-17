@@ -274,6 +274,9 @@ class PhoneSetupTests(unittest.TestCase):
         self.manager.dispatch({'action': 'phone-link', 'link': good})
         self.assertTrue(self.radio.hosting)  # offering the link does not stop hosting
         self.assertIn('href="%s"' % good, self.phone.joining_page().decode())
+        page = self.phone.joining_page().decode()
+        self.assertIn('var link="%s"' % good, page)  # goes there by itself once the phone is online
+        self.assertIn('"https://play.cubbyarcade.com/parents/manifest.webmanifest"', page)
         for bad in ('javascript:alert(1)', 'https://evil.example/#pair=' + 'A' * 22, good + '"><script>', 'http://play.cubbyarcade.com/parents/#pair=' + 'A' * 22, 5):
             with self.assertRaises(network.NetworkError):
                 self.manager.dispatch({'action': 'phone-link', 'link': bad})
