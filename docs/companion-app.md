@@ -86,6 +86,18 @@ To put another setting on the phone: add it to the object the hub gives
 `parents/parents.js`. Anything a phone may change must already sit behind the gear
 tab's question on the Cubby, since pairing a phone is itself behind that question.
 
+## Adding games from the phone
+
+A Cubby's page has **Add games**: the Store of whoever is playing on that Cubby, as its
+own hub shows it. The Cubby tells it in its settings (`store: {player, games: [{id, title,
+artwork?, state}]}` from `phoneStore` in `runtime/core/hub.js`; `state` is `store`,
+`installing`, `installed` or `failed`), and the phone sends `{install: {id}}` on
+`link.settings`. The hub starts the same install as pressing download on the Cubby, only
+for a game its Store offers and does not already have, and does not wait for it: the
+phone follows the game's state in the announcements that come after. Like every setting,
+it is taken when the Cubby is on its home screen. A Cubby from before this tells no
+`store`, and its page shows no such section.
+
 ## Embedded game SDK
 
 The vendored SDK sets `window.CubbyLink` and a message-size constant in

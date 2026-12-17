@@ -91,7 +91,7 @@ async function companionPage(pairings = [], catalog = []) {
   // The app has two levels: the list of Cubbies, and one Cubby's own page.
   const visit = name => all().find(n => n.className==='cubby-row' && all(n).some(c => c.textContent===name)).listeners.click();
   const back = () => all().find(n => n.className==='page-back').listeners.click();
-  return {app,all,accepted,answers,pairings,bridges,events,visit,back,change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
+  return {app,all,accepted,answers,pairings,bridges,events,visit,back,link:Promise.resolve(link),change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
 }
 test('paste action adds a second Cubby and invalid input keeps existing pairings visible', async () => {
   const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
@@ -293,4 +293,29 @@ test('install steps match the phone: Safari 26 hides Share behind its menu butto
   const older = steps('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
   assert.match(older, /Tap Share[\s\S]*Tap Add to Home Screen[\s\S]*Tap Add</); assert.doesNotMatch(older, /menu button|View More/);
   assert.match(steps('Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile Safari/537.36'), /Tap ⋮[\s\S]*Add to Home screen/);
+});
+
+test('games from the Cubby\'s Store are added from its page: the phone asks, the Cubby\'s word decides what is shown', async () => {
+  const sent = [], cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,players:[{id:'p1',name:'Lex',avatar:'fox'}],games:[],companions:[],settingsDone:[],
+    settings:{store:{player:'p1',games:[{id:'trail-mix',title:'Trail Mix',artwork:'https://trailmix.cubbyarcade.com/discovery/cover.png',state:'store'},{id:'spell-castle',title:'Spell Castle',state:'installed'},
+      {id:'waddle-wars~0123456789ab',title:'Waddle Wars',state:'installing'},{id:'Bad Id',title:'Nope',state:'store'},{id:'sneaky',title:'Sneaky',artwork:'javascript:alert(1)',state:'store'}]}}};
+  const p = await companionPage([cubby]);
+  const link = await p.link; link.settings = {send(body, to) { sent.push([body, to]); return 'm1'; }};
+  p.change();
+  const text = () => p.all().map(n => n.textContent).filter(Boolean);
+  assert.ok(text().some(t => /for Lex/.test(t)));
+  assert.ok(text().includes('On this Cubby ✓')); assert.ok(text().includes('Installing…'));
+  assert.ok(!text().includes('Nope') && !text().includes('Sneaky'), 'only what a Cubby can really offer is shown');
+  const add = p.all().filter(n => n.className === 'offer-add'); assert.equal(add.length, 1);
+  add[0].listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{install:{id:'trail-mix'}},{to:'room'}]]);
+  assert.ok(text().includes('Asking Cubby…')); assert.equal(p.all().filter(n => n.className === 'offer-add').length, 0, 'not asked twice');
+  cubby.settings.store.games[0].state = 'installing'; p.change();
+  assert.equal(text().filter(t => t === 'Installing…').length, 2);
+  cubby.settings.store.games[0].state = 'installed'; p.change();
+  assert.equal(text().filter(t => t === 'On this Cubby ✓').length, 2);
+  // An older Cubby tells its settings but no Store: nothing is shown, never a dead list.
+  const old = await companionPage([{id:'o',name:'Old',confirmed:true,connected:true,players:[],games:[],companions:[],settings:{name:'Old'}}]);
+  (await old.link).settings = {send() {}}; old.change();
+  assert.ok(!old.all().some(n => n.textContent === 'Add games'));
 });

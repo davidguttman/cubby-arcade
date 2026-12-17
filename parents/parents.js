@@ -297,6 +297,37 @@
     add(about, 'p', 'To get back here any time, go to cubbyarcade.com and tap My Cubbies, or add this page to your home screen below.', 'hint');
     const more = add(about, 'a', 'How to make a game for Cubby ›', 'guide-link'); more.href = 'https://play.cubbyarcade.com/docs/game-authoring.md'; more.target = '_blank'; more.rel = 'noopener';
   }
+  // Games from the Cubby's own Store, put on the Cubby from here. The Cubby says what its Store offers
+  // whoever is playing and where each game stands; this phone only asks, on the settings line no game
+  // can reach, and the Cubby installs exactly as if download had been pressed on it.
+  const asked = new Map();   // cubby/game -> when this phone asked, until the Cubby says it has started
+  function addGames(link, cubby, page) {
+    const store = cubby.settings?.store;
+    if (!store || !Array.isArray(store.games)) {
+      return;   // a Cubby from before this could be done says no Store: nothing to show
+    }
+    const games = store.games.filter(game => game && typeof game.id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}(~[a-f0-9]{12})?$/.test(game.id) && typeof game.title === 'string' && game.title && game.title.length <= 120
+      && (game.artwork === undefined || (typeof game.artwork === 'string' && /^https:\/\/[^\s"'<>]{1,2040}$/.test(game.artwork))));
+    const card = add(page, 'section', '', 'card add-games'); add(card, 'h2', 'Add games');
+    const who = cubby.players.find(player => player.id === store.player);
+    add(card, 'p', games.length ? 'From the Cubby’s Store' + (who ? ', for ' + who.name : '') + '. Tap one and it downloads onto the Cubby.' : 'The Store on this Cubby has nothing to add right now.', 'hint');
+    if (!cubby.connected && games.some(game => game.state === 'store')) add(card, 'p', 'This Cubby is off or out of reach. Anything you add installs when it’s next on its home screen.', 'hint');
+    const list = add(card, 'div', '', 'offers');
+    for (const game of games) {
+      const key = cubby.id + '/' + game.id, waiting = asked.get(key);
+      if (waiting && (game.state !== 'store' || Date.now() - waiting > 10 * 60 * 1000)) asked.delete(key);
+      const row = add(list, 'div', '', 'offer');
+      if (game.artwork) { const img = add(row, 'img'); img.src = game.artwork; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; } else add(row, 'span', '', 'offer-blank');
+      add(row, 'span', game.title, 'offer-title');
+      if (game.state === 'installed') add(row, 'span', 'On this Cubby ✓', 'offer-state done');
+      else if (game.state === 'installing') add(row, 'span', 'Installing…', 'offer-state busy');
+      else if (asked.has(key)) add(row, 'span', cubby.connected ? 'Asking Cubby…' : 'Waiting for Cubby', 'offer-state busy');
+      else {
+        const go = add(row, 'button', game.state === 'failed' ? 'Try again' : 'Add', 'offer-add'); go.type = 'button'; go.setAttribute('aria-label', 'Add ' + game.title + ' to ' + called(cubby));
+        go.addEventListener('click', () => { try { link.settings.send({install: {id: game.id}}, {to: cubby.id}); asked.set(key, Date.now()); } catch (_) {} render(link); });
+      }
+    }
+  }
   function cubbyPage(link, cubby, many) {
     app.replaceChildren();
     const bar = add(app, 'div', '', 'page-bar');
@@ -337,6 +368,7 @@
           }
         }
       }
+      addGames(link, cubby, page);
       // The Cubby's own settings it lets a paired phone change. An older Cubby says none.
       const canFeed = win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length, untold = win.HandheldGameFeeds && link.settings && !cubby.settings;
       const settings = canFeed || untold ? add(page, 'section', '', 'card') : null; if (settings) add(settings, 'h2', 'Settings', 'settings-head');

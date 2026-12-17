@@ -305,16 +305,34 @@ function mount(host){
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
   // from behind the question. Changes wait on the line until this hub is the page showing.
-  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
+  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{})}));link.settings.onMessage(message=>phoneSetting(message.body));
    // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
    // computer): hand it over each time the hub opens, so a host that lost it has it again.
    if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
   if(state.view==='options'&&settingsUnlocked&&!adult)renderOptions();});
  // One at a time and never under a save from the feeds page. A change the rules refuse is
  // dropped: the phone then shows what this Cubby really has.
+ // What a paired phone may put on this Cubby: the Store of whoever is playing here, as this hub
+ // already shows it, and where each game stands. Only games this Store offers can be asked for.
+ function phoneStore(){
+  if(loading.store||failed.store||!platform.install)return null;
+  const owned=new Set(library.map(game=>game.id)),busy=['checking','downloading','verifying','pending'];
+  return {store:{player:profile||null,games:catalog.slice(0,40).map(game=>({id:game.id,title:String(game.title||'').slice(0,120),
+   ...(typeof game.artwork==='string'&&/^https:\/\//.test(game.artwork)&&game.artwork.length<=2048?{artwork:game.artwork}:{}),
+   state:owned.has(game.id)?'installed':busy.includes(installStates[game.id]?.phase)?'installing':installStates[game.id]?.phase==='error'?'failed':'store'}))}};
+ }
  let phoneWork=Promise.resolve();
  function phoneSetting(body){
   const job=phoneWork.then(async()=>{
+   // A game from this Store, asked for from the phone: the same install as pressing download here.
+   // It is not waited on; the phone follows it in the announcements, which carry each game's state.
+   const wanted=body?.install;
+   if(wanted&&typeof wanted==='object'){
+    const id=wanted.id,busy=['checking','downloading','verifying','pending'];
+    if(!disposed&&typeof id==='string'&&catalog.some(game=>game.id===id)&&!library.some(game=>game.id===id)&&!busy.includes(installStates[id]?.phase))
+     installGame(id).finally(()=>{link?.announce?.();});
+    return;
+   }
    // This Cubby's name: the phone that sent it hears the new one in the announcement that follows.
    const named=body?.name;
    if(named&&typeof named==='object'){if(!disposed&&platform.setDeviceName)try{await platform.setDeviceName(named.value);}catch{}return;}
