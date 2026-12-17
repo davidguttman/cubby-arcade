@@ -294,6 +294,7 @@
     const about = add(page, 'section', '', 'card');
     add(about, 'h2', 'What this page is for');
     add(about, 'p', 'It’s the grown-up’s side of Cubby. The games you make with your own agent show up here, along with each game’s grown-up controls and Cubby’s settings.');
+    add(about, 'p', 'To get back here any time, go to cubbyarcade.com and tap My Cubbies, or add this page to your home screen below.', 'hint');
     const more = add(about, 'a', 'How to make a game for Cubby ›', 'guide-link'); more.href = 'https://play.cubbyarcade.com/docs/game-authoring.md'; more.target = '_blank'; more.rel = 'noopener';
   }
   function cubbyPage(link, cubby, many) {
