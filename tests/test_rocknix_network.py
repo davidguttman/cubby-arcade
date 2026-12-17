@@ -106,6 +106,34 @@ class NetworkTests(unittest.TestCase):
         self.assertNotIn('secret pass', repr(calls))
         self.assertIn('connection.autoconnect', repr(calls))
 
+    def test_joining_a_network_again_leaves_one_saved_login_for_it_and_touches_no_other(self):
+        adapter = network.NetworkManager(profiles=self.root)
+        calls = []
+        adapter.command = lambda *args, **kw: calls.append(args) or ''
+        home = 'ssid=' + ''.join(str(b) + ';' for b in b'Home')
+        (self.root / 'cubby-11111111-1111-4111-8111-111111111111.nmconnection').write_text('[connection]\nid=old\n[wifi]\nmode=infrastructure\n' + home + '\n[wifi-security]\npsk=old\spassword\n')
+        (self.root / 'cubby-22222222-2222-4222-8222-222222222222.nmconnection').write_text('[wifi]\nssid=' + ''.join(str(b) + ';' for b in b'Grandma') + '\n')
+        (self.root / 'someone-elses.nmconnection').write_text('[wifi]\n' + home + '\n')
+        (self.root / 'cubby-phone-setup.nmconnection').write_text('[wifi]\n' + home + '\n')
+        adapter.scan = lambda: [{'ssid': 'Home', 'bssid': 'AA:BB:CC:DD:EE:FF', 'security': 'WPA2', 'supported': True}]
+        with patch.object(network, 'internet_available', return_value=True):
+            adapter.connect('AA:BB:CC:DD:EE:FF', 'new password')
+        left = sorted(path.name for path in self.root.glob('*.nmconnection'))
+        self.assertEqual(len(left), 4)
+        self.assertNotIn('cubby-11111111-1111-4111-8111-111111111111.nmconnection', left, 'the earlier login for this network is gone')
+        for kept in ('cubby-22222222-2222-4222-8222-222222222222.nmconnection', 'someone-elses.nmconnection', 'cubby-phone-setup.nmconnection'):
+            self.assertIn(kept, left)
+        self.assertIn(('connection', 'delete', 'uuid', '11111111-1111-4111-8111-111111111111'), calls)
+        # A join that fails leaves the earlier, working login alone.
+        (self.root / 'cubby-33333333-3333-4333-8333-333333333333.nmconnection').write_text('[wifi]\n' + home + '\n')
+        def failing(*args, **kw):
+            if args[:2] == ('--wait', '90'): raise network.NetworkError('connection_failed')
+            return ''
+        adapter.command = failing
+        with self.assertRaises(network.NetworkError):
+            adapter.connect('AA:BB:CC:DD:EE:FF', 'wrong password')
+        self.assertTrue((self.root / 'cubby-33333333-3333-4333-8333-333333333333.nmconnection').exists())
+
     def test_connection_failure_removes_only_owned_profile_and_hides_secrets(self):
         adapter = network.NetworkManager(profiles=self.root)
         keep = self.root / 'adult.nmconnection'

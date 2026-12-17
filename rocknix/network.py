@@ -223,8 +223,32 @@ class NetworkManager:
                     pass
                 profile.unlink(missing_ok=True)
             raise NetworkError('connection_failed') from None
+        try:
+            self.forget_others(profile, entry['ssid'])
+        except OSError:
+            pass  # The new login works; tidying the old ones is retried at the next join.
         return self.status()
 
+
+    def forget_others(self, kept, ssid):
+        """One saved login per network. An earlier one for the same network (an old password, or the
+        same one typed again) would compete with this one after a restart, and with two the Cubby has
+        been seen not to rejoin at all. Only logins this helper made are touched."""
+        wanted = 'ssid=' + ''.join(str(b) + ';' for b in ssid.encode())
+        for other in sorted(self.profiles.glob('cubby-*.nmconnection')):
+            if other == kept or other.stem == SETUP_PROFILE or other.is_symlink():
+                continue
+            try:
+                same = wanted in other.read_text().splitlines()
+            except (OSError, UnicodeError):
+                continue
+            if not same:
+                continue
+            try:
+                self.command('connection', 'delete', 'uuid', other.stem.removeprefix('cubby-'))
+            except NetworkError:
+                pass  # Not loaded: the file is still removed.
+            other.unlink(missing_ok=True)
 
     def host(self, password, run=None, ssid=None):
         """Host the setup network and hand joining phones an address. Returns the

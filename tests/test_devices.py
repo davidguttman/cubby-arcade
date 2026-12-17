@@ -141,6 +141,43 @@ class DevicesTest(unittest.TestCase):
             self.assertEqual(devices.default_identity(), [config / 'keys/v'])
 
 
+    def test_update_over_the_cable_copies_only_what_the_signed_manifest_names_and_lets_the_unit_decide(self):
+        import hashlib, io
+        archive = b'platform bytes'
+        manifest = {'version': '9.9.9', 'archive': {'url': 'https://example.invalid/v9/platform.zip', 'size': len(archive), 'sha256': hashlib.sha256(archive).hexdigest()}, 'runtime': {'url': None}}
+        served = {devices.FEED + 'update.json': json.dumps(manifest).encode(), devices.FEED + 'update.json.sig': b's' * 64, 'https://example.invalid/v9/platform.zip': archive}
+        opener = lambda url, timeout: io.BytesIO(served[url])
+        version, files = devices.fetch_update(opener)
+        self.assertEqual((version, sorted(files)), ('9.9.9', ['platform.zip', 'update.json', 'update.json.sig']))
+        served['https://example.invalid/v9/platform.zip'] = b'other bytes!!!'
+        with self.assertRaises(ValueError):
+            devices.fetch_update(opener)   # not the archive the manifest names: nothing is copied
+        served[devices.FEED + 'update.json'] = json.dumps(dict(manifest, runtime={'url': 'https://example.invalid/runtime'})).encode()
+        with self.assertRaises(ValueError):
+            devices.fetch_update(opener)
+
+        unit = {'usb_serial': FOX, 'address': PEER, 'link': 'usb0', 'port': 2223, 'reached': True, 'version': '9.9.8', 'serial': 'CB-0123456789AB'}
+        ran, phases = [], iter(['staged', None, None, 'idle'])
+        def run(command, input=None, **options):
+            remote = command[-1]; ran.append((remote, input))
+            answer = b''
+            if remote == 'python3 -I -': answer = json.dumps({'phase': next(phases), 'version': '9.9.9', 'installed': '9.9.8'}).encode()
+            if remote == 'python3 -I - status': answer = json.dumps({'phase': 'idle', 'installed': '9.9.9'}).encode()
+            return subprocess.CompletedProcess(command, 0, answer, b'')
+        said = []
+        self.assertTrue(devices.update(unit, '/key', files, '9.9.9', run, said.append, sleep=lambda _: None, find=lambda: [dict(unit)]))
+        remotes = [remote for remote, _ in ran]
+        self.assertEqual([data for remote, data in ran if remote.startswith('cat > ')], [files['update.json'], files['update.json.sig'], files['platform.zip']])
+        self.assertLess(remotes.index('python3 -I -'), remotes.index('python3 -I - apply'))
+        self.assertIn('rm -rf /storage/cubby/bench', remotes)
+        self.assertEqual(said[-1], 'CB-0123456789AB is on 9.9.9.')
+        # A unit whose own updater refuses the update is left as it was, and nothing is applied.
+        ran.clear()
+        refuse = lambda command, input=None, **options: (ran.append(command[-1]), subprocess.CompletedProcess(command, 0, json.dumps({'phase': 'error'}).encode() if command[-1] == 'python3 -I -' else b'', b''))[1]
+        self.assertFalse(devices.update(dict(unit), '/key', files, '9.9.9', refuse, said.append, sleep=lambda _: None))
+        self.assertNotIn('python3 -I - apply', ran)
+        self.assertTrue(devices.update(dict(unit, version='9.9.9'), '/key', files, '9.9.9', refuse, said.append))
+
 class NoUnitsTest(unittest.TestCase):
     def test_a_computer_with_nothing_plugged_in_says_so(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(devices, 'CONFIG', Path(directory) / 'config'):

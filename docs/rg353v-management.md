@@ -68,7 +68,13 @@ without either, `~/.config/cubby/identity` and every private key in
 still reached. Commission new units with the key already at `~/.config/cubby/identity` rather than
 making one per batch: every operator key lives on the same computer, so a key per
 unit or batch protects nothing and only adds keys to keep track of. If a unit does
-get another key, put it in that folder (mode 600) the same day. Host keys are pinned per unit and door in
+get another key, put it in that folder (mode 600) the same day. `update` brings a unit to the current release over
+its cable, with no Wi-Fi: this computer downloads the signed update, checks it carries
+what its manifest names, and copies it over; the unit's own installed updater then checks
+the signature, sizes and hashes exactly as for a download, the unit restarts, and the
+update is applied (`update lex`, or `update --all` for every plugged-in unit). A unit
+with no Wi-Fi yet, such as one being prepared for a customer, is updated this way.
+Host keys are pinned per unit and door in
 `~/.config/cubby/known_hosts`, never per address. Doors are tried in the order
 recovery (2223), stock shell (22), management (2222): the first two outlive the
 running session. Linux only.

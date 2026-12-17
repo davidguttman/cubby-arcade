@@ -17,12 +17,15 @@ of its players; any unambiguous start of one of those will do. Linux only.
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
+import urllib.request
 
 GADGET = ('1d6b', '0104')  # Linux USB gadget, as stock ROCKNIX registers it
 # Doors in the order worth trying: recovery (independent of the running session),
@@ -228,6 +231,118 @@ def default_identity():
     return found or None
 
 
+FEED = 'https://github.com/davidguttman/cubby-arcade/releases/download/cubby-device-stable/'
+BENCH = '/storage/cubby/bench/usb-update'
+
+# Runs on the unit. Only the transport is replaced: the unit's own installed updater checks the
+# signature, sizes and hashes exactly as it does for a download. It stages; it activates nothing.
+STAGE = r"""
+import importlib.util, json, sys
+from pathlib import Path
+src = Path('%s'); files = {name: (src / name).read_bytes() for name in ('update.json', 'update.json.sig', 'platform.zip')}
+path = Path('/storage/cubby/updater/coordinator.baseline.py')
+if not path.is_file(): path = Path('/storage/cubby/updater/coordinator.py')
+spec = importlib.util.spec_from_file_location('cubby_coordinator_usb', path); u = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True; spec.loader.exec_module(u)
+def fetch(url, maximum, exact=None):
+    data = files.get(url.rsplit('/', 1)[1])
+    if data is None: raise OSError('not brought over the cable')
+    if len(data) > maximum or (exact is not None and len(data) != exact): raise ValueError('Download has invalid size')
+    return data
+def refuse(*_, **__): raise OSError('no network in a cable update')
+u.fetch, u.open_url = fetch, refuse
+m = u.Manager('/storage/cubby')
+said = m.check()
+if said.get('phase') == 'available': said = m.stage()
+print(json.dumps({'phase': said.get('phase'), 'version': said.get('version'), 'installed': said.get('installed')}))
+""" % BENCH
+
+ASK = r"""
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX); c.settimeout(120); c.connect('/run/cubby-updater/socket')
+c.sendall(json.dumps({'action': sys.argv[1]}).encode() + b'\n'); r = json.loads(c.makefile('rb').readline())
+print(json.dumps({k: r.get(k) for k in ('phase', 'version', 'installed', 'error', 'restarting')}))
+"""
+
+
+def download(url, limit, opener=urllib.request.urlopen):
+    if not url.startswith('https://'):
+        raise ValueError('Update files come over HTTPS only')
+    with opener(url, timeout=60) as reply:
+        data = reply.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError('Update file is too large')
+    return data
+
+
+def fetch_update(opener=urllib.request.urlopen):
+    """The current signed update, checked here against its own manifest before anything is copied.
+    The unit checks the signature; this computer only makes sure it carries what the manifest names."""
+    raw = download(FEED + 'update.json', 1024 ** 2, opener)
+    signature = download(FEED + 'update.json.sig', 64, opener)
+    manifest = json.loads(raw)
+    archive, runtime = manifest['archive'], manifest.get('runtime') or {}
+    if runtime.get('url'):
+        raise ValueError('This update carries a new runtime, which the cable update does not bring yet')
+    data = download(archive['url'], 64 * 1024 ** 2, opener)
+    if len(data) != archive['size'] or hashlib.sha256(data).hexdigest() != archive['sha256']:
+        raise ValueError('The update archive is not the one its manifest names')
+    return manifest['version'], {'update.json': raw, 'update.json.sig': signature, 'platform.zip': data}
+
+
+def update(unit, identity, files, version, run=subprocess.run, out=print, sleep=time.sleep, find=None):
+    """Bring one plugged-in unit to the current release over its cable, with no Wi-Fi."""
+    def on(remote, **options):
+        return run(ssh_command(unit, unit['port'], identity, remote), capture_output=True, **options)
+    def said(result):
+        try:
+            return json.loads(result.stdout.decode().strip().splitlines()[-1])
+        except (ValueError, IndexError, AttributeError):
+            return {}
+    name = label(unit)
+    if unit.get('version') == version:
+        out('%s is already on %s.' % (name, version))
+        return True
+    on(['mkdir -p %s' % BENCH])
+    for file, data in files.items():
+        if on(['cat > %s/%s' % (BENCH, file)], input=data).returncode:
+            out('%s: could not copy %s.' % (name, file))
+            return False
+    staged = said(on(['python3 -I -'], input=STAGE.encode(), timeout=600))
+    if staged.get('phase') != 'staged':
+        on(['rm -rf %s' % BENCH])
+        out('%s: its updater did not accept the update (%s).' % (name, staged.get('phase') or 'no answer'))
+        return False
+    # The running updater learns of a staged update when it starts, so restart the unit, then apply.
+    on(['sync; (sleep 2; systemctl reboot) >/dev/null 2>&1 </dev/null &'])
+    out('%s: %s is staged; restarting to install it…' % (name, version))
+    def reached():
+        for _ in range(40):
+            sleep(6)
+            again = next((each for each in (find() if find else []) if each.get('usb_serial') == unit['usb_serial'] and each.get('reached')), None)
+            if again:
+                unit.update(again)
+                return True
+        return False
+    if not reached():
+        out('%s did not come back after restarting.' % name)
+        return False
+    sleep(15)
+    on(['python3 -I - apply'], input=ASK.encode(), timeout=180)
+    for _ in range(40):
+        sleep(8)
+        try:
+            now = said(on(['python3 -I - status'], input=ASK.encode(), timeout=60))
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if now.get('installed') == version and now.get('phase') == 'idle':
+            on(['rm -rf /storage/cubby/bench'])
+            out('%s is on %s.' % (name, version))
+            return True
+    out('%s did not settle on %s; check its updates page.' % (name, version))
+    return False
+
+
 def main(argv=None, run=subprocess.run, out=print, sysfs=Path('/sys')):
     parser = argparse.ArgumentParser(prog='python -m rocknix.devices', description='Find and reach the Cubbies plugged into this computer.')
     parser.add_argument('--identity', type=Path, help='private key (default: $CUBBY_IDENTITY, or ~/.config/cubby/identity and every key in ~/.config/cubby/keys/)')
@@ -237,6 +352,9 @@ def main(argv=None, run=subprocess.run, out=print, sysfs=Path('/sys')):
     shell = sub.add_parser('ssh', help='a shell, or one command, on a unit')
     shell.add_argument('who', nargs='?', help='name, serial, link or player; optional when one unit is plugged in')
     shell.add_argument('command', nargs=argparse.REMAINDER, help='after --, a command to run there')
+    updating = sub.add_parser('update', help='bring a unit to the current release over its cable, with no Wi-Fi')
+    updating.add_argument('who', nargs='?', help='name, serial, link or player; optional when one unit is plugged in')
+    updating.add_argument('--all', action='store_true', help='every plugged-in unit')
     args = parser.parse_args(argv)
     identity = args.identity or default_identity()
     units = discover(identity, sysfs, run)
@@ -251,6 +369,22 @@ def main(argv=None, run=subprocess.run, out=print, sysfs=Path('/sys')):
             return 1
         remote = args.command[1:] if args.command[:1] == ['--'] else args.command
         return run(ssh_command(unit, unit['port'], identity, remote)).returncode
+    if args.action == 'update':
+        try:
+            chosen = [unit for unit in units if unit.get('reached')] if args.all else [resolve(units, args.who)]
+        except LookupError as error:
+            print(error, file=sys.stderr)
+            return 2
+        if not chosen or not all(unit.get('reached') for unit in chosen):
+            print('No plugged-in Cubby let this key in.', file=sys.stderr)
+            return 1
+        try:
+            version, files = fetch_update()
+        except (OSError, ValueError, KeyError) as error:
+            print('The update could not be fetched: %s' % error, file=sys.stderr)
+            return 1
+        done = [update(unit, identity, files, version, run, out, find=lambda: discover(identity, sysfs, run)) for unit in chosen]
+        return 0 if all(done) else 1
     out(json.dumps(units, indent=1) if args.json else table(units) if units else 'No Cubby is plugged in.')
     return 0
 

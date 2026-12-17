@@ -40,6 +40,10 @@ not, so a new network or password is typed on the phone; hosting drops the curre
 Wi-Fi for as long as it lasts, and leaving phone setup lets the saved network reconnect
 (seen on an RG34XXSP: back on its network within six seconds). Power off takes two presses.
 
+A successful join leaves one saved login per network: an earlier one this helper made
+for the same network name is removed (`forget_others`). Two for one network have been
+seen to stop a Cubby rejoining after a restart.
+
 The controller steps:
 
 1. Find nearby Wi-Fi networks and choose a supported home network.
