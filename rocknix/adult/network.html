@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="cubby-session" content="__ADULT_SESSION__">
 <title>Cubby · Wi-Fi</title>
-<link rel="stylesheet" href="/runtime/core/keyboard.css"><link rel="stylesheet" href="/adult/network.css"><script src="/runtime/core/keyboard.js" defer></script><script src="/runtime/core/qr.js" defer></script><script src="/adult/network.js" defer></script>
+<link rel="stylesheet" href="/runtime/core/keyboard.css"><link rel="stylesheet" href="/adult/network.css"><script src="/runtime/core/keyboard.js" defer></script><script src="/runtime/core/qr.js" defer></script><script src="/runtime/core/profiles.js" defer></script><script src="/runtime/core/link.js" defer></script><script src="/adult/network.js" defer></script>
 </head>
 <body>
 <main>
@@ -15,10 +15,16 @@
 <p id="intro" hidden>Cubby needs internet to finish setup and get games and updates.</p>
 <p id="simulation" hidden>Simulation: no real Wi-Fi changes. Test password: cubby-test</p>
 <p id="status" role="status" aria-live="polite">Checking the connection…</p>
-<section id="phone" aria-label="Set up with your phone" hidden>
-<div id="phone-code" role="img" aria-label="Code that joins a phone to this Cubby"></div>
-<div class="phone-steps"><h2>Use your phone</h2><ol><li>Point your phone’s camera at this code.</li><li>Join <b>Cubby-Setup</b>.</li><li>Pick your Wi-Fi on the page that opens.</li></ol>
+<section id="phone" class="phone-panel" aria-label="Set up with your phone" hidden>
+<div id="phone-code" class="phone-code" role="img" aria-label="Code that joins a phone to this Cubby"></div>
+<div class="phone-steps"><h2>Use your phone</h2><ol><li>Point your phone’s camera at this code.</li><li>Join <b id="phone-name">Cubby-Setup</b>.</li><li>Pick your Wi-Fi on the page that opens.</li></ol>
 <button id="phone-stop">Use the controller instead</button></div>
+</section>
+<section id="pair" class="phone-panel" aria-label="Get the Cubby app" hidden>
+<div id="pair-code" class="phone-code" role="img" aria-label="Code that opens the Cubby app on a phone"></div>
+<div class="phone-steps"><h2>Now get the Cubby app</h2><ol><li>Point your phone’s camera at this new code.</li><li>Open the link.</li></ol>
+<p class="note">It adds games you make and settings to your phone.</p>
+<button id="pair-skip">Skip for now</button></div>
 </section>
 <section id="networks" aria-label="Available Wi-Fi networks"></section>
 <section id="password-panel" hidden>

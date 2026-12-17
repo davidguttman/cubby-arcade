@@ -203,8 +203,9 @@ class Radio:
     def status(self):
         return {'internet': self.online, 'simulation': False}
 
-    def host(self, password):
+    def host(self, password, ssid=None):
         self.hosting = True
+        self.named = ssid
         self.hosted.append(password)
         return None  # no sockets in this test
 
@@ -224,13 +225,18 @@ class PhoneSetupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.radio = Radio()
+        named = patch.object(network.socket, 'gethostname', return_value='cubby-ad0102ce5658')
+        named.start(); self.addCleanup(named.stop)
         self.manager = network.Onboarding(self.radio, self.temp.name)
         self.phone = self.manager.phone
 
     def test_the_screen_gets_a_code_that_joins_a_phone_and_a_fresh_password_each_time(self):
         said = self.manager.dispatch({'action': 'phone-start'})
         self.assertEqual(said['phone'], 'hosting')
-        self.assertEqual(said['code'], 'WIFI:T:WPA;S:Cubby-Setup;P:%s;;' % self.radio.hosted[0])
+        # The network is this Cubby's own: the end of its serial, so two new ones in a house differ.
+        self.assertEqual((said['ssid'], self.radio.named), ('Cubby-5658', 'Cubby-5658'))
+        self.assertEqual(said['code'], 'WIFI:T:WPA;S:Cubby-5658;P:%s;;' % self.radio.hosted[0])
+        self.assertEqual([network.setup_ssid(name) for name in ('cubby-0123456789ab', 'rocknix', 'cubby-XYZ')], ['Cubby-89AB', 'Cubby-Setup', 'Cubby-Setup'])
         self.assertRegex(self.radio.hosted[0], r'^[a-z]+-[a-z]+-\d{4}$')
         self.assertEqual(self.manager.dispatch({'action': 'phone-status'})['code'], said['code'])
         self.assertNotIn('error', said)  # HostClient reads an 'error' key as a failed request
@@ -307,10 +313,11 @@ class PhoneSetupTests(unittest.TestCase):
             return 'wlan0:wifi\n' if 'status' in arguments else ''
         started = Mock()
         with patch.object(manager, 'command', side_effect=command):
-            self.assertEqual(manager.host('amber-fern-1234', run=started), '10.42.0.1')
+            self.assertEqual(manager.host('amber-fern-1234', run=started, ssid='Cubby-5658'), '10.42.0.1')
             profile = Path(self.temp.name) / 'profiles/cubby-phone-setup.nmconnection'
             text = profile.read_text()
             self.assertEqual(profile.stat().st_mode & 0o777, 0o600)
+            self.assertIn('ssid=' + ''.join(str(b) + ';' for b in b'Cubby-5658'), text)
             self.assertIn('mode=ap', text); self.assertIn('psk=amber-fern-1234', text); self.assertIn('autoconnect=false', text)
             self.assertFalse(any('amber-fern-1234' in part for call in calls for part in call))
             self.assertEqual(started.call_args.args[0][:2], ['/usr/bin/busybox', 'udhcpd'])

@@ -9,13 +9,14 @@ required to launch already installed games after setup.
 
 On first launch the local device server opens a distinct **Connect Cubby** page. It
 starts with **Use your phone**: the Cubby looks for networks, then hosts its own
-(`Cubby-Setup`, a fresh password each time) and shows a code that joins a phone to it.
+(`Cubby-` and the last four characters of its serial, with a fresh password each time) and shows a code that joins a phone to it.
 Every web address on that network opens one page served by the host helper, where the
 adult picks the home network and types its password on the phone. The Cubby then stops
 hosting and joins with the same `connect` the controller uses; a wrong password brings
 the setup network back, saying so on both screens. The radio cannot host and look at
 once, so any controller action ends phone setup first. **Use the controller instead**
-gives the steps below, and a Cubby that cannot host goes straight to them:
+gives the steps below, and a Cubby that cannot host goes straight to them. A phone that
+gets the Cubby online ends setup: the screen goes to Cubby with no button to press.
 
 1. Find nearby Wi-Fi networks and choose a supported home network.
 2. Enter the password with D-pad + A on the on-screen keyboard. L/R switches

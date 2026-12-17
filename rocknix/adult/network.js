@@ -7,6 +7,8 @@
   let selected = null, pending = false, knownComplete = false, settings = false, focusList = false, board = null;
   // Phone setup: the Cubby hosts its own network and this screen shows the code that joins a phone to it.
   let phone = false, watching = null, online = false;
+  // After a phone gets the Cubby online, the same screen pairs that phone with Cubby's app.
+  let pairing = false, stopPairing = null;
   const ICONS = {
     bars: '<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="4" height="5" rx="1"/><rect x="8.5" y="12" width="4" height="9" rx="1"/><rect x="14" y="8" width="4" height="13" rx="1"/><rect x="19.5" y="4" width="3" height="17" rx="1"/></svg>',
     tick: '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L21 5"/></svg>'
@@ -19,7 +21,7 @@
   // The password field is for attached keyboards; the controller drives the on-screen keys.
   function visibleButtons() { return [...document.querySelectorAll('button')].filter(b => !b.disabled && b.getClientRects().length); }
   function focusDefault() {
-    (phone ? $('phone-stop') : selected ? $('keyboard').querySelector('button')
+    (pairing ? $('pair-skip') : phone ? $('phone-stop') : selected ? $('keyboard').querySelector('button')
       : !$('continue').hidden ? $('continue')
       : $('networks').querySelector('button') || visibleButtons()[0])?.focus();
   }
@@ -62,9 +64,9 @@
     $('title').textContent = selected ? selected.ssid : settings ? 'Wi-Fi' : 'Connect Cubby';
     $('intro').hidden = settings || !!selected;
     $('back').hidden = !selected && !settings;
-    $('continue').hidden = settings || !knownComplete;
-    $('phone').hidden = !phone; $('phone-start').hidden = phone || !!selected || online;
-    document.body.classList.toggle('phoning', phone);
+    $('continue').hidden = settings || !knownComplete || pairing;
+    $('phone').hidden = !phone; $('pair').hidden = !pairing; $('phone-start').hidden = phone || pairing || !!selected || online;
+    document.body.classList.toggle('phoning', phone || pairing);
     document.body.classList.toggle('can-leave', !!selected || knownComplete);
     document.body.classList.toggle('entering', !!selected);
   }
@@ -75,14 +77,14 @@
     else if (knownComplete) message('You are offline. Installed games still work; downloads wait for internet.', 'warn');
     else message('Internet is not available. Connect Wi-Fi, then check again.', 'warn');
   }
-  function drawCode(text) {
+  function drawCode(target, text) {
     const squares = window.CubbyQR.matrix(text), size = squares.length + 8; let path = '';
     squares.forEach((row, y) => row.forEach((dark, x) => { if (dark) path += 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z'; }));
-    $('phone-code').innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" shape-rendering="crispEdges"><rect width="' + size + '" height="' + size + '" fill="#fff" stroke="none"/><path d="' + path + '" fill="#000" stroke="none"/></svg>';
+    target.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" shape-rendering="crispEdges"><rect width="' + size + '" height="' + size + '" fill="#fff" stroke="none"/><path d="' + path + '" fill="#000" stroke="none"/></svg>';
   }
   function showPhone(state) {
-    phone = true; leavePassword(); drawCode(state.code);
-    message(state.retry ? 'That password didn’t work. Join Cubby-Setup on your phone and try again.' : 'Waiting for your phone…', state.retry ? 'bad' : undefined);
+    phone = true; leavePassword(); drawCode($('phone-code'), state.code); $('phone-name').textContent = state.ssid || 'Cubby-Setup';
+    message(state.retry ? 'That password didn’t work. Join ' + (state.ssid || 'Cubby-Setup') + ' on your phone and try again.' : 'Waiting for your phone…', state.retry ? 'bad' : undefined);
     watch();
   }
   function hidePhone() { phone = false; clearTimeout(watching); watching = null; chrome(); }
@@ -93,6 +95,22 @@
     let state; try { state = await request('phone-start'); } catch (_) { return false; }
     if (state.phone !== 'hosting' || !state.code) return false;
     showPhone(state); return true;
+  }
+  function leave() { pairing = false; stopPairing?.(); stopPairing = null; location.replace('/'); }
+  // Returns whether this screen now shows the app's code. Without a link, or a way to reach it, setup just ends.
+  async function startPairing() {
+    let link = null; try { link = await window.CubbyLink?.ready; } catch (_) {}
+    if (!link) return false;
+    let code = null;
+    for (let attempt = 0; attempt < 3 && !code; attempt++) {
+      try { code = await link.beginPairing(); } catch (_) { await new Promise(resolve => setTimeout(resolve, 3000)); }
+    }
+    if (!code) return false;
+    const known = new Set(link.pairings().filter(each => each.confirmed).map(each => each.id));
+    drawCode($('pair-code'), link.pairingAddress(code));
+    pairing = true; chrome(); message('Wi-Fi is connected. One more step on your phone.', 'ok');
+    stopPairing = link.onChange(() => { if (pairing && link.pairings().some(each => each.confirmed && !known.has(each.id))) { message('Phone paired. Starting Cubby…', 'ok'); leave(); } });
+    return true;
   }
   function watch() { clearTimeout(watching); watching = setTimeout(check, 2000); }
   async function check() {
@@ -105,7 +123,17 @@
     if (state.phone === 'hosting' && state.code) { showPhone(state); return; }
     // Joined, or the Cubby stopped hosting: the ordinary screen says where things stand.
     hidePhone();
-    operation(async () => { const result = await request('finish'); showResult(result); focusList = true; if (!result.internet) await scanNetworks(); });
+    // A phone that got this Cubby online has finished setup: go straight to Cubby, with no button to press.
+    const joined = state.phone === 'joined';
+    operation(async () => {
+      const result = await request('finish'); showResult(result); focusList = true;
+      if (joined && result.complete && result.internet && !settings) {
+        message('Connected. Getting the next step ready…', 'ok');
+        if (!await startPairing()) { message('Connected. Starting Cubby…', 'ok'); location.replace('/'); }
+        return;
+      }
+      if (!result.internet) await scanNetworks();
+    });
   }
   function choose(entry) {
     if (!entry.supported) { message('Enterprise and WEP networks are not supported. Choose a home Wi-Fi network.', 'bad'); return; }
@@ -169,6 +197,7 @@
     await listNetworks().catch(() => {});
   });
   $('back').onclick = back;
+  $('pair-skip').onclick = leave;
   $('continue').onclick = () => { $('password').value = ''; location.replace('/'); };
   function move(dx, dy) {
     const buttons = visibleButtons(), active = document.activeElement;
@@ -182,6 +211,7 @@
     candidates[0]?.button.focus(); document.activeElement?.scrollIntoView({block:'nearest'});
   }
   function back() {
+    if (pairing) return;   // only the button skips, never a stray B
     if (phone) $('phone-stop').click();
     else if (selected) { leavePassword(); focusDefault(); }
     else if (settings) location.replace('/#options');

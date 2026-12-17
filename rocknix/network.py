@@ -36,7 +36,14 @@ POWER_MODES = {'poweroff', 'reboot'}
 BOOT_SCREEN_BUNDLE = 'runtime/native/rg353v/boot-screen'
 BOOT_SCREEN_UNIT = 'cubby-boot-screen.service'
 # Wi-Fi from a phone: the Cubby hosts this network for as long as setup takes.
-SETUP_SSID, SETUP_PROFILE, SETUP_ADDRESS = 'Cubby-Setup', 'cubby-phone-setup', '10.42.0.1'
+SETUP_PROFILE, SETUP_ADDRESS = 'cubby-phone-setup', '10.42.0.1'
+
+
+def setup_ssid(hostname=None):
+    """This Cubby's own setup network: `Cubby-` and the last four characters of its serial,
+    which is also the end of its network name. Two new Cubbies in one house never share one."""
+    found = re.fullmatch(r'cubby-[0-9a-f]{8}([0-9a-f]{4})', hostname if hostname is not None else socket.gethostname())
+    return 'Cubby-' + found.group(1).upper() if found else 'Cubby-Setup'
 
 
 class NetworkError(Exception):
@@ -219,7 +226,7 @@ class NetworkManager:
         return self.status()
 
 
-    def host(self, password, run=None):
+    def host(self, password, run=None, ssid=None):
         """Host the setup network and hand joining phones an address. Returns the
         address the sign-in page is served on. The radio cannot scan or stay on another
         network while it hosts: scan first."""
@@ -229,7 +236,7 @@ class NetworkManager:
         profile = self.profiles / (SETUP_PROFILE + '.nmconnection')
         content = (f'[connection]\nid={SETUP_PROFILE}\nuuid={uuid.uuid4()}\ntype=wifi\nautoconnect=false\n'
                    f'interface-name={interface}\n[wifi]\nmode=ap\nband=bg\nssid='
-                   + ''.join(str(b) + ';' for b in SETUP_SSID.encode())
+                   + ''.join(str(b) + ';' for b in (ssid or setup_ssid()).encode())
                    + f'\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={escape_keyfile(password)}\n'
                    f'[ipv4]\nmethod=manual\naddress1={SETUP_ADDRESS}/24\n[ipv6]\nmethod=disabled\n')
         try:
@@ -288,7 +295,7 @@ class Simulation:
         self.online = True
         return self.status()
 
-    def host(self, password):
+    def host(self, password, ssid=None):
         return None  # No radio, so no sign-in page: the screen and its requests are what is simulated.
 
     def unhost(self):
@@ -318,6 +325,7 @@ class PhoneSetup:
     def __init__(self, onboarding):
         self.onboarding, self.adapter = onboarding, onboarding.adapter
         self.state, self.error, self.password, self.networks = 'off', False, '', []
+        self.ssid = setup_ssid()
         self.server = self.names = None
         self.guard = threading.Lock()
 
@@ -326,7 +334,7 @@ class PhoneSetup:
         result = {'phone': self.state, 'retry': self.error, 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
         if self.state == 'hosting':
-            result.update(ssid=SETUP_SSID, code='WIFI:T:WPA;S:%s;P:%s;;' % (SETUP_SSID, self.password))
+            result.update(ssid=self.ssid, code='WIFI:T:WPA;S:%s;P:%s;;' % (self.ssid, self.password))
         return result
 
     def start(self):
@@ -346,7 +354,7 @@ class PhoneSetup:
             return self.describe()
 
     def host(self):
-        address = self.adapter.host(self.password)
+        address = self.adapter.host(self.password, ssid=self.ssid)
         if address:
             try:
                 self.names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -497,7 +505,8 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             self.reply(self.server.setup.page())
             return
         self.reply(setup_page('<h1>Joining…</h1><p>This setup network is about to disappear, and your phone will go back to its own Wi-Fi.</p>'
-                              '<p>Watch your Cubby’s screen. If it asks again, the password didn’t work: join <b>Cubby-Setup</b> again and retry.</p>'))
+                              '<p>Watch your Cubby’s screen. If it shows the code again, the password didn’t work: join <b>'
+                              + html.escape(self.server.setup.ssid) + '</b> again and retry.</p>'))
 
     def log_message(self, *_):
         pass  # Nothing a phone sends is written down.

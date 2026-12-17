@@ -5,8 +5,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const nearby = {ssid: 'Fixture Wi-Fi', bssid: '02:00:00:00:00:01', signal: 90,
   security: 'WPA2', supported: true, connected: false};
 
-function page(scans, phone) {
-  const elements = new Map(), calls = [], timers = [];
+function page(scans, phone, link) {
+  const elements = new Map(), calls = [], timers = [], went = [];
   let inFlight = 0, maxInFlight = 0;
   class Element {
     constructor(tag = 'div') {
@@ -24,8 +24,8 @@ function page(scans, phone) {
     matches(selector) { return selector === this.tagName; }
   }
   for (const id of ['status', 'simulation', 'title', 'intro', 'password', 'password-panel', 'keyboard', 'networks',
-    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-start', 'phone-stop']) {
-    elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop'].includes(id) ? 'button' : 'div'));
+    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip']) {
+    elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop', 'pair-skip'].includes(id) ? 'button' : 'div'));
   }
   elements.get('continue').hidden = true;
   elements.get('connect').hidden = true;
@@ -41,18 +41,18 @@ function page(scans, phone) {
     calls.push(action); maxInFlight = Math.max(maxInFlight, ++inFlight);
     // Keep each request in flight for a microtask so overlapping calls are visible.
     await Promise.resolve();
-    const reply = action === 'scan' ? scans.shift() : action.startsWith('phone-') && phone ? phone(action) : {internet: false, complete: false};
+    const reply = action === 'scan' ? scans.shift() : phone && (action.startsWith('phone-') || phone(action)?.finish) ? (phone(action).finish || phone(action)) : {internet: false, complete: false};
     inFlight--;
     if (reply instanceof Error) throw reply;
     if (action === 'scan') assert.notEqual(reply, undefined, 'unexpected extra scan');
     return {ok: !reply?.error, json: async () => action === 'scan' && Array.isArray(reply) ? {networks: reply} : reply};
   };
   vm.runInNewContext(fs.readFileSync('rocknix/adult/network.js', 'utf8'), {
-    document, fetch, window: phone ? {CubbyQR: {matrix: () => [[true]]}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {},
+    document, fetch, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {},
     setTimeout(callback, delay) { timers.push({callback, delay}); }
   });
   return {
-    elements, calls, timers, maxInFlight: () => maxInFlight,
+    elements, calls, timers, went, maxInFlight: () => maxInFlight,
     status: () => elements.get('status').textContent,
     scanCount: () => calls.filter(action => action === 'scan').length,
     async advance(delay) {
@@ -133,9 +133,10 @@ test('first-time setup starts with the phone code, and the controller is one pre
   assert.equal(p.status(), 'Choose your Wi-Fi network.');
 });
 
-test('a joined phone setup finishes on the ordinary screen', async () => {
-  let state = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-Setup;P:x;;'};
-  const p = page([[nearby]], () => state); await settle();
+test('a phone that gets the Cubby online goes straight to Cubby, with no button to press', async () => {
+  let state = {phone: 'hosting', retry: false, complete: false, ssid: 'Cubby-5658', code: 'WIFI:T:WPA;S:Cubby-5658;P:x;;'};
+  const p = page([[nearby]], action => action === 'finish' ? {finish: {internet: true, complete: true}} : state); await settle();
+  assert.equal(p.elements.get('phone-name').textContent, 'Cubby-5658');
   state = {phone: 'joining', retry: false, complete: false};
   p.timers.shift().callback(); await settle();
   assert.match(p.status(), /^Joining your Wi-Fi/);
@@ -143,4 +144,32 @@ test('a joined phone setup finishes on the ordinary screen', async () => {
   p.timers.shift().callback(); await settle();
   assert.equal(p.elements.get('phone').hidden, true);
   assert.ok(p.calls.includes('finish'));
+  assert.deepEqual(p.went, ['/']);
+  assert.equal(p.scanCount(), 0);
+});
+
+test('once a phone has the Cubby online, the screen pairs that phone, then goes to Cubby', async () => {
+  let state = {phone: 'hosting', retry: false, complete: false, ssid: 'Cubby-5658', code: 'WIFI:T:WPA;S:Cubby-5658;P:x;;'};
+  let paired = [], heard = null, begun = 0;
+  const link = {beginPairing: async () => { begun++; return 'code'; }, pairingAddress: code => 'https://play.cubbyarcade.com/parents/#pair=' + code,
+    pairings: () => paired, onChange(fn) { heard = fn; return () => { heard = null; }; }};
+  const p = page([[nearby]], action => action === 'finish' ? {finish: {internet: true, complete: true}} : state, link); await settle();
+  state = {phone: 'joined', retry: false, complete: true};
+  p.timers.shift().callback(); await settle(); await settle();
+  assert.equal(begun, 1);
+  assert.equal(p.elements.get('pair').hidden, false);
+  assert.equal(p.elements.get('continue').hidden, true);
+  assert.deepEqual(p.went, [], 'waits for the phone');
+  paired = [{id: 'phone', confirmed: true}]; heard(); await settle();
+  assert.deepEqual(p.went, ['/']);
+});
+
+test('the app step can be skipped', async () => {
+  let state = {phone: 'hosting', retry: false, complete: false, code: 'WIFI:T:WPA;S:Cubby-5658;P:x;;'};
+  const link = {beginPairing: async () => 'code', pairingAddress: code => code, pairings: () => [], onChange: () => () => {}};
+  const p = page([[nearby]], action => action === 'finish' ? {finish: {internet: true, complete: true}} : state, link); await settle();
+  state = {phone: 'joined', retry: false, complete: true};
+  p.timers.shift().callback(); await settle(); await settle();
+  p.elements.get('pair-skip').onclick();
+  assert.deepEqual(p.went, ['/']);
 });
