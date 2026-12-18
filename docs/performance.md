@@ -15,6 +15,10 @@ justifies replacing them:
   must release their decoder and ignore delayed playback/frame events.
 - Use thumbnail/hero/trailer media variants with original-media fallback. Keep
   the verified offline media cache separate from immutable signed game packages.
+- A picture that has not arrived is one static inline SVG chosen by `data-art` (`hub.js` `artState`): no
+  extra elements, no blur, and on the handheld no animation or fade. A reused picture only switches to it
+  after 160ms, so browsing fetched covers repaints nothing extra. `tests/browser_image_loading.py` checks this
+  in a browser; it has not been A/B measured on hardware.
 - Handheld cards use a solid gold selection ring, not blurred shadows. Keep
   the blurred backdrop hidden, card effects non-interpolated, and idle decorative
   animations disabled. 0.53.0 intentionally also removes shelf card transitions;

@@ -212,12 +212,33 @@ function mount(host){
  }
  quitDialog.addEventListener('cancel',e=>{e.preventDefault();closeQuit();});
  const uninstallDialog=element(host,'dialog','uninstall-confirm');uninstallDialog.setAttribute('aria-label','Uninstall game? Saves are kept');
+ // Every game picture says where it stands in data-art, and hub.css draws the rest: "loading" is a waiting Cubby house,
+ // "failed" a sleeping one, "shown" fades a cover in that was waited for, "ready" is one that was there at once.
+ // Its box is the same in all four, so nothing moves when a cover lands.
+ // A shelf card carries its picture's state too (data-cover), so hub.css can keep a card off the shelf until its cover
+ // is here: covers arrive one by one into their own places, and no empty square is ever drawn for one still on its way.
+ function artState(image,state){if(image.artTimer){win.clearTimeout(image.artTimer);image.artTimer=null;}if(state===null)delete image.dataset.art;else if(image.dataset.art!==state)image.dataset.art=state;
+  const card=image.parentElement;if(card?.classList&&(card.classList.contains('game-card')||card.classList.contains('shelf-copy'))&&card.dataset){if(state===null)delete card.dataset.cover;else if(card.dataset.cover!==state)card.dataset.cover=state;}}
+ function artWaiting(image){
+  if(image.complete&&image.naturalWidth){artState(image,'ready');return;}
+  // A reused picture keeps the last cover up for a moment, so browsing through fetched covers never blinks.
+  if(image.dataset.art==='ready'||image.dataset.art==='shown'){if(!image.artTimer)image.artTimer=win.setTimeout(()=>{image.artTimer=null;artState(image,'loading');},160);}
+  else artState(image,'loading');
+ }
+ function artLoaded(image,event){if(event){if(event.artSeen)return;event.artSeen=true;}artState(image,image.dataset.art==='loading'?'shown':'ready');}
+ function artFailed(image,event){
+  if(event){if(event.artSeen)return;event.artSeen=true;}
+  const fallback=image.dataset.mediaFallback;
+  if(fallback){delete image.dataset.mediaFallback;image.src=fallback;artWaiting(image);}else artState(image,'failed');
+ }
+ function watchArt(image){image.addEventListener('load',event=>artLoaded(image,event));image.addEventListener('error',event=>artFailed(image,event));}
+ function showArt(image,url){image.alt='';watchArt(image);image.src=url;artWaiting(image);}
  let uninstallTarget=null,uninstallBusy=false,uninstallPreview=null;
  function closeUninstall(){if(uninstallBusy)return;uninstallDialog.close();uninstallTarget=null;refreshOwnership();(detail.querySelector('.uninstall-game')||primaryAction()||cardsById.get(state.detail?.id))?.focus();if(!detail.hidden&&(startPreview||uninstallPreview?.isConnected))queuePreview();uninstallPreview=null;}
  function openUninstall(game){
   if(!platform.capabilities?.uninstall||uninstallBusy||launchBusy||!library.some(x=>x.id===game.id))return;
   uninstallTarget={...game};const video=detail.querySelector('video');uninstallPreview=video&&!video.paused?video:null;pausePreview();uninstallDialog.replaceChildren();
-  const picture=element(uninstallDialog,'div','uninstall-picture');const image=element(picture,'img');image.src=game.artwork;image.alt='';
+  const picture=element(uninstallDialog,'div','uninstall-picture');showArt(element(picture,'img'),game.artwork);
   const symbol=element(picture,'span','uninstall-symbol');symbol.innerHTML=icon('trash');
   const actions=element(uninstallDialog,'div','uninstall-actions');const cancel=button(actions,'back','Cancel uninstall',closeUninstall,'cancel-uninstall');
   button(actions,'trash','Confirm uninstall; keep saves',confirmUninstall,'confirm-uninstall');
@@ -461,7 +482,7 @@ function mount(host){
   // The knob slides at once; a switch that couldn't be saved slides back and shakes.
   toggle.addEventListener('click',()=>{if(feedBusy)return;toggle.setAttribute('aria-checked',String(!feed.enabled));feedChange(feedConfig.feeds.map((item,i)=>i===index?{...item,enabled:!item.enabled}:item),toggle,[index,'feed-toggle']);});
   const strip=element(card,'div','feed-covers'),covers=feedCovers(feed);
-  for(const offer of covers.slice(0,8)){const image=element(strip,'img');image.src=offer.artwork;image.alt='';}
+  for(const offer of covers.slice(0,8))showArt(element(strip,'img'),offer.artwork);
   if(feed.enabled&&!down&&!covers.length&&status.count===0)element(strip,'span','feed-none').innerHTML=icon('empty');
   const tools=element(card,'div','feed-tools');
   for(const [name,label,delta,cls] of [['raise','Move up',-1,'feed-up'],['lower','Move down',1,'feed-down']]){
@@ -484,7 +505,7 @@ function mount(host){
  function confirmRemoveFeed(index){
   const feed=feedConfig.feeds[index];feedScreen(true);
   const picture=element(feedDialog,'div','remove-picture feed-remove-picture'),art=element(picture,'span','feed-picture'),cover=feedCovers(feed)[0];
-  if(cover){const image=element(art,'img');image.src=cover.artwork;image.alt='';}else art.innerHTML=icon('store');
+  if(cover)showArt(element(art,'img'),cover.artwork);else art.innerHTML=icon('store');
   element(picture,'span','remove-symbol').innerHTML=icon('trash');saveText(feedDialog,'p',feed.name,'feed-title feed-remove-name');
   const actions=element(feedDialog,'div','icon-actions');
   const cancel=iconButton(actions,'cancel','Cancel',()=>renderFeeds([index,'feed-remove']),'cancel-feed');
@@ -729,17 +750,17 @@ function mount(host){
  // A Store game already in the Library stays checked and dimmed. It can still be selected: the Store is where its Uninstall lives.
  function setOwned(card){const id=card.dataset.gameId,owned=ownedInStore(id),changed=card.classList.contains('is-owned')!==owned;card.disabled=false;card.classList.toggle('is-owned',owned);card.setAttribute('aria-label',owned?'In library':'Preview game');const badge=card.querySelector('.card-badge');return (badge&&setBadge(badge,id))||changed;}
  function mediaURL(game,kind){return device&&typeof game?.media?.[kind]?.url==='string'?game.media[kind].url:game?.[kind==='attract'?'attract':'artwork']||'';}
- function fallbackImage(image){const fallback=image.dataset.mediaFallback;if(fallback){delete image.dataset.mediaFallback;image.src=fallback;}}
  function artwork(image,game,kind='artwork'){
   const url=mediaURL(game,kind),original=game?.artwork||'';
   if(image.dataset.mediaSource===url)return;
   image.dataset.mediaSource=url;delete image.dataset.mediaFallback;
   if(url&&url!==original)image.dataset.mediaFallback=original;
-  if(!image.dataset.mediaListener){image.addEventListener('error',()=>fallbackImage(image));image.dataset.mediaListener='1';}
-  if(url)image.src=url;else image.removeAttribute('src');
+  if(!image.dataset.mediaListener){watchArt(image);image.dataset.mediaListener='1';}
+  if(url){image.src=url;artWaiting(image);}else{image.removeAttribute('src');artState(image,null);}
  }
- // Circular shelf copies clone content, not DOM listeners.
- shelf.addEventListener('error',event=>{if(event.target.tagName==='IMG')fallbackImage(event.target);},true);
+ // Circular shelf copies clone content, not DOM listeners. A card's own picture is heard twice; the event is marked once.
+ shelf.addEventListener('error',event=>{if(event.target.tagName==='IMG')artFailed(event.target,event);},true);
+ shelf.addEventListener('load',event=>{if(event.target.tagName==='IMG')artLoaded(event.target,event);},true);
  // The hero always shows a game: the open preview, or a resting cover that invites a pick below.
  function feature(game){featured=game||null;const art=mediaURL(game,'artwork');artwork(restArt,game);backdrop.style.backgroundImage=art?'url("'+art.replace(/["\\]/g,'\\$&')+'")':'';markSelection();}
  // Visual copies make native touch/trackpad scrolling circular. Only the middle
@@ -754,7 +775,7 @@ function mount(host){
  // update. Selection changes classes on the old/new nodes, never their markup.
  function syncShelfCopies(changed=cards){
   for(const card of changed)for(const copy of copiesById.get(card.dataset.gameId)||[]){
-   copy.replaceChildren(...Array.from(card.children,child=>child.cloneNode(true)));copy.className=copyClass(card);
+   copy.replaceChildren(...Array.from(card.children,child=>child.cloneNode(true)));copy.className=copyClass(card);if(card.dataset.cover)copy.dataset.cover=card.dataset.cover;else delete copy.dataset.cover;
   }
  }
  function layoutShelf(){

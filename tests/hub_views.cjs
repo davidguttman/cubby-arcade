@@ -1252,3 +1252,49 @@ test('factory reset sits on the saves page and is only done by holding L and R u
  plain.hub.show('options');passGate(plain.host);plain.host.querySelector('.manage-saves').click();await settle();
  assert.equal(plain.host.querySelector('.factory-reset'),null,'absent where a host cannot do it');
 });
+
+// Pictures that have not arrived: hub.css draws a waiting or sleeping Cubby house from data-art.
+test('a game picture says whether it is waiting, shown, or could not be fetched',async()=>{
+ const game={id:'small',entrypoint:'/small',artwork:'original.png',media:{thumbnail:{url:'thumb.jpg'},artwork:{url:'hero.jpg'}}};
+ const {host}=mountedHub([game],[],{}, {}, devicePreviewClock().window);await settle();
+ const card=host.querySelector('.game-card img');assert.equal(card.dataset.art,'loading','a new cover waits');
+ card.dispatchEvent({type:'error'});assert.equal(card.src,'original.png');assert.equal(card.dataset.art,'loading','the original is still worth waiting for');
+ card.dispatchEvent({type:'error'});assert.equal(card.dataset.art,'failed','nothing left to try');
+ const poster=host.querySelector('.preview-media');assert.equal(poster.dataset.art,'loading');
+ poster.dispatchEvent({type:'load'});assert.equal(poster.dataset.art,'shown','a cover that was waited for fades in');
+ const once={type:'load'};poster.dispatchEvent(once);poster.dispatchEvent(once);assert.equal(poster.dataset.art,'ready');
+});
+test('a reused picture keeps the last cover briefly, then waits; a late failure still shows as failed',async()=>{
+ const clock=devicePreviewClock(),{host}=mountedHub(games,[],{}, {}, clock.window);await settle();
+ const poster=host.querySelector('.preview-media');poster.dispatchEvent({type:'load'});assert.equal(poster.dataset.art,'shown');
+ host.querySelector('[data-game-id="two"]').focus();assert.equal(poster.src,'two.svg');assert.equal(poster.dataset.art,'shown','no blink while browsing');
+ poster.dispatchEvent({type:'load'});assert.equal(poster.dataset.art,'ready','arrived in time: swapped without the house');
+ clock.advance(1000);assert.equal(poster.dataset.art,'ready','the wait was cancelled');
+ host.querySelector('[data-game-id="one"]').focus();clock.advance(159);assert.equal(poster.dataset.art,'ready');
+ clock.advance(1);assert.equal(poster.dataset.art,'loading','slow: the house, not the other game\'s cover');
+ poster.dispatchEvent({type:'error'});assert.equal(poster.dataset.art,'failed');
+ host.querySelector('[data-game-id="two"]').focus();assert.equal(poster.dataset.art,'loading','a new game waits again');
+});
+test('circular shelf copies report their own pictures, and a card is never failed by hearing its error twice',async()=>{
+ const game={id:'small',entrypoint:'/small',artwork:'original.png',media:{thumbnail:{url:'thumb.jpg'}}};
+ const {host}=mountedHub([game],[],{}, {}, devicePreviewClock().window);await settle();
+ const shelf=host.querySelector('.shelf'),card=host.querySelector('.game-card img'),copy=card.cloneNode(true);
+ // The browser hands one error to the shelf (capturing) and then to the picture itself.
+ const error={type:'error',target:card};card.tagName='IMG';shelf.dispatchEvent(error);card.dispatchEvent(error);
+ assert.equal(card.src,'original.png');assert.equal(card.dataset.art,'loading');
+ copy.tagName='IMG';assert.equal(copy.dataset.art,'loading');shelf.dispatchEvent({type:'load',target:copy});assert.equal(copy.dataset.art,'shown');
+ shelf.dispatchEvent({type:'error',target:copy});assert.equal(copy.src,'original.png');shelf.dispatchEvent({type:'error',target:copy});assert.equal(copy.dataset.art,'failed');
+});
+test('waiting and failed pictures are drawn without words, stay still on the handheld and under reduced motion',()=>{
+ const css=require('node:fs').readFileSync(require.resolve('../runtime/core/hub.css'),'utf8');
+ for(const state of ['loading','failed']){const rule=css.match(new RegExp('\\.hub img\\[data-art='+state+'\\]\\{([^}]*)\\}'))?.[1]||'';assert.match(rule,/content:url\("data:image\/svg\+xml,/);assert.doesNotMatch(decodeURIComponent(rule),/<text|<title|<desc/);assert.doesNotMatch(rule,/blur|backdrop-filter/);}
+ assert.match(css,/\.hub \.device-hub img\[data-art\]\{animation:none\}/);
+ assert.match(css,/@media \(prefers-reduced-motion:reduce\)\{\.hub \*,[^}]*animation:none!important/);
+});
+
+test('a shelf card carries its cover\'s state, so one still on its way is kept off the shelf and the cursor\'s card never is',()=>{
+ const css=require('node:fs').readFileSync(require.resolve('../runtime/core/hub.css'),'utf8');
+ assert.match(css,/\.hub \.shelf :is\(\.game-card,\.shelf-copy\)\[data-cover=loading\]:not\(\.is-selected,\.is-copy-selected,:focus,:focus-visible\)\{visibility:hidden\}/);
+ assert.doesNotMatch(css,/\[data-cover=failed\][^{]*\{[^}]*(visibility:hidden|display:none)/,'a game whose cover failed stays reachable');
+ assert.match(css,/\.hub \.device-hub \.shelf :is\(\.game-card,\.shelf-copy\)\[data-cover\]\{animation:none\}/);
+});
