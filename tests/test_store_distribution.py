@@ -48,7 +48,7 @@ class StoreDistribution(unittest.TestCase):
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
                              ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
             beta = json.loads((site / 'beta/catalog').read_text())
-            self.assertEqual([e['id'] for e in beta], ['line-cutter', 'good-bribes-only'])
+            self.assertEqual([e['id'] for e in beta], ['line-cutter', 'good-bribes-only', 'ruby-june-museum'])
             # Adult marketing metadata is optional; its validation/round-trip
             # is covered by test_catalog_metadata. Keep discovery fields exact.
             marketing_fields = {'tagline', 'teaches', 'ages', 'web_url', 'kind', 'added'}
@@ -116,7 +116,7 @@ class StoreDistribution(unittest.TestCase):
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
                              ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
             self.assertEqual([e['id'] for e in json.loads((site / 'beta/catalog').read_text())],
-                             ['line-cutter', 'good-bribes-only'])
+                             ['line-cutter', 'good-bribes-only', 'ruby-june-museum'])
             self.assertEqual((site / 'store/little-camp/1/little-camp-1.game.zip').read_bytes(), old.read_bytes())
             self.assertFalse((site / 'store/trail-mix').exists())
             self.assertTrue((site / 'store/line-cutter/1/line-cutter-1.game.zip').is_file())
