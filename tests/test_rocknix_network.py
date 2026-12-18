@@ -340,12 +340,37 @@ class PhoneSetupTests(unittest.TestCase):
         with urllib.request.urlopen(base + '/join', data=b'x' * 4000, timeout=5) as reply:
             self.assertIn(b'Pick your home Wi-Fi', reply.read())
 
+    def test_a_cubby_whose_radio_has_never_been_on_waits_for_it_before_looking_or_hosting(self):
+        manager = network.NetworkManager(Path(self.temp.name) / 'profiles', Path(self.temp.name) / 'setup')
+        states, calls, slept = iter(['unavailable', 'unavailable', 'disconnected']), [], []
+        def command(*arguments, timeout=20):
+            calls.append(arguments)
+            if arguments[:3] == ('-t', '-f', 'DEVICE,TYPE,STATE'):
+                return 'lo:loopback:unmanaged\nwlan0:wifi:%s\n' % next(states)
+            return ''
+        with patch.object(manager, 'command', side_effect=command):
+            self.assertEqual(manager.ready(sleep=slept.append), 'wlan0')
+        self.assertEqual(calls[0], ('radio', 'wifi', 'on'))
+        self.assertEqual(slept, [1, 1], 'waited while the device was not usable')
+        with patch.object(manager, 'command', side_effect=lambda *a, **k: 'wlan0:wifi:unavailable\n' if a[:1] == ('-t',) else ''):
+            with self.assertRaises(network.NetworkError):
+                manager.ready(sleep=lambda _: None, tries=3)
+        # Starting phone setup readies the radio first, and looks again when the first look is empty.
+        order, looks = [], iter([[], self.radio.rows])
+        self.radio.ready = lambda: order.append('ready')
+        self.radio.scan = lambda: (order.append('scan'), next(looks))[1]
+        with patch.object(network.time, 'sleep', lambda _: None):
+            said = self.phone.start()
+        self.assertEqual(order, ['ready', 'scan', 'scan'])
+        self.assertEqual(said['phone'], 'hosting')
+        self.assertIn('value="Home"', self.phone.page().decode())
+
     def test_setup_network_profile_is_private_keeps_its_password_out_of_argv_and_is_removed(self):
         calls = []
         manager = network.NetworkManager(Path(self.temp.name) / 'profiles', Path(self.temp.name) / 'setup')
         def command(*arguments, timeout=20):
             calls.append(arguments)
-            return 'wlan0:wifi\n' if 'status' in arguments else ''
+            return ('wlan0:wifi:disconnected\n' if 'DEVICE,TYPE,STATE' in arguments else 'wlan0:wifi\n') if 'status' in arguments else ''
         started = Mock()
         with patch.object(manager, 'command', side_effect=command):
             self.assertEqual(manager.host('amber-fern-1234', run=started, ssid='Cubby-5658'), '10.42.0.1')

@@ -167,6 +167,21 @@ class NetworkManager:
                 return row[0]
         raise NetworkError('unavailable')
 
+    def ready(self, sleep=time.sleep, tries=15):
+        """Turn the radio on and wait until the Wi-Fi device can be used. A Cubby that has never been
+        on Wi-Fi starts with its radio off, and for a few seconds after it is switched on the device
+        can neither look for networks nor host one. Returns the device's name."""
+        self.command('radio', 'wifi', 'on')
+        for attempt in range(tries):
+            for line in self.command('-t', '-f', 'DEVICE,TYPE,STATE', 'device', 'status').splitlines():
+                row = split_nmcli(line)
+                if len(row) == 3 and row[1] == 'wifi' and re.fullmatch(r'[a-zA-Z0-9_-]{1,32}', row[0]) \
+                        and row[2] not in ('unavailable', 'unmanaged'):
+                    return row[0]
+            if attempt < tries - 1:
+                sleep(1)
+        raise NetworkError('unavailable')
+
     def scan(self):
         interface = self.interface()
         self.command('radio', 'wifi', 'on')
@@ -271,7 +286,7 @@ class NetworkManager:
         """Host the setup network and hand joining phones an address. Returns the
         address the sign-in page is served on. The radio cannot scan or stay on another
         network while it hosts: scan first."""
-        interface = self.interface()
+        interface = self.ready()
         self.unhost()
         self.profiles.mkdir(parents=True, exist_ok=True)
         profile = self.profiles / (SETUP_PROFILE + '.nmconnection')
@@ -284,7 +299,11 @@ class NetworkManager:
             with open(profile, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
                 stream.write(content)
             self.command('connection', 'load', str(profile))
-            self.command('--wait', '30', 'connection', 'up', 'id', SETUP_PROFILE, timeout=35)
+            try:
+                self.command('--wait', '30', 'connection', 'up', 'id', SETUP_PROFILE, timeout=35)
+            except NetworkError:  # a radio only just switched on can refuse once
+                time.sleep(2)
+                self.command('--wait', '30', 'connection', 'up', 'id', SETUP_PROFILE, timeout=35)
             leases = self.setup
             leases.mkdir(mode=0o700, parents=True, exist_ok=True)
             (leases / 'leases').write_bytes(b'')
@@ -389,7 +408,17 @@ class PhoneSetup:
         with self.guard:
             if self.state in ('hosting', 'joining'):
                 return self.describe()
-            self.networks = [row for row in self.adapter.scan() if row['supported']]
+            # A new Cubby's radio is off: switch it on and let it settle before looking. The first look
+            # after that can come back empty, so look again rather than tell a phone there is no Wi-Fi.
+            if hasattr(self.adapter, 'ready'):
+                self.adapter.ready()
+            found = []
+            for attempt in range(3):
+                found = self.adapter.scan()
+                if found:
+                    break
+                time.sleep(2 if attempt < 2 else 0)
+            self.networks = [row for row in found if row['supported']]
             self.password = '-'.join(secrets.choice(('amber', 'berry', 'cocoa', 'daisy', 'ember', 'fern', 'honey', 'maple',
                                                       'olive', 'peach', 'robin', 'sunny')) for _ in range(2)) \
                 + '-' + str(secrets.randbelow(9000) + 1000)

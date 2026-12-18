@@ -44,6 +44,12 @@ A successful join leaves one saved login per network: an earlier one this helper
 for the same network name is removed (`forget_others`). Two for one network have been
 seen to stop a Cubby rejoining after a restart.
 
+A Cubby that has never been on Wi-Fi starts with its radio off. Phone setup switches it on and
+waits for the device to be usable (`ready`) before it looks for networks or hosts its own, and
+looks again if the first look comes back empty; without that the Wi-Fi screen failed on every
+new Cubby and fell back to the controller. First-time setup that gets online moves on by itself
+whichever way the Wi-Fi was entered: to the phone step if no phone is linked, then to Cubby.
+
 The controller steps:
 
 1. Find nearby Wi-Fi networks and choose a supported home network.

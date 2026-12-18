@@ -1298,3 +1298,9 @@ test('a shelf card carries its cover\'s state, so one still on its way is kept o
  assert.doesNotMatch(css,/\[data-cover=failed\][^{]*\{[^}]*(visibility:hidden|display:none)/,'a game whose cover failed stays reachable');
  assert.match(css,/\.hub \.device-hub \.shelf :is\(\.game-card,\.shelf-copy\)\[data-cover\]\{animation:none\}/);
 });
+
+test('a picture on its way is a turning ring, not a picture that could pass for a game',()=>{
+ const css=require('node:fs').readFileSync(require.resolve('../runtime/core/hub.css'),'utf8');
+ const rule=decodeURIComponent(css.match(/\.hub img\[data-art=loading\]\{([^}]*)\}/)[1]);
+ assert.match(rule,/animateTransform[^>]*type='rotate'/);assert.doesNotMatch(rule,/M24 3\.5 44 18\.5/,'no Cubby house');
+});

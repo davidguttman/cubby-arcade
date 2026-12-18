@@ -228,13 +228,23 @@
   $('phone-stop').onclick = () => operation(async () => { hidePhone(); focusList = true; await request('phone-stop').catch(() => {}); await scanNetworks(); });
   $('phone-back').onclick = () => operation(async () => { hidePhone(); focusList = true; await request('phone-stop').catch(() => {}); if (!await showStart()) await scanNetworks(); });
   $('start-next').onclick = () => operation(async () => { starting = false; focusList = true; if (await startPhone()) chrome(); else { chrome(); await scanNetworks(); } });
-  $('verify').onclick = () => operation(async () => { message('Checking internet access…'); showResult(await request('finish')); });
+  // First-time setup that has just got online moves on by itself, whichever way the Wi-Fi was entered:
+  // to the phone step if no phone is linked yet, then to Cubby. Nobody is left looking for a button.
+  async function advance(result) {
+    if (settings || !result.complete || !result.internet) return false;
+    message('Connected. Starting Cubby…', 'ok');
+    if (!await finishWithPhone()) leave();
+    return true;
+  }
+  $('verify').onclick = () => operation(async () => { message('Checking internet access…'); const result = await request('finish'); showResult(result); await advance(result); });
   $('connect').onclick = () => operation(async () => {
     if (!selected) return;
     message('Connecting… This can take a couple of minutes.');
     const password = $('password').value; $('password').value = '';
     await request('connect', {bssid: selected.bssid, password});
-    leavePassword(); showResult(await request('finish'));
+    message('Connected. Checking the internet…');
+    leavePassword(); const result = await request('finish'); showResult(result);
+    if (await advance(result)) return;
     await listNetworks().catch(() => {});
   });
   $('back').onclick = back;

@@ -48,7 +48,7 @@ function page(scans, phone, link, seed, first) {
     return {ok: !reply?.error, json: async () => action === 'scan' && Array.isArray(reply) ? {networks: reply} : reply};
   };
   vm.runInNewContext(fs.readFileSync('rocknix/adult/network.js', 'utf8'), {
-    document, fetch, localStorage: {getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; }}, Date, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {}, setInterval() { return 1; }, clearInterval() {},
+    document, fetch, localStorage: {getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; }}, Date, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}, HandheldKeyboard: {create: () => ({toggleCase() {}})}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {}, setInterval() { return 1; }, clearInterval() {},
     setTimeout(callback, delay) { timers.push({callback, delay}); }
   });
   return {
@@ -217,4 +217,17 @@ test('from the gear tab the phone can set up Wi-Fi again, even while the Cubby i
   assert.ok(p.calls.includes('phone-start'));
   assert.equal(p.elements.get('phone').hidden, false);
   assert.equal(p.elements.get('phone-back').hidden, true, 'no first screen to go back to');
+});
+
+test('typing the Wi-Fi with the controller moves on by itself once the Cubby is online', async () => {
+  let finished = false;
+  const link = fakeLink(); link.paired = [{id: 'phone', confirmed: false}];
+  const p = page([[nearby], [nearby]], action => action === 'finish' ? {finish: finished ? {internet: true, complete: true} : {internet: false, complete: false}} : action === 'phone-stop' ? {phone: 'off', retry: false, complete: false} : hosting, link); await settle(); await settle();
+  p.elements.get('start-next').onclick(); await settle(); await settle();
+  p.elements.get('phone-stop').onclick(); await settle(); await settle();
+  p.elements.get('networks').children[0].onclick();
+  finished = true; link.paired = [{id: 'phone', confirmed: true}];
+  p.elements.get('connect').onclick(); await settle(); await settle(); await run(p);
+  assert.ok(p.calls.includes('connect'));
+  assert.deepEqual(p.went, ['/'], 'no Continue button to find');
 });

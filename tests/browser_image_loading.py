@@ -136,7 +136,7 @@ async def exercise(screenshots, executable=None, engine='chromium'):
                         assert item['art'] == 'loading' and not item['loaded'], f'{label} {view}: not waiting {item}'
                         assert item['content'].startswith('url("data:image/svg+xml'), f'{label} {view}: no waiting picture {item}'
                         assert item['alt'] == '', f'{label} {view}: words {item}'
-                        assert item['animation'] == ('none' if still else 'art-wait'), f'{label} {view}: motion {item}'
+                        assert item['animation'] == 'none', f'{label} {view}: the ring turns by itself; the picture does not pulse {item}'
                         assert abs(item['box'][2] / item['box'][3] - 1.5) < 0.03, f'{label} {view}: box is not 3:2 {item}'
                     assert await page.evaluate('document.documentElement.innerText.trim()') in ('', 'Cubby'), f'{label} {view}: words on screen'
                     await save(page, f'{view}-waiting')

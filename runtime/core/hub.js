@@ -218,7 +218,9 @@ function mount(host){
  // A shelf card carries its picture's state too (data-cover), so hub.css can keep a card off the shelf until its cover
  // is here: covers arrive one by one into their own places, and no empty square is ever drawn for one still on its way.
  function artState(image,state){if(image.artTimer){win.clearTimeout(image.artTimer);image.artTimer=null;}if(state===null)delete image.dataset.art;else if(image.dataset.art!==state)image.dataset.art=state;
-  const card=image.parentElement;if(card?.classList&&(card.classList.contains('game-card')||card.classList.contains('shelf-copy'))&&card.dataset){if(state===null)delete card.dataset.cover;else if(card.dataset.cover!==state)card.dataset.cover=state;}}
+  const card=image.parentElement;if(card?.classList&&(card.classList.contains('game-card')||card.classList.contains('shelf-copy'))&&card.dataset){if(state===null)delete card.dataset.cover;else if(card.dataset.cover!==state)card.dataset.cover=state;}
+  // The big picture still on its way: its buttons wait with it, dimmed, so the screen reads as loading and not as a game.
+  if(card?.classList?.contains('stage'))detail.classList.toggle('is-waiting',state==='loading');}
  function artWaiting(image){
   if(image.complete&&image.naturalWidth){artState(image,'ready');return;}
   // A reused picture keeps the last cover up for a moment, so browsing through fetched covers never blinks.
