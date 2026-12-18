@@ -76,7 +76,7 @@
       sha256: 41a3a0afc37ea76e86f9db11864b818b8a60bce1fc471f4737b21b427e8f0bf0
       source_sha256: 5d231b58be39ad50c0f53d1271b95ed82ffd0e93dc2ca4ae8da375ffcd60600a
     attract:
-      url: https://media.publit.io/file/cubby-ruby-june-museum-attract360-8913b639ef21.webm
-      size: 1078845
-      sha256: 8913b639ef2110a2d4362364daa42f2e4c4261e40ce39d9454d40b2e7b47c6ea
-      source_sha256: 0fbb9eb895c5dcf149606271ff3ad56dc3b6a68a29a71005e18da7d536c8f214
+      url: https://media.publit.io/file/cubby-ruby-june-museum-attract360-34f04882a5c9.webm
+      size: 979282
+      sha256: 34f04882a5c9e6f9b7fc5e61ddfdc1c538a1ef511a976334f5bac1305c9a2b4e
+      source_sha256: 0e08f53ace414ab0353983e1491d3a687708dcad29172c194f77ff64c16760dd
