@@ -25,8 +25,8 @@ def compact_fat(original: Path, target: Path, system: Path) -> None:
     start, sectors = LEAN_MBR_PARTS[0]
     with target.open('xb') as out:
         out.truncate(sectors * 512)
-    # dosfstools rounds down to whole tracks. 32 sectors/track divides
-    # the partition exactly; the default 63 loses four sectors here.
+    # dosfstools rounds down to whole tracks. Choose a track size that
+    # divides the partition exactly so the FAT fills its entire extent.
     subprocess.run(['mkfs.fat', '--invariant', '-F', '32', '-S', '512', '-s', '8',
                     '-g', '64/32', '-h', str(start), '-n', 'ROCKNIX', str(target.absolute())],
                    check=True, capture_output=True)

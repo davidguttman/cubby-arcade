@@ -439,7 +439,19 @@ def provision_updater(cubby, source_root, feed=None, key=None, disabled=False):
     Manager(cubby).config()
 
 
-def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
+def storage_sectors(storage_gib: int | None, *, lean: bool) -> int:
+    if lean:
+        if storage_gib is not None:
+            raise ValueError('--storage-gib cannot be used with --lean-system')
+        return LEAN_MBR_PARTS[1][1]
+    if storage_gib is None:
+        storage_gib = 6
+    if not 4 <= storage_gib <= 64:
+        raise ValueError('STORAGE size must be between 4 and 64 GiB')
+    return storage_gib * 1024**3 // 512
+
+
+def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int | None = None,
           *, source_root: Path | None = None, source_info: dict | None = None,
           progress=None, update_feed: str | None = None, update_key: Path | None = None,
           wifi_profile: str = WIFI_PROFILE, disable_updates: bool = False,
@@ -462,15 +474,16 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
     if os.geteuid() != 0:
         raise ValueError('Run in a root-mapped user namespace: unshare --map-auto --map-root-user uv run rocknix/image.py ...')
     lean = lean_system_path is not None
+    sectors = storage_sectors(storage_gib, lean=lean)
     if lean:
         from rocknix import lean_system
         from rocknix.lean_fat import compact_fat
-        if (profile['id'] != 'rg34xxsp' or storage_gib != 2 or not production_plan
+        if (profile['id'] != 'rg34xxsp' or not production_plan
                 or production_plan.get('system_profile') != lean_system.PROFILE):
             raise ValueError('Lean SYSTEM requires a compact RG34XXSP bench plan')
+        if not production_plan.get('media_identities'):
+            raise ValueError('Lean SYSTEM requires audited media identities')
         lean_system.check_system(lean_system_path)
-    elif not 4 <= storage_gib <= 64:
-        raise ValueError('STORAGE size must be between 4 and 64 GiB')
     verify(upstream, profile['rocknix_sha256'])
     verify(rootfs, ROOTFS_SHA256)
     if any(path.is_symlink() or path.exists()
@@ -612,9 +625,8 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         validate_storage_seed(storage)
         validate_customer_seed(storage)
         storage_image = temporary / 'storage.ext4'
-        size = storage_gib * 1024 ** 3
         with storage_image.open('wb') as destination:
-            destination.truncate(size)
+            destination.truncate(sectors * 512)
         run('mkfs.ext4', '-q', '-F', '-m', '0', '-L', identities['storage_label'], '-U', identities['storage_uuid'], '-d', str(storage), str(storage_image))
         run('e2fsck', '-f', '-n', str(storage_image))
         if production_plan:
@@ -627,9 +639,9 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         copy_range(raw, final_raw, 0, (first if lean else second)[0] * 512)
         with final_raw.open('r+b') as destination:
             if profile['format'] == 'gpt':
-                grow_gpt(destination, layout, size // 512, identities=identities)
+                grow_gpt(destination, layout, sectors, identities=identities)
             else:
-                grow_mbr(destination, layout, size // 512, identities=identities, lean=lean)
+                grow_mbr(destination, layout, sectors, identities=identities, lean=lean)
             destination.seek(first[0] * 512)
             with fat.open('rb') as source:
                 shutil.copyfileobj(source, destination, 8 * 1024 * 1024)
@@ -653,7 +665,7 @@ if __name__ == '__main__':
     parser.add_argument('--rocknix', required=True, type=Path)
     parser.add_argument('--rootfs', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--storage-gib', type=int, default=6)
+    parser.add_argument('--storage-gib', type=int, help='Default: 6 GiB')
     parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
     parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--panel', choices=['standard', 'v2'])

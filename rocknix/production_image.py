@@ -27,7 +27,7 @@ from rocknix import image, lean_system
 from rocknix.boot_splash import payload
 from rocknix.device.management import valid_keys
 from rocknix.device.identity import new_identity, validate_identity
-from rocknix.image_profiles import (H700_FIRMWARE_FILES,
+from rocknix.image_profiles import (H700_FIRMWARE_FILES, LEAN_MBR_PARTS,
                                    profile_from_plan, rg34xxsp_boot_config,
                                    DDR3_OVERLAY_SHA256, stock_boot0_memory)
 from release_automation import package_version
@@ -266,6 +266,27 @@ def audit_gpt_identities(layout, plan):
         raise ValueError('GPT media identities differ from build receipt')
 
 
+def audit_lean_fat(fs):
+    bpb = fs.bpb_header
+    if (fs.fat_type != fs.FAT_TYPE_FAT32 or bpb['BPB_BytsPerSec'] != 512
+            or (bpb['BPB_HiddSec'], bpb['BPB_TotSec32']) != LEAN_MBR_PARTS[0]):
+        raise ValueError('Unexpected bench FAT32 geometry')
+    # Count usable data clusters, not the reserved entries or FAT padding.
+    clusters = (bpb['BPB_TotSec32'] - fs.first_data_sector) // bpb['BPB_SecPerClus']
+    if fs.fat[2:2+clusters].count(0) * fs.bytes_per_cluster < 64 * 1024**2:
+        raise ValueError('Bench FAT32 requires at least 64 MiB free')
+
+
+def audit_lean_ext4(superblock):
+    # The fsck-checked seed fits in ext4's low 32-bit block counters.
+    blocks, reserved, free = struct.unpack_from('<III', superblock, 4)
+    log_size = struct.unpack_from('<I', superblock, 24)[0]
+    if log_size > 6 or blocks * (1024 << log_size) != LEAN_MBR_PARTS[1][1] * 512:
+        raise ValueError('Unexpected bench ext4 geometry')
+    if (free - reserved) * (1024 << log_size) < 256 * 1024**2:
+        raise ValueError('Bench ext4 requires at least 256 MiB available')
+
+
 def audit_filesystem_identities(fat, storage, plan):
     ids = plan['media_identities']
     with Path(fat).open('rb') as stream:
@@ -282,6 +303,9 @@ def audit_filesystem_identities(fat, storage, plan):
         raise ValueError('Filesystem media identities differ from build receipt')
     from pyfatfs.PyFatFS import PyFatFS
     with PyFatFS(str(fat), read_only=True) as flash:
+        if plan.get('system_profile') == lean_system.PROFILE:
+            audit_lean_fat(flash.fs)
+            audit_lean_ext4(superblock)
         config = flash.readtext('/EXTLINUX/extlinux.conf')
     append = [line for line in config.splitlines() if re.match(r'^\s*APPEND\s', line, re.I)]
     if not append or any(re.findall(r'\bboot=LABEL=(\S+)', line) != [ids['boot_label']]
@@ -438,11 +462,8 @@ def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_vers
           management_key=None, storage_gib=None, device_cid=None, model='rg353v', memory=None,
           panel=None, stock_boot_prefix=None, lean_system_path=None):
     lean = lean_system_path is not None
-    if storage_gib is None:
-        storage_gib = 2 if lean else 6
     if lean:
-        if storage_gib != 2:
-            raise ValueError('Lean bench profile requires 2 GiB of initial storage')
+        image.storage_sectors(storage_gib, lean=True)  # Reject overrides before hashing inputs.
         lean_system.check_system(lean_system_path)
     evidence = validate_stock_memory(model, memory, stock_boot_prefix)
     root = Path(source_root)
@@ -492,7 +513,8 @@ def verify(artifact, manifest, *, expected_version, expected_commit=None, public
     plan = json.loads(manifest.read_text())
     validate_system_profile(plan, lean_bench=lean_bench)
     validate_binding(plan, public=public)
-    if 'media_identities' not in plan:
+    ids = plan.get('media_identities')
+    if 'media_identities' not in plan or (lean_bench and (not isinstance(ids, dict) or not ids)):
         raise ValueError('Image lacks audited media identities; rebuild required')
     if plan['version'] != expected_version or (expected_commit and plan['source_commit'] != expected_commit):
         raise ValueError('Image is not the requested version/commit')
@@ -549,8 +571,9 @@ if __name__ == '__main__':
     parser.add_argument('--output-directory', type=Path, required=True)
     parser.add_argument('--expect-version', required=True)
     parser.add_argument('--management-public-key', type=Path)
-    parser.add_argument('--storage-gib', type=int, help='Default: 6 GiB for stock; fixed at 2 GiB for lean bench')
-    parser.add_argument('--lean-system', type=Path, help='Opt in to the RG34XXSP bench layout; requires pinned lean SYSTEM')
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument('--storage-gib', type=int, help='Stock only (default: 6 GiB)')
+    layout.add_argument('--lean-system', type=Path, help='Opt in to the fixed RG34XXSP bench layout; requires pinned lean SYSTEM')
     parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
     parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--stock-boot-prefix', type=Path, help='Saved working stock boot0 prefix; required for RG34XXSP')

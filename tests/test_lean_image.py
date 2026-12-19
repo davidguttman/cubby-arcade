@@ -1,6 +1,9 @@
 """Never trust a bench image or receipt as stock firmware."""
 import copy
+import json
 from pathlib import Path
+import struct
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -37,6 +40,30 @@ class LeanImageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prod.validate_system_profile(plan, lean_bench=lean)
 
+    def test_verifier_rejects_stock_bench_mismatch_and_retired_v1_before_unpacking(self):
+        self.assertEqual(lean_system.PROFILE, 'h700-lean-bench-v2')
+        with tempfile.TemporaryDirectory() as directory:
+            artifact, manifest = Path(directory)/'image.gz', Path(directory)/'image.json'
+            artifact.touch()
+            for profile, lean in ((lean_system.PROFILE, False), (None, True), ('h700-lean-bench-v1', True)):
+                plan = {'model': 'RG34XXSP', 'hardware_validated': False, 'flash_files': prod.firmware_pins(bool(profile))}
+                if profile:
+                    plan['system_profile'] = profile
+                manifest.write_text(json.dumps(plan))
+                with self.subTest(profile=profile, lean=lean), self.assertRaisesRegex(ValueError, 'bench'):
+                    prod.verify(artifact, manifest, expected_version='1.0.0', lean_bench=lean)
+
+    def test_lean_verifier_requires_media_identities_before_hashing_image(self):
+        plan = self.plan()
+        with tempfile.TemporaryDirectory() as directory:
+            artifact, manifest = Path(directory)/'image.gz', Path(directory)/'image.json'
+            artifact.touch()
+            for change in ({}, {'media_identities': None}, {'media_identities': {}}, {'media_identities': ['bad']}):
+                manifest.write_text(json.dumps({**plan, **change}))
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'media identities'), patch.object(
+                        prod.hashlib, 'file_digest', side_effect=AssertionError('Unexpected image hash')):
+                    prod.verify(artifact, manifest, expected_version=plan['version'], lean_bench=True)
+
     def test_lean_rejects_omissions_substitutions_or_certification(self):
         good = self.plan()
         for name in ('KERNEL','SYSTEM','SYSTEM.MD5'):
@@ -55,9 +82,42 @@ class LeanImageTests(unittest.TestCase):
     def test_no_lean_on_gpt_or_wrong_storage(self):
         with self.assertRaisesRegex(ValueError, 'RG34XXSP'):
             prod.source_plan(ROOT, lean_bench=True)
-        with self.assertRaisesRegex(ValueError, '2 GiB'):
-            prod.build('not-used','none','none',model='rg34xxsp',memory='ddr4',
-                       storage_gib=6,lean_system_path=Path('SYSTEM'))
+        for size in (2, 6):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, '--storage-gib'):
+                prod.build('not-used','none','none',model='rg34xxsp',memory='ddr4',
+                           storage_gib=size,lean_system_path=Path('SYSTEM'))
+
+    def test_lean_build_requires_media_identities_before_reading_inputs(self):
+        plan = self.plan()
+        with patch.object(image.os, 'geteuid', return_value=0), patch.object(
+                lean_system, 'check_system', side_effect=AssertionError('Unexpected SYSTEM check')):
+            for change in ({}, {'media_identities': None}, {'media_identities': {}}):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'media identities'):
+                    image.build(Path('upstream'), Path('rootfs'), Path('output'),
+                                model='rg34xxsp', memory='ddr4', production_plan={**plan, **change},
+                                lean_system_path=Path('SYSTEM'))
+
+    def test_storage_extent_is_fixed_for_lean_but_stock_remains_configurable(self):
+        self.assertEqual(image.storage_sectors(None, lean=True), 3145728)
+        for size in (0, 1.5, 2, 6):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, '--storage-gib'):
+                image.storage_sectors(size, lean=True)
+        for size in (None, 4, 64):
+            self.assertEqual(image.storage_sectors(size, lean=False), (size or 6) * 1024**3 // 512)
+        for size in (3, 65):
+            with self.assertRaises(ValueError):
+                image.storage_sectors(size, lean=False)
+
+    def test_ext4_must_fill_the_seed_and_leave_256_mib_available(self):
+        superblock = bytearray(256)
+        struct.pack_into('<I', superblock, 24, 2)  # 4 KiB blocks
+        blocks, minimum = 1536 * 256, 256 * 256
+        struct.pack_into('<III', superblock, 4, blocks, 0, minimum)
+        prod.audit_lean_ext4(superblock)
+        for total, reserved, free in ((blocks-1, 0, minimum), (blocks, 0, minimum-1), (blocks, 1, minimum)):
+            struct.pack_into('<III', superblock, 4, total, reserved, free)
+            with self.subTest(total=total, reserved=reserved, free=free), self.assertRaises(ValueError):
+                prod.audit_lean_ext4(superblock)
 
     def test_resize_marker_must_be_a_regular_file_in_final_ext4(self):
         import stat

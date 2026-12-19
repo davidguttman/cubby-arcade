@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from rocknix import image, lean_fat
+from rocknix import image, lean_fat, production_image as prod
 
 try:
     from pyfatfs.PyFatFS import PyFatFS
@@ -63,13 +63,14 @@ class LeanFatTests(unittest.TestCase):
         lean_fat.compact_fat(self.original, self.target, self.system)
         with self.original.open('rb') as stream:
             self.assertEqual(hashlib.file_digest(stream, 'sha256').hexdigest(), before)
-        self.assertEqual(self.target.stat().st_size, 512 * 1024**2)
+        self.assertEqual(self.target.stat().st_size, 448 * 1024**2)
         image.finalize_fat(self.target)
         with PyFatFS(str(self.target), read_only=True) as dst:
             boot = dst.fs.bpb_header
             self.assertEqual(boot['BPB_HiddSec'], 32768)
-            self.assertEqual(boot['BPB_TotSec32'], 1048576)
+            self.assertEqual(boot['BPB_TotSec32'], 917504)
             self.assertEqual(boot['BS_FilSysType'], b'FAT32   ')
+            prod.audit_lean_fat(dst.fs)
             self.assertEqual(dst._get_dir_entry('/KERNEL').attr, 0x21)
             self.assertEqual(dst.listdir('/device_trees/empty'), [])
             files['/SYSTEM'] = self.system.read_bytes()
@@ -77,3 +78,15 @@ class LeanFatTests(unittest.TestCase):
             self.assertEqual(set(dst.walk.files()), set(files))
             for name, data in files.items():
                 self.assertEqual(dst.readbytes(name), data, name)
+
+            # Change only the in-memory table; padding entries are not free space.
+            clusters = (917504 - dst.fs.first_data_sector) // boot['BPB_SecPerClus']
+            minimum = 64 * 1024**2 // dst.fs.bytes_per_cluster
+            dst.fs.fat[2:2+clusters] = [0] * minimum + [1] * (clusters - minimum)
+            prod.audit_lean_fat(dst.fs)
+            dst.fs.fat[2] = 1
+            with self.assertRaisesRegex(ValueError, '64 MiB'):
+                prod.audit_lean_fat(dst.fs)
+            boot['BPB_TotSec32'] -= 1
+            with self.assertRaisesRegex(ValueError, 'geometry'):
+                prod.audit_lean_fat(dst.fs)

@@ -10,7 +10,7 @@ from rocknix.image_profiles import H700_FIRMWARE_FILES
 # These are reviewed output bytes, never obtained from the image receipt.
 SYSTEM_SHA256 = "5eef48f224ac4c221a54bc2f0d77181ebe5fec479a626bbe793ccf29353e9b29"
 SIDECAR_SHA256 = "cf23d982178384e4999c6b52390bda8719218bd0390f0a6aa3ae55565e66ed28"
-PROFILE = 'h700-lean-bench-v1'
+PROFILE = 'h700-lean-bench-v2'
 
 # Only exact paths in the checksum-pinned release. Keep the ES rescue shell,
 # theme and tools until Cubby recovery can replace /usr/bin/start_es.sh.

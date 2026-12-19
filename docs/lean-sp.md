@@ -70,8 +70,14 @@ uv run rocknix/production_image.py verify --image "$IMAGE" --manifest "$IMAGE.js
 The unprovisioned example above does not enable remote management. For a
 dedicated managed bench card, include the operator public key at build time
 and omit --public during verification. The normal verifier rejects this variant.
-The 16 MiB prefix, 512 MiB FAT and 2 GiB ext4 seed total 2,576 MiB. The seed
-must grow before use. Verify actual cold boot, resize/reboot, actual panel,
+
+Both memory variants use the fixed `h700-lean-bench-v2` layout: a 16 MiB boot
+prefix, 448 MiB FAT32 and 1,536 MiB ext4 seed total **2,000 MiB raw**. Omit
+`--storage-gib`; it is for stock images only. Build and verification require
+at least 64 MiB free on FAT32 and 256 MiB available on ext4. Verify earlier
+v1 artifacts with the verifier from their originating commit.
+
+The seed must grow before use. Verify actual cold boot, resize/reboot, actual panel,
 hardware services, recovery and signed update/rollback on a spare, verified card
 before considering a production change. Never switch a live mounted boot card
 to a host reader. Full unattended early-boot recovery requires independent

@@ -91,7 +91,9 @@ def rg34xxsp_boot_config(profile, identities):
 
 # (start, count) in 512-byte sectors. Both leave the 16 MiB boot prefix intact.
 _STOCK_MBR_PARTS = ((32768, 4194304), (4227072, 65536))
-LEAN_MBR_PARTS = ((32768, 1048576), (1081344, 4194304))
+_SECTORS_PER_MIB = 1024**2 // 512
+_LEAN_FAT = (_STOCK_MBR_PARTS[0][0], 448 * _SECTORS_PER_MIB)
+LEAN_MBR_PARTS = (_LEAN_FAT, (sum(_LEAN_FAT), 1536 * _SECTORS_PER_MIB))
 
 
 def mbr_layout(source, *, generated=False, lean=False):
@@ -137,7 +139,7 @@ def grow_mbr(destination, layout, storage_sectors, *, identities, lean=False):
     storage_start = layout[3][1][0]
     if lean:
         if storage_sectors != LEAN_MBR_PARTS[1][1]:
-            raise ValueError('Compact MBR requires exactly 2 GiB of STORAGE')
+            raise ValueError('Compact MBR requires the fixed bench STORAGE extent')
         if mbr_layout(io.BytesIO(mbr))[3] != layout[3]:
             raise ValueError('Compact MBR requires the original H700 layout')
         # The pinned stock CHS geometry (4 heads, 32 sectors/track) already

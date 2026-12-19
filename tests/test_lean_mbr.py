@@ -7,6 +7,9 @@ import unittest
 from rocknix.image_profiles import generated_mbr_layout, grow_mbr, mbr_layout
 
 
+SEED_SECTORS = 3145728
+
+
 class LeanMBRTests(unittest.TestCase):
     def setUp(self):
         source = bytearray(512)
@@ -25,10 +28,10 @@ class LeanMBRTests(unittest.TestCase):
         original = bytes(self.layout[0])
         self.disk.seek(8192)
         self.disk.write(b'boot0')
-        grow_mbr(self.disk, self.layout, 4194304, identities=self.ids, lean=True)
+        grow_mbr(self.disk, self.layout, SEED_SECTORS, identities=self.ids, lean=True)
         mbr, _, _, parts = generated_mbr_layout(self.disk, lean=True)
-        self.assertEqual(parts, [(32768, 1048576), (1081344, 4194304)])
-        self.assertEqual(self.disk.seek(0, 2), (16 + 512 + 2048)*1024**2)
+        self.assertEqual(parts, [(32768, 917504), (950272, 3145728)])
+        self.assertEqual(self.disk.seek(0, 2), 2000 * 1024**2)
         self.assertEqual(mbr[:440], original[:440])
         self.assertEqual(mbr[440:444].hex(), '1234abcd')
         self.assertEqual(mbr[444:454], original[444:454])
@@ -42,7 +45,7 @@ class LeanMBRTests(unittest.TestCase):
         grow_mbr(self.disk, self.layout, 4194304, identities=self.ids)
         with self.assertRaises(ValueError):
             generated_mbr_layout(self.disk, lean=True)
-        grow_mbr(self.disk, self.layout, 4194304, identities=self.ids, lean=True)
+        grow_mbr(self.disk, self.layout, SEED_SECTORS, identities=self.ids, lean=True)
         with self.assertRaises(ValueError):
             generated_mbr_layout(self.disk)
         with self.assertRaises(ValueError):
@@ -51,19 +54,30 @@ class LeanMBRTests(unittest.TestCase):
             mbr_layout(self.disk, lean=True)
 
     def test_bad_compact_inputs_do_not_write(self):
-        for size in (4194303, 4194305):
+        for size in (SEED_SECTORS - 1, SEED_SECTORS + 1, 4194304):
             with self.subTest(size=size), self.assertRaises(ValueError):
                 grow_mbr(self.disk, self.layout, size, identities=self.ids, lean=True)
         with self.assertRaises(ValueError):
-            grow_mbr(self.disk, self.layout, 4194304,
+            grow_mbr(self.disk, self.layout, SEED_SECTORS,
                      identities={'mbr_disk_signature': '00000000'}, lean=True)
         self.layout[0][470] ^= 1
         with self.assertRaises(ValueError):
-            grow_mbr(self.disk, self.layout, 4194304, identities=self.ids, lean=True)
+            grow_mbr(self.disk, self.layout, SEED_SECTORS, identities=self.ids, lean=True)
         self.assertEqual(self.disk.seek(0, 2), 0)
 
+    def test_rejects_v1_and_same_total_with_wrong_partition_boundary(self):
+        header = bytearray(self.layout[0])
+        struct.pack_into('<I', header, 458, 1048576)  # v1: 512 MiB FAT
+        for storage_mib in (2048, 1472):
+            struct.pack_into('<II', header, 470, 1081344, storage_mib * 2048)
+            self.disk.seek(0)
+            self.disk.write(header)
+            self.disk.truncate((16 + 512 + storage_mib) * 1024**2)
+            with self.subTest(storage_mib=storage_mib), self.assertRaises(ValueError):
+                generated_mbr_layout(self.disk, lean=True)
+
     def test_compact_audit_rejects_modified_partitions_and_bad_length(self):
-        grow_mbr(self.disk, self.layout, 4194304, identities=self.ids, lean=True)
+        grow_mbr(self.disk, self.layout, SEED_SECTORS, identities=self.ids, lean=True)
         self.disk.seek(0)
         header = self.disk.read(512)
         for offset in (446, 450, 454, 458, 462, 466, 470, 474, 478, 510):
@@ -83,7 +97,7 @@ class LeanMBRTests(unittest.TestCase):
         # Even a file that exactly matches its partition table must not vary
         # the compact storage extent, unlike the ordinary generated layout.
         self.disk.seek(474)
-        self.disk.write(struct.pack('<I', 4194305))
+        self.disk.write(struct.pack('<I', SEED_SECTORS + 1))
         self.disk.truncate(length + 512)
         with self.assertRaises(ValueError):
             generated_mbr_layout(self.disk, lean=True)
