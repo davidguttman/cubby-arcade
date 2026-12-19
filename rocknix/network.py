@@ -10,6 +10,7 @@ import argparse
 import html
 import http.server
 import importlib.util
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -92,12 +93,39 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise NetworkError('unavailable')
 
 
+def local_addresses_only():
+    """Avoid a resolver timeout when even a source address is absent.
+
+    The SP can have a connected USB cable and only link-local addresses.
+    Never infer internet access from an address, or cache a negative result.
+    Unfamiliar output or an unavailable utility falls back to the HTTPS probe.
+    """
+    try:
+        lines = subprocess.check_output(['/usr/sbin/ip', '-o', 'address', 'show'],
+                                        stderr=subprocess.DEVNULL, text=True, timeout=1)
+        loopback = False
+        for line in lines.splitlines():
+            fields = line.split()
+            if len(fields) < 4 or fields[2] not in ('inet', 'inet6'):
+                return False
+            addr = ipaddress.ip_interface(fields[3]).ip
+            if addr.is_loopback:
+                loopback = True
+            elif not addr.is_link_local:
+                return False
+        return loopback
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def internet_available():
     """Check the real catalog over certificate-validated HTTPS, not NM's state.
 
     Redirects, HTML captive portals and malformed/oversized JSON are not online.
     No caller-supplied probe URL, proxy override or TLS bypass is accepted.
     """
+    if local_addresses_only():
+        return False
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with opener.open(CATALOG, timeout=8) as response:

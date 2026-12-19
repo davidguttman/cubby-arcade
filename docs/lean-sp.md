@@ -76,3 +76,42 @@ hardware services, recovery and signed update/rollback on a spare, verified card
 before considering a production change. Never switch a live mounted boot card
 to a host reader. Full unattended early-boot recovery requires independent
 card access and control of reset/power, not just a USB data or charge cable.
+
+## Timing baseline — 2026-12-19
+
+One USB-connected RG34XXSP, installed Cubby 0.69.1, no Wi-Fi. The new
+card has **not** been booted. These are three different clocks:
+
+* **Stock reboot, kernel clock.** In the first activation of essway,
+  `journalctl -b -u essway.service -o short-monotonic --no-pager` reported
+  service start at 16.16 s, Wayland at 19.29, local HTTP at 22.74, Cog
+  load start at 34.71, first-run network page loaded at 36.09,
+  POST /api/network 200 at 45.80 and POST /api/ui-ready 200 at 46.21.
+  Neither systemd startup (16.19 s) nor UI-ready measures power-button to
+  Library. Reboot-request to host observation also includes teardown and USB
+  rediscovery. Measure cold boots separately with a configured, expanded card.
+* **Warm offline first-run A/B.** Used two transient launcher units with
+  separate empty state directories bind-mounted over state in private mount
+  namespaces. Copied the installed app, kept the same rootfs, varied only
+  rocknix/network.py and restored the original launcher between runs. From
+  unit start to UI-ready: 17.87 s stock, 7.87 s with the disconnected-address
+  check. One run each. Restored sessions took ~17 s each. A connected USB
+  gadget alone must not trigger DNS waits; a potential uplink still requires
+  the real catalog HTTPS check. Do not subtract this result from cold boot.
+* **Warm Library launches, Trail Mix 0.23.4.** Used disposable onboarded state
+  with a manifest-verified game and a temporary copy of the app. In the test
+  shell only, record performance.timeOrigin + performance.now() immediately
+  before clicking the focused card. After canvas draw and two animation
+  frames, wait for the visible title, send KeyZ down/up via the normal SDK
+  mapping and require the game to leave title. Six successes at 720×480:
+  3325, 3121, 2556 ms, then 3557, 2513, 3080 ms with shelf art and trailer
+  staged. Median 3100.5 ms. No clear preload win in this small sample.
+  First draw + two frames had a 2983 ms median. These are software events,
+  not physical input latency or proof the splash has left the display.
+
+Two separate lean /usr launcher trials with the installed app took 18.82
+and 18.34 s to confirm ready, versus 17.16 and 17.18 s for restored stock.
+The smaller SYSTEM saves flash bytes, not a demonstrated boot speedup.
+For future comparisons, control for setup state, network, panel, card,
+cold/warm caches and game version. Compare repeated power-on to interactive
+Library and physical A to visible playable frame with external observation.

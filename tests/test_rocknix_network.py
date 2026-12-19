@@ -192,7 +192,8 @@ class NetworkTests(unittest.TestCase):
             response = io.BytesIO(data)
             response.status = status
             opener = type('Opener', (), {'open': lambda *_args, **_kwargs: response})()
-            with patch.object(network.urllib.request, 'build_opener', return_value=opener):
+            with patch.object(network, 'local_addresses_only', return_value=False), \
+                    patch.object(network.urllib.request, 'build_opener', return_value=opener):
                 return network.internet_available()
         self.assertFalse(probe(b'<html>Log in</html>'))
         self.assertFalse(probe(b'[]'))
