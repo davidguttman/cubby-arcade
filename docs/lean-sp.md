@@ -121,3 +121,37 @@ The smaller SYSTEM saves flash bytes, not a demonstrated boot speedup.
 For future comparisons, control for setup state, network, panel, card,
 cold/warm caches and game version. Compare repeated power-on to interactive
 Library and physical A to visible playable frame with external observation.
+
+## Second device — black RG34XXSP (LPDDR3/v2), 2026-12-19
+
+A separate disposable profile held 7 installed games and 21 cached media
+files. The isolated chroot launcher used the same installed kernel and runtime,
+with common timing hooks for stock and candidate files. We verified the test
+inputs and restoration of stock. No new image was booted.
+
+**Focus** estimates time to the Trail Mix card: add the journal interval from
+isolated service start to `GET /` to the page timer until the card is visible,
+connected to the DOM and focused after two animation frames (rAF). This is
+neither power-on time nor just UI-ready. **Input** runs from card selection
+until a simulated `KeyZ` (mapped to A) makes the game leave its loaded title
+screen. This can happen while the splash still covers the game. **Reveal**
+runs from the same selection until the probe observes splash removal. Neither
+measures physical input latency.
+
+Warm estimates in ms (n=2 per series, each metric sorted independently):
+
+* `app-only` / `W` — stock Cubby 0.69.0 and Trail Mix 0.23.4:
+  focus **6920/6937**, input **3518/3520**, reveal **3967/3973**.
+* `gate-final` / `WVSUGN` — pre-release guarded server, fast safe loader and
+  the exact Trail Mix 0.23.5 payload (`1368588`): focus **5014/5088**,
+  input **1932/1980**, reveal **2237/2276**.
+
+These distinct series cannot attribute gains to individual changes. In a
+separate `game-only` check on the unchanged stock launcher, a late `cday5` save
+took 3706 ms to leave title on 0.23.4 versus 2760 ms on the early optimized
+candidate before the version bump (n=1 each).
+
+In `gate-final`, focus took **9899 ms** with fresh caches (`VSUGN`) versus
+**5212 ms** with only the per-test Mesa and GStreamer caches from a prior
+clean disposable session (`MIVSUGN`, n=1 each). No production caches were
+transferred. Do not preserve userdata or copy customer caches.
