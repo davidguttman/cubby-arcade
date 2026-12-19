@@ -197,8 +197,9 @@ class State:
         self.media_downloads = {}
         self.media_reserved = 0
         self.media_temporaries = set()
-        self.catalog = catalog.validate_registry(yaml.safe_load(
-            (self.app / 'hosting/catalog.yaml').read_text()))
+        loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+        self.catalog = catalog.validate_registry(yaml.load(
+            (self.app / 'hosting/catalog.yaml').read_text(), Loader=loader))
         try:
             self.catalog = catalog.validate_registry(json.loads((self.data / 'catalog.json').read_text()))
         except (OSError, ValueError, TypeError):
