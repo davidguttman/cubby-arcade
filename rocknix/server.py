@@ -660,7 +660,7 @@ class Handler(assets.Handler):
             self.json_response(self.state.link.read(query.get('boot', [''])[0], after, SYSTEM_EVENT_WAIT))
             return
         if path == '/health':
-            self.json_response({'ready': True})
+            self.json_response({'ready': True, 'pid': os.getpid()})
             return
         # Skip assets.Handler.do_GET, whose library is the VM's global path.
         http.server.SimpleHTTPRequestHandler.do_GET(self)

@@ -18,6 +18,7 @@ export GSK_RENDERER=opengl
 export PATH=/opt/cubby/runtime/native/rg353v:/opt/cubby-cog-gtk4-kiosk/bin:$PATH
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 server_pid=
+checker_pid=
 session_log() {
   local message="Cubby session: $*"
   printf '%s\n' "$message" >&2
@@ -30,10 +31,12 @@ session_log() {
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ -n "$server_pid" ]]; then
-    kill "$server_pid" 2>/dev/null || true
-    wait "$server_pid" 2>/dev/null || true
-  fi
+  local pid
+  for pid in "$checker_pid" "$server_pid"; do
+    [[ -n "$pid" ]] || continue
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
   session_log "exit status=$status"
   exit "$status"
 }
@@ -69,12 +72,49 @@ fi
 session_log "Wayland ready display=$WAYLAND_DISPLAY"
 python3 -m rocknix.server &
 server_pid=$!
-for ((n=0; n<30; n++)); do
-  kill -0 "$server_pid"
-  if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1)' 2>/dev/null; then break; fi
-  sleep 1
-done
-python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1)'
+# One interpreter for all probes; connect directly without proxies or redirects.
+# Bash can interrupt wait on TERM, unlike a foreground Python command.
+python3 - "$server_pid" <<'CUBBY_HEALTH' &
+import http.client, json, os, signal, sys, time
+
+pid = int(sys.argv[1])
+
+def check_server():
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        sys.exit('Cubby server exited before HTTP readiness')
+
+# A socket timeout alone resets on each read, so also bound the whole wait.
+signal.signal(signal.SIGALRM, lambda *_: sys.exit('HTTP readiness timed out after 30 seconds'))
+signal.alarm(30)
+while True:
+    check_server()
+    conn = http.client.HTTPConnection('127.0.0.1', 8080, timeout=1)
+    try:
+        conn.request('GET', '/health')
+        with conn.getresponse() as response:
+            if response.status == 200:
+                # Don't accept a valid prefix of an oversized or truncated reply.
+                body = response.read(1025)
+                length = int(response.getheader('Content-Length', len(body)))
+                data = json.loads(body) if len(body) == length <= 1024 else None
+                # A previous server might still own the port while ours starts.
+                if (isinstance(data, dict) and data.get('ready') is True
+                        and type(data.get('pid')) is int and data['pid'] == pid):
+                    break
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        pass
+    finally:
+        conn.close()
+    time.sleep(.05)
+check_server()
+CUBBY_HEALTH
+checker_pid=$!
+checker_status=0
+wait "$checker_pid" || checker_status=$?
+checker_pid=
+if (( checker_status != 0 )); then exit "$checker_status"; fi
 session_log 'HTTP ready'
 # Do not force software graphics or disable WebKit sandboxing. A failure returns
 # to the ROCKNIX launcher through the outer bounded restart/fallback wrapper.
