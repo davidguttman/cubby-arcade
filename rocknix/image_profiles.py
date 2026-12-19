@@ -1,5 +1,6 @@
 """Explicit pinned firmware profiles; no probing/fallback between partition formats."""
 import hashlib
+import io
 import re
 import struct
 
@@ -88,19 +89,27 @@ def rg34xxsp_boot_config(profile, identities):
     return text
 
 
-def mbr_layout(source, *, generated=False):
+# (start, count) in 512-byte sectors. Both leave the 16 MiB boot prefix intact.
+_STOCK_MBR_PARTS = ((32768, 4194304), (4227072, 65536))
+LEAN_MBR_PARTS = ((32768, 1048576), (1081344, 4194304))
+
+
+def mbr_layout(source, *, generated=False, lean=False):
+    if lean and not generated:
+        raise ValueError('Compact MBR geometry is only valid for generated images')
     source.seek(0)
     mbr = bytearray(source.read(512))
     if len(mbr) != 512 or mbr[510:] != b'\x55\xaa':
         raise ValueError('Expected pinned H700 MBR image')
     parts = []
-    for index, (flag, kind, start, count) in enumerate(((0x80, 0x0c, 32768, 4194304),
-                                                     (0, 0x83, 4227072, 65536))):
+    expected = LEAN_MBR_PARTS if lean else _STOCK_MBR_PARTS
+    for index, (flag, kind) in enumerate(((0x80, 0x0c), (0, 0x83))):
+        start, count = expected[index]
         entry = mbr[446+16*index:462+16*index]
         actual_start, actual_count = struct.unpack_from('<II', entry, 8)
+        variable_storage = generated and not lean and index == 1
         if (entry[0] != flag or entry[4] != kind or actual_start != start
-                or (not generated and actual_count != count)
-                or (generated and index == 0 and actual_count != count)):
+                or (not variable_storage and actual_count != count)):
             raise ValueError('Unexpected H700 MBR partition geometry')
         parts.append((actual_start, actual_count))
     if any(mbr[478:510]):
@@ -114,21 +123,32 @@ def mbr_layout(source, *, generated=False):
     return mbr, None, None, parts
 
 
-def generated_mbr_layout(source):
-    return mbr_layout(source, generated=True)
+def generated_mbr_layout(source, *, lean=False):
+    return mbr_layout(source, generated=True, lean=lean)
 
 
-def grow_mbr(destination, layout, storage_sectors, *, identities):
+def grow_mbr(destination, layout, storage_sectors, *, identities, lean=False):
     if not 65536 <= storage_sectors <= 64*1024**3//512:
         raise ValueError('Invalid STORAGE extent')
     signature = identities.get('mbr_disk_signature', '')
     if not re.fullmatch('[a-f0-9]{8}', signature) or signature == '00000000':
         raise ValueError('Invalid MBR disk signature')
     mbr = bytearray(layout[0])
+    storage_start = layout[3][1][0]
+    if lean:
+        if storage_sectors != LEAN_MBR_PARTS[1][1]:
+            raise ValueError('Compact MBR requires exactly 2 GiB of STORAGE')
+        if mbr_layout(io.BytesIO(mbr))[3] != layout[3]:
+            raise ValueError('Compact MBR requires the original H700 layout')
+        # The pinned stock CHS geometry (4 heads, 32 sectors/track) already
+        # saturates at 64 MiB. Only the LBA fields change beyond that point.
+        storage_start = LEAN_MBR_PARTS[1][0]
+        struct.pack_into('<I', mbr, 458, LEAN_MBR_PARTS[0][1])
+        struct.pack_into('<I', mbr, 470, storage_start)
     mbr[440:444] = bytes.fromhex(signature)
     struct.pack_into('<I', mbr, 474, storage_sectors)
     destination.seek(0); destination.write(mbr)
-    destination.truncate((layout[3][1][0]+storage_sectors)*512)
+    destination.truncate((storage_start+storage_sectors)*512)
 
 
 def audit_boot_prefix(source, profile):

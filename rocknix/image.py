@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 from rocknix.device_profile import (media_identities, rewrite_boot_labels,
     rg353v_wifi_profile, fdt_properties, WIFI_PROFILE)
 from rocknix.image_profiles import (image_profile, profile_from_plan, validate_rg34xxsp_boot,
-    mbr_layout, generated_mbr_layout, grow_mbr, audit_boot_prefix)
+    mbr_layout, generated_mbr_layout, grow_mbr, audit_boot_prefix, LEAN_MBR_PARTS)
 ROCKNIX_SHA256 = 'b573c9656d85bca5fa1aba038aac6cfabd92345d28a55cd74725cc98c618c775'
 ROOTFS_SHA256 = 'e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92'
 BASE_BOOT_HOOK = '''#!/bin/sh
@@ -444,7 +444,8 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
           progress=None, update_feed: str | None = None, update_key: Path | None = None,
           wifi_profile: str = WIFI_PROFILE, disable_updates: bool = False,
           production_plan: dict | None = None, management_keys: bytes | None = None,
-          model: str = 'rg353v', memory: str | None = None, panel: str | None = None) -> Path:
+          model: str = 'rg353v', memory: str | None = None, panel: str | None = None,
+          lean_system_path: Path | None = None) -> Path:
     profile = image_profile(model, memory, panel)
     if production_plan and profile_from_plan(production_plan) != profile:
         raise ValueError('Production plan and selected model differ')
@@ -460,7 +461,15 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
     report = progress or (lambda message: print(message, flush=True))
     if os.geteuid() != 0:
         raise ValueError('Run in a root-mapped user namespace: unshare --map-auto --map-root-user uv run rocknix/image.py ...')
-    if not 4 <= storage_gib <= 64:
+    lean = lean_system_path is not None
+    if lean:
+        from rocknix import lean_system
+        from rocknix.lean_fat import compact_fat
+        if (profile['id'] != 'rg34xxsp' or storage_gib != 2 or not production_plan
+                or production_plan.get('system_profile') != lean_system.PROFILE):
+            raise ValueError('Lean SYSTEM requires a compact RG34XXSP bench plan')
+        lean_system.check_system(lean_system_path)
+    elif not 4 <= storage_gib <= 64:
         raise ValueError('STORAGE size must be between 4 and 64 GiB')
     verify(upstream, profile['rocknix_sha256'])
     verify(rootfs, ROOTFS_SHA256)
@@ -495,6 +504,10 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
         storage = temporary / 'storage'
         storage.mkdir()
         extract_storage(original_storage, storage)
+        if lean:
+            report('Building compact FAT with pinned lean SYSTEM...')
+            original_fat, fat = fat, temporary / 'bench.fat'
+            compact_fat(original_fat, fat, lean_system_path)
         with PyFatFS(str(fat)) as flash:
             replace_fat_file(flash, '/EXTLINUX/extlinux.conf', rewrite_boot_labels(
                 flash.readtext('/EXTLINUX/extlinux.conf'), identities).encode('utf-8'))
@@ -590,6 +603,7 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
             'rocknix_release': '20261101', 'rocknix_sha256': profile['rocknix_sha256'],
             'model': profile['model'], 'partition_format': profile['format'],
             **({'memory':profile['memory'], 'panel':profile['panel']} if profile['id'] == 'rg34xxsp' else {}),
+            **({'system_profile': lean_system.PROFILE} if lean else {}),
             'wpe_rootfs_sha256': ROOTFS_SHA256,
             **source_provenance(source_root, source_info),
             'hardware_validated': False,
@@ -608,12 +622,14 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int = 6,
             audit_partitions(fat, storage_image, release_id, production_plan)
         # Preserve prefix including stock bootloader and FAT partition start.
         final_raw = temporary / 'cubby.img'
-        copy_range(raw, final_raw, 0, second[0] * 512)
+        if lean:
+            first, second = LEAN_MBR_PARTS
+        copy_range(raw, final_raw, 0, (first if lean else second)[0] * 512)
         with final_raw.open('r+b') as destination:
             if profile['format'] == 'gpt':
                 grow_gpt(destination, layout, size // 512, identities=identities)
             else:
-                grow_mbr(destination, layout, size // 512, identities=identities)
+                grow_mbr(destination, layout, size // 512, identities=identities, lean=lean)
             destination.seek(first[0] * 512)
             with fat.open('rb') as source:
                 shutil.copyfileobj(source, destination, 8 * 1024 * 1024)

@@ -23,7 +23,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from rocknix import image
+from rocknix import image, lean_system
 from rocknix.boot_splash import payload
 from rocknix.device.management import valid_keys
 from rocknix.device.identity import new_identity, validate_identity
@@ -80,7 +80,29 @@ def validate_updater(root):
             thread.join(timeout=6)
 
 
-def source_plan(root, expected_version=None, *, model='rg353v', memory=None, panel=None):
+def firmware_pins(lean_bench):
+    if not lean_bench:
+        return H700_FIRMWARE_FILES
+    return {**H700_FIRMWARE_FILES, 'SYSTEM': lean_system.SYSTEM_SHA256,
+            'SYSTEM.MD5': lean_system.SIDECAR_SHA256}
+
+
+def validate_system_profile(plan, *, lean_bench):
+    # The verifier's caller, not a supplied receipt, opts in to non-stock firmware.
+    if not lean_bench:
+        if 'system_profile' in plan:
+            raise ValueError('Unexpected system profile; refusing bench image as stock')
+        return
+    if (plan.get('model') != 'RG34XXSP' or plan.get('system_profile') != lean_system.PROFILE
+            or plan.get('hardware_validated') is not False
+            or any(plan['flash_files'].get(k) != v for k,v in firmware_pins(True).items())):
+        raise ValueError('Missing or invalid lean bench firmware pins')
+
+
+def source_plan(root, expected_version=None, *, model='rg353v', memory=None, panel=None,
+                lean_bench=False):
+    if lean_bench and model != 'rg34xxsp':
+        raise ValueError('Lean bench profile requires RG34XXSP')
     profile = image.image_profile(model, memory, panel)
     root = Path(root)
     info = image.source_provenance(root)
@@ -132,7 +154,7 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None, pan
         flash.update({'post-sysroot.sh':digest(image.boot_hook(profile).encode()),
                       'dtb.img':profile['dtb_sha256'],
                       profile['dtb'].lstrip('/'):profile['dtb_sha256'],
-                      **H700_FIRMWARE_FILES})
+                      **firmware_pins(lean_bench)})
         if profile['overlay']:
             flash[profile['overlay'].lstrip('/')] = DDR3_OVERLAY_SHA256
     identity = image.image_update_identity({'version': version, **info})
@@ -156,6 +178,8 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None, pan
         # just an updater executable with an unconfigured UI.
         plan['storage_files']['cubby/updater/config.json'] = digest(json.dumps(
             {'feed':image.DEFAULT_UPDATE_FEED, 'public_key':'release-key.pem'}, sort_keys=True).encode())
+    if lean_bench:
+        plan['system_profile'] = lean_system.PROFILE
     return plan
 
 
@@ -229,6 +253,8 @@ def image_name(plan):
     suffix = '-device-' + plan['device_cid'][:12] if plan.get('device_cid') else ''
     profile = profile_from_plan(plan)
     model = profile['model'] + ('-'+profile['memory'].upper()+'-'+profile['panel'].upper() if profile['id'] == 'rg34xxsp' else '')
+    if plan.get('system_profile') == lean_system.PROFILE:
+        model += '-LEAN-BENCH'
     return f"Cubby-Arcade-{model}-v{plan['version']}-{plan['source_commit'][:12]}{suffix}.img.gz"
 
 
@@ -269,15 +295,20 @@ def check_hash(actual, expected, name):
         raise ValueError('Packaged file does not match production manifest: '+name)
 
 
-def audit_rg34xxsp_flash(flash, profile):
+def audit_rg34xxsp_flash(flash, profile, *, lean_bench=False):
     image.validate_rg34xxsp_boot(profile, flash.readbytes('/dtb.img'),
         flash.readbytes(profile['overlay']) if profile['overlay'] else None,
         flash.readtext('/EXTLINUX/extlinux.conf'))
     # Mandatory pins do not disappear when a receipt omits an inventory entry.
-    for name, expected in H700_FIRMWARE_FILES.items():
+    for name, expected in firmware_pins(lean_bench).items():
         with flash.openbin('/'+name) as stream:
             if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                 raise ValueError('Unexpected pinned RG34XXSP firmware: '+name)
+
+
+def validate_lean_storage(root_entries):
+    if not stat.S_ISREG(root_entries.get('.please_resize_me', 0)):
+        raise ValueError('Missing compact STORAGE resize marker')
 
 
 def audit_partitions(fat, storage, release_id, plan, *, public=False):
@@ -295,7 +326,7 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                     raise ValueError('Packaged file does not match production manifest: '+name)
         if profile['id'] == 'rg34xxsp':
-            audit_rg34xxsp_flash(flash, profile)
+            audit_rg34xxsp_flash(flash, profile, lean_bench=plan.get('system_profile') == lean_system.PROFILE)
     def entries(name):
         result = subprocess.run(['debugfs', '-R', 'ls -p '+name, str(storage)],
                                 capture_output=True, text=True, check=True)
@@ -314,6 +345,8 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 found[fields[5]] = int(fields[2], 8)
         return found
     image.validate_customer_contents(entries)
+    if plan.get('system_profile') == lean_system.PROFILE:
+        validate_lean_storage(entries('/'))
     if not stat.S_ISLNK(entries('/cubby').get('current', 0)):
         raise ValueError('Missing active current release symlink')
     result = subprocess.run(['debugfs', '-R', 'stat /cubby/current', str(storage)],
@@ -371,7 +404,8 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
             if not destination.is_file():
                 raise ValueError('Missing actual build provenance')
             provenance = json.loads(destination.read_text())
-            if (provenance.get('media_identities') != plan['media_identities']
+            if (provenance.get('system_profile') != plan.get('system_profile')
+                    or provenance.get('media_identities') != plan['media_identities']
                     or provenance.get('product_version') != plan['version']
                     or provenance.get('source_commit') != plan['source_commit']):
                 raise ValueError('Actual build provenance differs from receipt')
@@ -401,11 +435,18 @@ def validate_stock_memory(model, memory, stock_boot_prefix):
 
 
 def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_version=None,
-          management_key=None, storage_gib=6, device_cid=None, model='rg353v', memory=None,
-          panel=None, stock_boot_prefix=None):
+          management_key=None, storage_gib=None, device_cid=None, model='rg353v', memory=None,
+          panel=None, stock_boot_prefix=None, lean_system_path=None):
+    lean = lean_system_path is not None
+    if storage_gib is None:
+        storage_gib = 2 if lean else 6
+    if lean:
+        if storage_gib != 2:
+            raise ValueError('Lean bench profile requires 2 GiB of initial storage')
+        lean_system.check_system(lean_system_path)
     evidence = validate_stock_memory(model, memory, stock_boot_prefix)
     root = Path(source_root)
-    plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel)
+    plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel, lean_bench=lean)
     original_plan = json.loads(json.dumps(plan))
     if evidence is not None:
         plan['stock_boot0'] = evidence
@@ -425,19 +466,20 @@ def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_vers
         raise ValueError('Refusing existing production manifest')
     image.build(Path(upstream), Path(rootfs), destination, storage_gib,
                 source_root=root, source_info={k:plan[k] for k in ('source_commit','source_dirty')},
-                production_plan=plan, management_keys=keys, model=model, memory=memory, panel=panel)
+                production_plan=plan, management_keys=keys, model=model, memory=memory, panel=panel,
+                lean_system_path=lean_system_path)
     with destination.open('rb') as stream:
         plan['image'] = {'filename':destination.name, 'size':destination.stat().st_size,
                          'sha256':hashlib.file_digest(stream,'sha256').hexdigest()}
     # Rechecking catches tracked edits made while constructing the image.
-    if source_plan(root, expected_version, model=model, memory=memory, panel=panel) != original_plan:
+    if source_plan(root, expected_version, model=model, memory=memory, panel=panel, lean_bench=lean) != original_plan:
         raise ValueError('Source changed during production image build; do not distribute image')
     with sidecar.open('x') as stream:
         json.dump(plan, stream, indent=2); stream.write('\n')
     return destination
 
 
-def verify(artifact, manifest, *, expected_version, expected_commit=None, public=False):
+def verify(artifact, manifest, *, expected_version, expected_commit=None, public=False, lean_bench=False):
     """Verify compressed bytes AND filesystems against a selected release manifest.
 
     The manifest is a local build receipt, not a cryptographic signature. Obtain
@@ -448,6 +490,7 @@ def verify(artifact, manifest, *, expected_version, expected_commit=None, public
     if artifact.is_symlink() or not artifact.is_file() or manifest.is_symlink():
         raise ValueError('Expected regular image and manifest files')
     plan = json.loads(manifest.read_text())
+    validate_system_profile(plan, lean_bench=lean_bench)
     validate_binding(plan, public=public)
     if 'media_identities' not in plan:
         raise ValueError('Image lacks audited media identities; rebuild required')
@@ -471,7 +514,7 @@ def verify(artifact, manifest, *, expected_version, expected_commit=None, public
             if profile['format'] == 'gpt':
                 layout = image.generated_gpt_layout(stream)
             else:
-                layout = image.generated_mbr_layout(stream)
+                layout = image.generated_mbr_layout(stream, lean=lean_bench)
                 image.audit_boot_prefix(stream, profile)
         if profile['format'] == 'gpt':
             audit_gpt_identities(layout, plan)
@@ -495,9 +538,10 @@ if __name__ == '__main__':
         parser.add_argument('--expect-version',required=True)
         parser.add_argument('--expect-commit')
         parser.add_argument('--public', action='store_true', help='Reject provisioned device credentials')
+        parser.add_argument('--lean-bench', action='store_true', help='Require the pinned compact bench profile, not stock')
         args=parser.parse_args()
         print(json.dumps(verify(args.image,args.manifest,expected_version=args.expect_version,
-                               expected_commit=args.expect_commit,public=args.public),indent=2))
+                               expected_commit=args.expect_commit,public=args.public,lean_bench=args.lean_bench),indent=2))
         sys.exit(0)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rocknix', type=Path, required=True)
@@ -505,7 +549,8 @@ if __name__ == '__main__':
     parser.add_argument('--output-directory', type=Path, required=True)
     parser.add_argument('--expect-version', required=True)
     parser.add_argument('--management-public-key', type=Path)
-    parser.add_argument('--storage-gib', type=int, default=6)
+    parser.add_argument('--storage-gib', type=int, help='Default: 6 GiB for stock; fixed at 2 GiB for lean bench')
+    parser.add_argument('--lean-system', type=Path, help='Opt in to the RG34XXSP bench layout; requires pinned lean SYSTEM')
     parser.add_argument('--model', choices=['rg353v', 'rg34xxsp'], default='rg353v')
     parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--stock-boot-prefix', type=Path, help='Saved working stock boot0 prefix; required for RG34XXSP')
@@ -515,4 +560,5 @@ if __name__ == '__main__':
     print(build(args.rocknix.resolve(), args.rootfs.resolve(), args.output_directory.absolute(),
                 expected_version=args.expect_version, management_key=args.management_public_key,
                 storage_gib=args.storage_gib, device_cid=args.device_cid,
-                model=args.model, memory=args.memory, panel=args.panel, stock_boot_prefix=args.stock_boot_prefix))
+                model=args.model, memory=args.memory, panel=args.panel, stock_boot_prefix=args.stock_boot_prefix,
+                lean_system_path=args.lean_system))

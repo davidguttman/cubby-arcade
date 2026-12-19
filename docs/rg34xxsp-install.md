@@ -1,5 +1,7 @@
 # Cubby Arcade on Anbernic RG34XXSP
 
+See also the [opt-in lean bench profile](lean-sp.md) for isolated USB trials and compact test images.
+
 The **RG34XXSP** has a 720×480 panel. Memory revisions must be checked on the
 actual unit. Its ROCKNIX device-tree
 identity is `Anbernic RG34XX-SP`. It is not the RG-SP, RG35XXSP, or RG353V.
