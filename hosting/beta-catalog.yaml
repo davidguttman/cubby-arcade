@@ -59,7 +59,7 @@
   kind: game
   added: "2026-12-18"
   web_url: https://ruby-june-museum.cubbyarcade.com/
-  tagline: A birthday tour of Ruby's museum, eight rooms, a few seconds each.
+  tagline: Race through 88 rooms in 11 wings of Ruby’s museum, then blow out the birthday candles.
   title: The Museum of Ruby June
   manifest_url: https://ruby-june-museum.cubbyarcade.com/arcade/manifest.json
   artwork: https://ruby-june-museum.cubbyarcade.com/discovery/cover.png
@@ -76,7 +76,7 @@
       sha256: 41a3a0afc37ea76e86f9db11864b818b8a60bce1fc471f4737b21b427e8f0bf0
       source_sha256: 5d231b58be39ad50c0f53d1271b95ed82ffd0e93dc2ca4ae8da375ffcd60600a
     attract:
-      url: https://media.publit.io/file/cubby-ruby-june-museum-attract360-cb91aa7901e6.webm
-      size: 989728
-      sha256: cb91aa7901e6c603a247f69ea5500b59d380f4d6244ec7de921d1e20ccd00f63
-      source_sha256: be46d31084506dc9bd7cdc507f1016c434eeb39cac8ef4fd66b2b672bb50e6df
+      url: https://media.publit.io/file/cubby-ruby-june-museum-attract360-5804be6d4cbe.webm
+      size: 1706292
+      sha256: 5804be6d4cbec4d9524c492dc6b1ca6120d0dd113e555070bd569e0b44adacf3
+      source_sha256: 4ebce609983c3a174c6049b11adb9f8b7c52761699179952858ce533342e6b9c
