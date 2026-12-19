@@ -19,6 +19,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def handle_one_request(self):
+        # Launch checks, range handling and the stdlib can translate the same
+        # URL. Reuse even a miss, but never across requests on a connection.
+        self._game_assets = {}
+        super().handle_one_request()
+
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
@@ -95,24 +101,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             outputfile.write(chunk)
             remaining -= len(chunk)
 
-    def translate_path(self, path):
-        path = unquote(urlsplit(path).path)
-        if path.startswith('/games/'):
-            parts = path.split('/')
-            game_id, relative = parts[2], '/'.join(parts[3:])
+    def game_asset(self, root, raw):
+        resolved = getattr(self, '_game_assets', {})
+        if (root, raw) not in resolved:
             try:
-                packages.safe_path(relative)
-                entry = next(g for g in packages.library(GAMES) if g['id'] == game_id)
-                release = (GAMES / entry['id'] / 'current').resolve(strict=True)
-                manifest = packages.validate_manifest(json.loads((release / 'manifest.json').read_text()))
-                if relative not in manifest['files']:
-                    raise ValueError('Not a package asset')
-                target = (release / relative).resolve(strict=True)
-                if not target.is_relative_to(release):
-                    raise ValueError('Invalid path')
-                return str(target)
-            except (ValueError, OSError, StopIteration, KeyError, TypeError):
-                return str(ROOT / '.missing-game-asset')
+                if not raw.startswith('/games/') or re.search('%2f|%5c', raw, re.I):
+                    raise ValueError('Invalid game URL')
+                _, _, key, relative = unquote(raw, errors='strict').split('/', 3)
+                resolved[root, raw] = packages.game_asset(root, key, relative)
+            except (ValueError, OSError, KeyError, TypeError, RuntimeError):
+                resolved[root, raw] = (None, None)
+        return resolved[root, raw]
+
+    def translate_path(self, path):
+        raw = urlsplit(path).path
+        path = unquote(raw)
+        if path.startswith('/games/'):
+            target, _ = self.game_asset(GAMES, raw)
+            return str(target or ROOT / '.missing-game-asset')
         if path in {'/', '/play', '/play/'}:
             path = '/runtime/index.html'
         if path not in {'/runtime/index.html', '/runtime/core/input.js',

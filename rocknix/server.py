@@ -476,7 +476,8 @@ class Handler(assets.Handler):
         self.wfile.write(content)
 
     def translate_path(self, path):
-        path = unquote(urlsplit(path).path)
+        raw = urlsplit(path).path
+        path = unquote(raw)
         if path.startswith('/media/'):
             resolved = getattr(self, '_media_paths', {})
             if path in resolved:
@@ -491,23 +492,13 @@ class Handler(assets.Handler):
         if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js'}:
             return str(self.state.app / 'rocknix/adult' / path.rsplit('/', 1)[1])
         if path.startswith('/games/'):
-            try:
-                _, _, game_id, relative = path.split('/', 3)
-                packages.safe_path(relative)
-                entry = next(item for item in packages.library(self.state.games) if item['id'] == game_id)
-                release = (self.state.games / entry['id'] / 'current').resolve(strict=True)
-                manifest = packages.validate_manifest(json.loads((release / 'manifest.json').read_text()))
-                target = (release / relative).resolve(strict=True)
-                if relative not in manifest['files'] or not target.is_relative_to(release):
-                    raise ValueError('Not a package asset')
-                return str(target)
-            except (OSError, ValueError, KeyError, StopIteration, TypeError):
-                return str(self.state.app / '.missing-runtime-asset')
+            target, _ = self.game_asset(self.state.games, raw)
+            return str(target or self.state.app / '.missing-runtime-asset')
         if path in {'/rocknix/bridge.js', '/rocknix/gamepad.js'}:
             return str(self.state.app / path.lstrip('/'))
         # Reuse the VM server's explicit shared-core allowlist, never expose
         # arbitrary app files or Python implementation source.
-        result = Path(super().translate_path(path))
+        result = Path(super().translate_path(raw))
         try:
             relative = result.relative_to(assets.ROOT)
         except ValueError:
@@ -531,7 +522,8 @@ class Handler(assets.Handler):
         # non-range path. Resolve/download only once per HTTP request, including
         # failures; reset for the next keep-alive request.
         self._media_paths = {}
-        path = unquote(urlsplit(self.path).path)
+        raw = urlsplit(self.path).path
+        path = unquote(raw)
         if path == '/runtime/core/preferences.js':
             # Both the hub and delivered game pages load this host module. Keep
             # the profile ahead of module initialization without modifying any
@@ -588,9 +580,8 @@ class Handler(assets.Handler):
             return io.BytesIO(content)
         if self.command == 'GET' and path.startswith('/games/'):
             with self.state.lock:
-                entry = next((item for item in packages.library(self.state.games)
-                              if item['entrypoint'] == path), None)
-                if entry and not self.state.fresh.check_game():
+                _, launch = self.game_asset(self.state.games, raw)
+                if launch and not self.state.fresh.check_game():
                     # The web process died under this game and Cog is loading it again: back to the hub, as a crash always was.
                     self.send_response(303)
                     self.send_header('Location', '/')
@@ -598,13 +589,13 @@ class Handler(assets.Handler):
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return None
-                if entry:
+                if launch:
                     # A background download doesn't touch what's running: only unpacking
                     # a legacy ZIP and network changes hold a launch back.
                     if self.state.unpacking or self.state.network_busy:
                         self.send_error(409, 'Package operation in progress')
                         return None
-                    self.state.active_game = entry['id']
+                    self.state.active_game = launch
         return super().send_head()
 
     def do_HEAD(self):

@@ -5,12 +5,13 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import tempfile
 import zipfile
 if __package__:
-    from .file_manifest import validate_companion
+    from .file_manifest import MAX_MANIFEST, no_symlinks, validate_companion
 else:  # Legacy device CLI executes packages.py directly.
-    from file_manifest import validate_companion
+    from file_manifest import MAX_MANIFEST, no_symlinks, validate_companion
 
 GAMES = Path('/var/lib/handheld/games')
 MAX_BYTES = 128 * 1024 * 1024
@@ -118,25 +119,54 @@ def install(package, root=GAMES, key=None):
         return manifest
 
 
+def current_release(root, key):
+    # Validate the install key before using it as a directory. Only 'current'
+    # may point elsewhere, and only to a release belonging to this exact key.
+    game_id = game_of(key)
+    root = Path(root)
+    if root.is_symlink():
+        raise ValueError('Symlinked games directory')
+    game = root.resolve(strict=True) / key
+    release = (game / 'current').resolve(strict=True)
+    if release.parent != game / 'releases':
+        raise ValueError('Invalid release path')
+    inventory = release / 'manifest.json'
+    info = inventory.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_MANIFEST:
+        raise ValueError('Invalid installed manifest')
+    manifest = validate_manifest(json.loads(inventory.read_text()))
+    if manifest['id'] != game_id or manifest['version'] != release.name:
+        raise ValueError('Release identity mismatch')
+    return release, manifest
+
+
+def game_asset(root, key, relative):
+    """Return the declared file and, only for an entrypoint, the key it launches."""
+    safe_path(relative)
+    release, manifest = current_release(root, key)
+    if relative not in manifest['files']:
+        raise ValueError('Not a package asset')
+    target = release / relative
+    no_symlinks(release, target)
+    if not target.is_file():
+        raise ValueError('Not a package file')
+    return target, key if relative == manifest['entrypoint'] else None
+
+
 def library(root=GAMES):
     result = []
     for game in sorted(Path(root).glob('*/current')):
         try:
-            release = game.resolve(strict=True)
-            if not release.is_relative_to((game.parent / 'releases').resolve()):
-                continue
-            manifest = validate_manifest(json.loads((release / 'manifest.json').read_text()))
             # id is what this Cubby calls the install; game is the game's own id.
             key = game.parent.name
-            if manifest['id'] != game_of(key):
-                continue
+            _, manifest = current_release(root, key)
             base = '/games/' + key + '/'
             result.append({'id': key, 'game': manifest['id']} | {k: manifest[k] for k in ('version', 'runtime')} | {
                 'entrypoint': base + manifest['entrypoint'],
                 'artwork': base + manifest['artwork'],
                 **({'companion': manifest['companion']} if 'companion' in manifest else {}),
                 **({'attract': base + manifest['attract']} if 'attract' in manifest else {})})
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError):
             continue
     return result
 
