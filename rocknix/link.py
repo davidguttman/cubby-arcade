@@ -6,7 +6,6 @@ cannot read an introduction; `runtime/core/link.js` in the page decides
 everything and tells this what to carry. It outlives page changes, so a
 connection stays up while the child moves between the hub and games.
 """
-import asyncio
 import importlib.util
 import json
 import re
@@ -152,6 +151,7 @@ class Link:
         if not self.has_rtc:
             job.close()
             raise RuntimeError('Link unavailable')
+        import asyncio
         with self.changed:
             if self.loop is None:
                 self.rtc = self.load_rtc()

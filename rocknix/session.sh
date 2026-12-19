@@ -16,18 +16,15 @@ export GSK_RENDERER=opengl
 # App releases carry their own Cog launcher (rocknix/build-bundled-cog.sh).
 # Its library and GTK4 module still come from the pinned runtime.
 export PATH=/opt/cubby/runtime/native/rg353v:/opt/cubby-cog-gtk4-kiosk/bin:$PATH
-mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 server_pid=
 checker_pid=
+log_ready=
 session_log() {
   local message="Cubby session: $*"
   printf '%s\n' "$message" >&2
+  [[ -n $log_ready ]] || return 0
   { printf '%(%Y-%m-%dT%H:%M:%S%z)T %s\n' -1 "$message" >> "$HOME/session.log"; } 2>/dev/null || true
 }
-# Only this session's small event log is persisted; ordinary process output
-# remains in the journal. Never let a full/read-only log volume block startup.
-{ [ ! -f "$HOME/session.log" ] || mv -fT "$HOME/session.log" "$HOME/session.previous.log"; } 2>/dev/null || true
-{ [ -d "$HOME/session.log" ] || : > "$HOME/session.log"; } 2>/dev/null || true
 cleanup() {
   local status=$?
   trap - EXIT
@@ -60,6 +57,36 @@ wayland_ready() {
   done
   return 1
 }
+server_args=()
+start_server() {
+  python3 "${server_args[@]}" -m rocknix.server &
+  server_pid=$!
+}
+network_ready() {
+  [[ -f /run/cubby-network/ready && -S /run/cubby-network/socket ]]
+}
+if [[ ${CUBBY_IMPORT_GATE:-} == 1 ]]; then
+  # Only imports may overlap the helper's factory reset. Skip HOME's user site;
+  # the server also waits for the wrapper's approval before constructing State.
+  server_args=(-s)
+  for ((n=0; n<50; n++)); do
+    # Probe without exporting a display that could disappear during reset.
+    if [[ -z $server_pid ]] && (wayland_ready); then start_server; fi
+    network_ready && break
+    [[ -z $server_pid ]] || kill -0 "$server_pid"
+    sleep .1
+  done
+  if ! network_ready; then
+    session_log 'Network helper readiness timed out'
+    exit 1
+  fi
+fi
+mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+# Only this session's small event log is persisted; ordinary process output
+# remains in the journal. Never let a full/read-only log volume block startup.
+{ [ ! -f "$HOME/session.log" ] || mv -fT "$HOME/session.log" "$HOME/session.previous.log"; } 2>/dev/null || true
+{ [ -d "$HOME/session.log" ] || : > "$HOME/session.log"; } 2>/dev/null || true
+log_ready=1
 session_log "waiting for Wayland display=${WAYLAND_DISPLAY:-auto}"
 for ((n=0; n<300; n++)); do
   if wayland_ready; then break; fi
@@ -70,8 +97,7 @@ if ! wayland_ready; then
   exit 1
 fi
 session_log "Wayland ready display=$WAYLAND_DISPLAY"
-python3 -m rocknix.server &
-server_pid=$!
+if [[ -z $server_pid ]]; then start_server; fi
 # One interpreter for all probes; connect directly without proxies or redirects.
 # Bash can interrupt wait on TERM, unlike a foreground Python command.
 python3 - "$server_pid" <<'CUBBY_HEALTH' &

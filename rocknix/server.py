@@ -1071,6 +1071,16 @@ def watch_for_updates(state, wait=time.sleep):
 
 
 if __name__ == '__main__':
+    # The native helper binds only after factory reset. Imports can run earlier,
+    # but even reading cached state must wait for the wrapper's liveness check.
+    if os.environ.get('CUBBY_IMPORT_GATE') == '1':
+        deadline = time.monotonic() + 5
+        helper = Path(network.SOCKET)
+        ready = helper.with_name('ready')
+        while not (ready.is_file() and helper.is_socket()):
+            if time.monotonic() >= deadline:
+                sys.exit('Network helper readiness timed out')
+            time.sleep(.05)
     state = State(Path(__file__).resolve().parents[1],
                   Path(os.environ.get('CUBBY_STATE', '/var/lib/handheld')),
                   network_adapter=network.HostClient())

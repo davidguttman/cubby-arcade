@@ -85,7 +85,7 @@ mount --bind "$RELEASE/app" "$ROOT/opt/cubby"
 rm -f "$ROOT/etc/resolv.conf"
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf"
 # Keep NetworkManager and its D-Bus outside the browser's chroot. The client
-# receives only a private UNIX socket, never the system bus or host /etc.
+# receives only a private UNIX socket and readiness file, never the system bus or host /etc.
 NETWORK_DIR=$(mktemp -d /run/cubby-network.XXXXXX)
 network_pid=
 browser_pid=
@@ -94,24 +94,31 @@ cleanup() {
   [ -z "$network_pid" ] || kill "$network_pid" 2>/dev/null || true
   [ -z "$browser_pid" ] || wait "$browser_pid" 2>/dev/null || true
   [ -z "$network_pid" ] || wait "$network_pid" 2>/dev/null || true
-  rm -f "$NETWORK_DIR/socket"
+  rm -f "$NETWORK_DIR/ready" "$NETWORK_DIR/socket"
   rmdir "$NETWORK_DIR"
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
+# Mount this session's empty directory before the helper can bind its socket.
+mount --bind "$NETWORK_DIR" "$ROOT/run/cubby-network"
+if [ -S /run/cubby-updater/socket ]; then
+  mount --bind /run/cubby-updater "$ROOT/run/cubby-updater"
+fi
 /usr/bin/python3 "$RELEASE/app/rocknix/network.py" --socket "$NETWORK_DIR/socket" --state "$BASE/state" &
 network_pid=$!
+chroot "$ROOT" /usr/bin/env CUBBY_IMPORT_GATE=1 LD_LIBRARY_PATH="$GRAPHICS_LIBRARY_PATH" /bin/bash /opt/cubby/rocknix/session.sh &
+browser_pid=$!
 for ((n=0; n<50; n++)); do
   kill -0 "$network_pid"
   [ ! -S "$NETWORK_DIR/socket" ] || break
   sleep .1
 done
 [ -S "$NETWORK_DIR/socket" ]
-mount --bind "$NETWORK_DIR" "$ROOT/run/cubby-network"
-if [ -S /run/cubby-updater/socket ]; then
-  mount --bind /run/cubby-updater "$ROOT/run/cubby-updater"
-fi
-chroot "$ROOT" /usr/bin/env LD_LIBRARY_PATH="$GRAPHICS_LIBRARY_PATH" /bin/bash /opt/cubby/rocknix/session.sh &
-browser_pid=$!
+# A helper that exits just after bind leaves a socket behind. Give it a short
+# poll to exit, then approve this session only if both checks still pass.
+sleep .02
+[ -S "$NETWORK_DIR/socket" ]
+kill -0 "$network_pid"
+: > "$NETWORK_DIR/ready"
 wait "$browser_pid"
