@@ -10,6 +10,8 @@ launcher as a rescue shell for now; it no longer has all the emulators.
 The normal app updater still cannot replace SYSTEM or the kernel.
 See [SP full restart measurements](sp-cold-boot.md) for boot optimizations
 that can travel through the existing signed launcher and app update.
+The [Linux startup follow-up](sp-linux-boot.md) compares the managed start
+with a separate native Wayland prototype and a cold SYSTEM read test.
 
 ## Iterate on SYSTEM without flashing
 

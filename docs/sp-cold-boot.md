@@ -6,6 +6,10 @@ power, offline. These are repeated **full Linux restarts**, not warm app
 restarts. None of the times below starts at a physical power-button press.
 No kernel, bootloader, SYSTEM, persistent launch override or firmware swap.
 
+For the next set of measurements, see [Linux startup and the native Wayland
+prototype](sp-linux-boot.md). The branch results below refer to the first
+study, before those changes.
+
 ## Matched Library results
 
 Three supervised boots of released 0.69.0 and three of the **505,874-byte**
@@ -45,7 +49,7 @@ configured-owner speedup. Two exploratory sessions whose test supervisor
 timed out during teardown were excluded; both returned to stock. The final
 bench asks the isolated coordinator to exit before systemd cleans its group.
 
-## What is in the branch
+## What was in the first study’s branch build
 
 The measured baseline is the released 0.69.0 installation, not the earlier
 warm-start branch. The small update fixture is from `864f36ca9f45`; 0.69.2
