@@ -1,5 +1,8 @@
 # Lean RG34XXSP bench image
 
+Start with the [performance report and next experiments](sp-performance.md)
+for the production impact, the 15-second goal and what existing owners can get.
+
 This is an opt-in **bench derivative**, not a sale release. It keeps the pinned
 H700 kernel and memory-specific boot chain, Sway, PipeWire, Panfrost, USB,
 Wi-Fi, lid and first-boot resize. The shared read-only SYSTEM is rebuilt
