@@ -1070,7 +1070,7 @@ def watch_for_updates(state, wait=time.sleep):
         wait(UPDATE_CHECK_SECONDS if check_for_update(state) else UPDATE_RETRY_SECONDS)
 
 
-if __name__ == '__main__':
+def main():
     # The native helper binds only after factory reset. Imports can run earlier,
     # but even reading cached state must wait for the wrapper's liveness check.
     if os.environ.get('CUBBY_IMPORT_GATE') == '1':
@@ -1084,9 +1084,25 @@ if __name__ == '__main__':
     state = State(Path(__file__).resolve().parents[1],
                   Path(os.environ.get('CUBBY_STATE', '/var/lib/handheld')),
                   network_adapter=network.HostClient())
+    if (state.device_profile == 'rg34xxsp' and state.app == Path('/opt/cubby')
+            and state.data == Path('/var/lib/handheld')
+            and os.environ.get('XDG_CACHE_HOME') == '/var/lib/handheld/cache'
+            and os.environ.get('CUBBY_IMPORT_GATE') == '1'
+            and 'CUBBY_ENTRY_PROBE' not in os.environ
+            and not any(os.environ.get(key) for key in
+                        ('CUBBY_TRIAL_ACTIVE', 'CUBBY_UPDATE_TRIAL', 'CUBBY_NETWORK_SIMULATION'))):
+        try:
+            from runtime.native.rg353v.sp_media import seed
+            seed(state.data)
+        except Exception:
+            pass  # Optional, including on releases without the bundled index.
     state.updater = updates.HostClient()
     if os.environ.get('CUBBY_NETWORK_SIMULATION') == '1':
         state.network = network.Onboarding(network.Simulation(), state.data)
     threading.Thread(target=watch_for_updates, args=(state,), daemon=True).start()
     threading.Thread(target=relay_system_events, args=(state,), daemon=True).start()
     make_server(state).serve_forever()
+
+
+if __name__ == '__main__':
+    main()
