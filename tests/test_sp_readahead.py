@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -22,6 +23,9 @@ SEED = '372a9f5882690fa347fa2badbd913c08cfdf13bb633bfcd0854cb2de185b0c31'
 spec = importlib.util.spec_from_file_location('boot_screen', ROOT / BUNDLE / 'boot-screen.py')
 screen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(screen)
+# Keep OS patches local to this private module, not other threads in the suite.
+screen.os = SimpleNamespace(**vars(os))
+screen.os.environ = {}
 
 
 class EntryTests(unittest.TestCase):
@@ -93,12 +97,12 @@ class EntryTests(unittest.TestCase):
             screen.main()
             self.assertEqual(start.call_count, 2)
             self.assertEqual(run.call_count, 2)
-        with mock.patch.object(os, 'nice', side_effect=OSError('unavailable')):
+        with mock.patch.object(screen.os, 'nice', side_effect=OSError('unavailable')):
             self.assertEqual(screen.warm_browser(), 0)
 
     def test_daemon_does_not_load_code_from_a_redirected_sibling(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sys, 'dont_write_bytecode', False), \
-                mock.patch.object(os, 'nice') as nice, mock.patch.object(os, 'write') as log, \
+                mock.patch.object(screen.os, 'nice') as nice, mock.patch.object(screen.os, 'write') as log, \
                 mock.patch.object(screen, '__file__', str(Path(tmp) / 'app/boot-screen.py')), \
                 mock.patch.object(screen, 'warm', return_value=1234) as warm:
             outside = Path(tmp) / 'outside'
@@ -182,9 +186,20 @@ class HintTests(unittest.TestCase):
             self.hints.append((os.fstat(fd).st_ino, offset, size))
             self.on_hint()
 
-        self.enterContext(mock.patch.object(time, 'clock_gettime', clock))
-        self.enterContext(mock.patch.object(time, 'sleep', sleep))
-        self.enterContext(mock.patch.object(os, 'posix_fadvise', advise))
+        worker_time = SimpleNamespace(CLOCK_BOOTTIME=time.CLOCK_BOOTTIME, clock_gettime=clock, sleep=sleep)
+        self.enterContext(mock.patch.object(screen, 'time', worker_time))
+        self.enterContext(mock.patch.object(screen.os, 'posix_fadvise', advise))
+
+    def test_unrelated_thread_sleep_does_not_advance_worker_clock(self):
+        def on_hint():
+            if len(self.hints) == 1:
+                other = threading.Thread(target=time.sleep, args=(0.001,))
+                other.start()
+                other.join()
+
+        self.on_hint = on_hint
+        self.assertEqual(screen.warm(self.root), 204447440)
+        self.assertEqual(self.age, 8.5)
 
     def test_only_writable_primary_ext4_storage_is_eligible(self):
         self.mountinfo.unlink()
@@ -206,8 +221,9 @@ class HintTests(unittest.TestCase):
             self.age += delay
             self.mountinfo.write_text(self.mount.replace('rw,noatime', 'ro,noatime'))
 
-        with mock.patch.object(time, 'sleep', remount):
+        with mock.patch.object(screen.time, 'sleep', side_effect=remount) as sleep:
             self.assertEqual(screen.warm(self.root), 0)
+            sleep.assert_called_once_with(1.5)
             self.assertFalse(self.hints)
 
     def test_metadata_directories_and_runtime_files_must_stay_on_storage(self):
@@ -222,7 +238,7 @@ class HintTests(unittest.TestCase):
                     return os.stat_result((*info[:2], info.st_dev + 1, *info[3:]))
                 return info
 
-            with self.subTest(path=path), mock.patch.object(os, 'fstat', crossed):
+            with self.subTest(path=path), mock.patch.object(screen.os, 'fstat', crossed):
                 self.assertEqual(screen.warm(self.root), 0)
                 self.assertFalse(self.hints)
 
@@ -237,7 +253,7 @@ class HintTests(unittest.TestCase):
             return read(fd, size)
 
         before = inventory()
-        with mock.patch.object(os, 'read', metadata_only):
+        with mock.patch.object(screen.os, 'read', metadata_only):
             self.assertEqual(screen.warm(self.root), 204447440)
         self.assertEqual(self.age, 8.5)
         self.assertEqual(self.hints, self.expected)
@@ -290,12 +306,12 @@ class HintTests(unittest.TestCase):
                 self.assertFalse(self.hints)
                 path.unlink()
         for key in ('CUBBY_TRIAL_ACTIVE', 'CUBBY_UPDATE_TRIAL', 'CUBBY_ENTRY_PROBE'):
-            with mock.patch.dict(os.environ, {key: '1'}):
+            with mock.patch.dict(screen.os.environ, {key: '1'}):
                 screen.warm(self.root)
                 self.assertFalse(self.hints)
 
     def test_low_or_unknown_available_memory_and_late_boot_skip(self):
-        with mock.patch.object(time, 'sleep', lambda _: setattr(self, 'age', 22.5)):
+        with mock.patch.object(screen.time, 'sleep', lambda _: setattr(self, 'age', 22.5)):
             screen.warm(self.root)  # A late wake is not a fresh 14-second budget.
         self.assertEqual(self.age, 22.5)
         screen.warm(self.root)
@@ -330,7 +346,7 @@ class HintTests(unittest.TestCase):
         self.assertLessEqual(sum(size for _, _, size in self.hints), 4 * 1024**2)
 
     def test_hint_failure_and_missing_or_symlinked_metadata_fail_closed(self):
-        with mock.patch.object(os, 'posix_fadvise', side_effect=OSError('not supported')) as advise:
+        with mock.patch.object(screen.os, 'posix_fadvise', side_effect=OSError('not supported')) as advise:
             screen.warm(self.root)
             advise.assert_called_once()
         for path in (self.map, self.release / 'image.json'):
@@ -373,8 +389,9 @@ class HintTests(unittest.TestCase):
             current.unlink()
             current.symlink_to(self.release.relative_to(self.base))
 
-        with mock.patch.object(time, 'sleep', switched):
+        with mock.patch.object(screen.time, 'sleep', side_effect=switched) as sleep:
             screen.warm(self.root)
+            sleep.assert_called_once_with(1.5)
         self.assertEqual(len(self.hints), 0)
 
     def test_release_switch_or_noncanonical_current_stops_immediately(self):
