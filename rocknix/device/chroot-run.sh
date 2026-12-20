@@ -107,7 +107,9 @@ if [ -S /run/cubby-updater/socket ]; then
 fi
 /usr/bin/python3 "$RELEASE/app/rocknix/network.py" --socket "$NETWORK_DIR/socket" --state "$BASE/state" &
 network_pid=$!
-chroot "$ROOT" /usr/bin/env CUBBY_IMPORT_GATE=1 LD_LIBRARY_PATH="$GRAPHICS_LIBRARY_PATH" /bin/bash /opt/cubby/rocknix/session.sh &
+# Pass the validated device-tree identity explicitly, never via an inherited hint.
+chroot "$ROOT" /usr/bin/env CUBBY_IMPORT_GATE=1 LD_LIBRARY_PATH="$GRAPHICS_LIBRARY_PATH" \
+  /bin/bash /opt/cubby/rocknix/session.sh "$MODEL" &
 browser_pid=$!
 for ((n=0; n<50; n++)); do
   kill -0 "$network_pid"

@@ -59,7 +59,7 @@ wayland_ready() {
 }
 server_args=()
 start_server() {
-  python3 "${server_args[@]}" -m rocknix.server &
+  python3 "${server_args[@]}" -m rocknix.server "$@" &
   server_pid=$!
 }
 network_ready() {
@@ -69,6 +69,16 @@ if [[ ${CUBBY_IMPORT_GATE:-} == 1 ]]; then
   # Only imports may overlap the helper's factory reset. Skip HOME's user site;
   # the server also waits for the wrapper's approval before constructing State.
   server_args=(-s)
+  # On a normal SP cold boot, overlap imports with compositor startup too.
+  # Claim once on the host runtime tmpfs: a pre-paint failure never writes
+  # cubby-ui-ready. Any mkdir failure keeps the original display probe path.
+  if [[ ${1:-} == 'Anbernic RG34XX-SP' && -z ${WAYLAND_DISPLAY:-}
+        && ! -e $XDG_RUNTIME_DIR/cubby-ui-ready && ! -v CUBBY_ENTRY_PROBE
+        && -z ${CUBBY_TRIAL_ACTIVE:-} && -z ${CUBBY_UPDATE_TRIAL:-}
+        && -z ${CUBBY_NETWORK_SIMULATION:-} ]] &&
+      mkdir -- "$XDG_RUNTIME_DIR/cubby-sp-import-attempted" 2>/dev/null; then
+    start_server --wait-for-wayland
+  fi
   for ((n=0; n<50; n++)); do
     # Probe without exporting a display that could disappear during reset.
     if [[ -z $server_pid ]] && (wayland_ready); then start_server; fi

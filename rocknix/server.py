@@ -1081,6 +1081,17 @@ def main():
             if time.monotonic() >= deadline:
                 sys.exit('Network helper readiness timed out')
             time.sleep(.05)
+        if sys.argv[1:] == ['--wait-for-wayland']:
+            # Only the SP auto-display path starts without a socket. Check after
+            # reset, leaving display selection and export to the session.
+            runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+            deadline = time.monotonic() + 30
+            while not any(path.is_socket() for path in runtime.glob('wayland-*')):
+                if time.monotonic() >= deadline:
+                    sys.exit('Wayland readiness timed out after 30 seconds')
+                time.sleep(.05)
+            if not (ready.is_file() and helper.is_socket()):
+                sys.exit('Network helper no longer ready')
     state = State(Path(__file__).resolve().parents[1],
                   Path(os.environ.get('CUBBY_STATE', '/var/lib/handheld')),
                   network_adapter=network.HostClient())
