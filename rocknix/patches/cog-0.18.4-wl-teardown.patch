@@ -1,0 +1,80 @@
+--- a/platform/wayland/cog-platform-wl.c
++++ b/platform/wayland/cog-platform-wl.c
+@@ -1625,8 +1625,14 @@
+ on_buffer_release (void* data, struct wl_buffer* buffer)
+ {
+     struct wpe_fdo_egl_exported_image * image = data;
+-    wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image (wpe_host_data.exportable,
+-                                                                         image);
++    /* After release the compositor no longer owns this buffer. If it was
++     * the latest one, do not let finalize destroy the same resources. */
++    if (buffer == wpe_view_data.buffer) {
++        wpe_view_data.buffer = NULL;
++        wpe_view_data.image = NULL;
++    }
++    if (wpe_host_data.exportable != NULL)
++        wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable, image);
+     g_clear_pointer (&buffer, wl_buffer_destroy);
+ }
+ 
+@@ -2533,27 +2539,33 @@
+     return TRUE;
+ }
+ 
++/* The WebView can be disposed before the platform. Do not keep an
++ * exported image alive past its FDO backend, or release it twice. */
+ static void
+-cog_wl_platform_finalize(GObject *object)
++release_last_frame(void)
+ {
+-    /* free WPE view data */
+-    if (wpe_view_data.frame_callback != NULL)
+-        wl_callback_destroy(wpe_view_data.frame_callback);
+-    if (wpe_view_data.image != NULL) {
+-        wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable,
+-                                                                            wpe_view_data.image);
+-    }
+-    g_clear_pointer (&wpe_view_data.buffer, wl_buffer_destroy);
+-
+-    /* @FIXME: check why this segfaults
+-    wpe_view_backend_destroy (wpe_view_data.backend);
+-    */
+-
+-    /* free WPE host data */
+-    /* @FIXME: check why this segfaults
+-    wpe_view_backend_exportable_wl_destroy (wpe_host_data.exportable);
+-    */
++    g_clear_pointer(&wpe_view_data.frame_callback, wl_callback_destroy);
++    g_clear_pointer(&wpe_view_data.buffer, wl_buffer_destroy);
++    struct wpe_fdo_egl_exported_image *image = g_steal_pointer(&wpe_view_data.image);
++    if (image && wpe_host_data.exportable)
++        wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable, image);
++}
+ 
++static void
++destroy_exportable(gpointer data)
++{
++    if (data == wpe_host_data.exportable) {
++        release_last_frame();
++        wpe_view_data.backend = NULL;
++        wpe_host_data.exportable = NULL;
++    }
++    wpe_view_backend_exportable_fdo_destroy(data);
++}
++
++static void
++cog_wl_platform_finalize(GObject *object)
++{
++    release_last_frame();
+     clear_buffers();
+ 
+     clear_input ();
+@@ -2588,7 +2600,7 @@
+ 
+     WebKitWebViewBackend *wk_view_backend =
+         webkit_web_view_backend_new(wpe_view_data.backend,
+-                                    (GDestroyNotify) wpe_view_backend_exportable_fdo_destroy,
++                                    destroy_exportable,
+                                     wpe_host_data.exportable);
+     g_assert(wk_view_backend);
+ 

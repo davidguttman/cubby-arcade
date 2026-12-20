@@ -142,7 +142,7 @@
       const offer=await feeds.updateOffer(id,player);currentEpoch(epoch);if(!offer)return;
       if(!(await rawLibrary()).some(game=>game.id===id))return;currentEpoch(epoch);
       const result=await (native.update?native.update(id,{...requestOptions,offer}):native.install(id,{...requestOptions,offer}));
-      if((await rawLibrary()).some(game=>game.id===id))await feeds.pin(id,offer);return result;
+      if(!result?.skipped&&(await rawLibrary()).some(game=>game.id===id))await feeds.pin(id,offer);return result;
     }
     function saves(gameId, legacyKeys) {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(gameId)) throw Error('Invalid game id');

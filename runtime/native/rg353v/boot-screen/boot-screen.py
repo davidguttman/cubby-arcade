@@ -398,6 +398,109 @@ class Overlay:
         self.sock.close()
 
 
+class StartupClocks:
+    """Bounded cold-boot CPU/Panfrost performance boost, restored at UI-ready or limit."""
+
+    CPU_DIR = 'sys/devices/system/cpu/cpufreq/policy0'
+    GPU_DIR = 'sys/devices/platform/soc/1800000.gpu/devfreq/1800000.gpu'
+    THERMAL = 'sys/class/thermal/thermal_zone0/temp'
+    LOCK = 'run/cubby-boot-clocks'
+    START_GAMES = 'run/rocknix/start.games'
+
+    def __init__(self, root=Path('/'), limit=40.0, max_temp=60000):
+        self.root = Path(root)
+        self.limit = limit
+        self.max_temp = max_temp
+        self.active = False
+        self.reasserted = False
+        self.cpu_prev = None
+        self.gpu_prev = None
+        self.lock_path = self.root / self.LOCK
+
+    def _temp_ok(self):
+        try:
+            return int((self.root / self.THERMAL).read_text().strip()) < self.max_temp
+        except (OSError, ValueError):
+            return False
+
+    def enter(self):
+        try:
+            cpu = self.root / self.CPU_DIR
+            if ((cpu / 'scaling_max_freq').read_text().strip() != '1416000'
+                    or (cpu / 'boost').read_text().strip() != '0'
+                    or not self._temp_ok()):
+                return False
+            cpu_gov = (cpu / 'scaling_governor').read_text().strip()
+            if not cpu_gov:
+                return False
+            gpu = self.root / self.GPU_DIR
+            gpu_gov = None
+            try:
+                if 'performance' in (gpu / 'available_governors').read_text().split():
+                    gpu_gov = (gpu / 'governor').read_text().strip() or None
+            except OSError:
+                gpu_gov = None
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0)
+            fd = os.open(self.lock_path, flags, 0o600)
+            try:
+                os.write(fd, f'{cpu_gov} {gpu_gov or ""}\n'.encode())
+            finally:
+                os.close(fd)
+            self.cpu_prev = cpu_gov
+            self.gpu_prev = gpu_gov
+            self.active = True
+            if cpu_gov != 'performance':
+                (cpu / 'scaling_governor').write_text('performance\n')
+            if gpu_gov and gpu_gov != 'performance':
+                try:
+                    (gpu / 'governor').write_text('performance\n')
+                except OSError:
+                    self.gpu_prev = None
+            return True
+        except OSError:
+            return False
+
+    def tick(self, elapsed, finished):
+        if not self.active:
+            return
+        if finished or elapsed > self.limit or not self._temp_ok():
+            self.restore()
+            return
+        if not self.reasserted and present(self.root / self.START_GAMES):
+            try:
+                gov_path = self.root / self.CPU_DIR / 'scaling_governor'
+                current_gov = gov_path.read_text().strip()
+                if current_gov and current_gov != 'performance':
+                    self.cpu_prev = current_gov
+                    gov_path.write_text('performance\n')
+                    self.reasserted = True
+            except OSError:
+                pass
+
+    def restore(self):
+        if not self.active:
+            return
+        self.active = False
+        cpu = self.root / self.CPU_DIR / 'scaling_governor'
+        gpu = self.root / self.GPU_DIR / 'governor'
+        if self.cpu_prev:
+            try:
+                if cpu.read_text().strip() == 'performance':
+                    cpu.write_text(self.cpu_prev + '\n')
+            except OSError:
+                pass
+        if self.gpu_prev:
+            try:
+                if gpu.read_text().strip() == 'performance':
+                    gpu.write_text(self.gpu_prev + '\n')
+            except OSError:
+                pass
+        try:
+            self.lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def run(args, now=None, sleep=time.sleep):
     now = now or (lambda: time.clock_gettime(time.CLOCK_BOOTTIME))
     configure_display(getattr(args, 'profile', 'rg353v'))
@@ -429,10 +532,15 @@ def run(args, now=None, sleep=time.sleep):
     overlay = None
     drawn = -1
     finished = False
+    clocks = StartupClocks(NATIVE_ROOT, limit=min(args.limit, 40.0))
+    if (not args.relative and native_sp(NATIVE_ROOT) and age() < 35.0
+            and not any(present(NATIVE_ROOT / path) for path in SKIP + SP_SKIP)):
+        clocks.enter()
     try:
         while True:
             elapsed = now() - begin
             finished = ready.exists()
+            clocks.tick(elapsed, finished)
             if finished or elapsed > args.limit:
                 break
             if overlay is None and socket_path.exists():
@@ -481,6 +589,7 @@ def run(args, now=None, sleep=time.sleep):
             if not args.relative:
                 write_seconds(args.seconds_file, now() - begin)
     finally:
+        clocks.restore()
         if overlay is not None:
             overlay.close()
         if fb is not None:
@@ -500,6 +609,7 @@ def write_seconds(path, seconds):
 # RG34XXSP only: advise the browser's cold pages while the boot art runs.
 # Half-open 4 KiB ranges in measured priority order, from the signed app.
 RUNTIME = 'e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92'
+SQUASHFS_RUNTIME = 'cabb7e18811a3eff330d3973e9f538fc2ebc79069b6ce7be57fb98ec6b81f0d0'
 MAP = 'app/runtime/native/rg353v/boot-screen/sp_readahead.json'
 # SHA-256 of the measured seed (compact JSON with one trailing newline).
 SEED = '372a9f5882690fa347fa2badbd913c08cfdf13bb633bfcd0854cb2de185b0c31'
@@ -603,13 +713,14 @@ def runtime_directory(base, current, release):
                 or meta['channel'] != 'stable'
                 or not re.fullmatch('[a-f0-9]{64}', archive) or current not in (name, name + '-p2')):
             raise ValueError
-    if (meta['runtime']['sha256'] if schema == 2 else meta['runtime_sha256']) != RUNTIME:
+    runtime_sha = meta['runtime']['sha256'] if schema == 2 else meta['runtime_sha256']
+    if runtime_sha not in (RUNTIME, SQUASHFS_RUNTIME) or (runtime_sha == SQUASHFS_RUNTIME and schema != 2):
         raise ValueError
     if image and stat.S_ISDIR(os.stat('rootfs', dir_fd=release, follow_symlinks=False).st_mode):
         return opened(release, 'rootfs', directory=True)
-    if os.readlink('rootfs', dir_fd=release) != '../../runtimes/' + RUNTIME:
+    if os.readlink('rootfs', dir_fd=release) != '../../runtimes/' + runtime_sha:
         raise ValueError
-    return opened(base, 'runtimes/' + RUNTIME, directory=True)
+    return opened(base, 'runtimes/' + runtime_sha, directory=True)
 
 
 def plan(release):
@@ -635,8 +746,30 @@ def plan(release):
     return data['files']
 
 
-def advise(root, base, current, runtime, files, markers):
+WL_MODULE = 'app/runtime/native/rg353v/cog-wl/libcogplatform-wl.so'
+WL_SKIP_LIBS = (
+    'usr/lib/aarch64-linux-gnu/libgtk-4.so.',
+    'usr/lib/aarch64-linux-gnu/libvulkan.so.',
+    'usr/lib/aarch64-linux-gnu/libflite_',
+    'usr/lib/aarch64-linux-gnu/libSvtAv1Enc.so.',
+    'usr/lib/aarch64-linux-gnu/librav1e.so.',
+    'usr/lib/aarch64-linux-gnu/libaom.so.',
+)
+
+
+def _wl_order(entry):
+    name, size, _ = entry
+    if 'libLLVM.' in name or 'libz3.' in name:
+        return 2
+    if size >= 25 * 1024**2:
+        return 1
+    return 0
+
+
+def advise(root, base, current, runtime, files, markers, *, skip_gtk=False):
     total = chunks = 0
+    if skip_gtk:
+        files = sorted((item for item in files if not item[0].startswith(WL_SKIP_LIBS)), key=_wl_order)
     for name, size, ranges in files:
         if age() >= STOP:
             break
@@ -659,6 +792,28 @@ def advise(root, base, current, runtime, files, markers):
     return total
 
 
+def advise_squashfs(root, base, current, runtime, markers):
+    total = chunks = 0
+    with opened(runtime, 'rootfs.sq') as fd:
+        size = os.fstat(fd).st_size
+        if size < 96:
+            return 0
+        limit = min(size, LIMIT)
+        for offset in range(0, limit, CHUNK):
+            if chunks and chunks % 4 == 0 and age() < TARGET_BY:
+                time.sleep(0.006)
+            if chunks % 16 == 0 and not available(root):
+                return total
+            if (any(map(present, markers)) or os.readlink('current', dir_fd=base) != current
+                    or not START <= age() < STOP):
+                return total
+            length = min(CHUNK, limit - offset)
+            os.posix_fadvise(fd, offset, length, os.POSIX_FADV_WILLNEED)
+            total += length
+            chunks += 1
+    return total
+
+
 # ROCKNIX still launches this service normally. Bring its existing job
 # forward only on the exact H700 kiosk profile we measured.
 NATIVE_ROOT = Path('/')
@@ -677,6 +832,8 @@ SP_SCRIPT_PAIRS = {
      '9d270a6c105c80ae62fda08a898d5a77da16c224501564c3736b3dadba9476ed'),
     ('2d79a956ce00f248def270ca2e26a1731164c103779d0b2f84c553b1f6a2410a',
      'e175a3b7a7b54bc32047d0fe86b471c34de4cbab319f6e002ce1b8230f2bdc63'),
+    ('10b10a81afea78a6370d2c990433a8b839f0fd8e23edb58bb3011d3907b892b0',
+     'e18b479a97167437d84034ee7c598612d14b689f11db6619665a0d2a5a972e0e'),
 }
 SP_FILES = {
     '/storage/.config/sway/config': '9145fef849ddba103bee2b4ab7ddb5a0005049fc27f1156b5eaf00890f8e2a46',
@@ -785,13 +942,18 @@ def launcher_ready(base, current, release):
         (release, device + '/launch.sh', True, 'b75ebc8c17db64245c6c7e124dacf84ce6e12516a5df3fdc6c4d63adb61f3266'),
         (base, 'boot/guard.py', True, 'b155cb0d230dc9d6336fd4933f92f3d25c4e4c3a1a6fd2876d3944c1c1a4f01d'),
         (base, 'updater/coordinator.py', True, '28aa4c0407a0a6df27bbb0eef2e05cadb90c5420f8f5327dfca583c5d5a727c8'),
-        (release, 'app/rocknix/updates.py', False, '416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422'),
+    )
+    updates_pins = (
+        '416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422',
+        '001b2988992ee3d050457312a205961583a1d338261c554b1d56fc8825422ab4',
     )
     # Without release-local trust, guard.session_command selects the unpinned baseline.
     with opened(release, 'trust', directory=True):
         for parent, path, executable, digest in checks:
             if hashlib.sha256(small_file(path, parent, executable=executable)).hexdigest() != digest:
                 return False
+        if hashlib.sha256(small_file('app/rocknix/updates.py', release)).hexdigest() not in updates_pins:
+            return False
         pair = tuple(hashlib.sha256(small_file(path, release, executable=True)).hexdigest()
                      for path in ('app/rocknix/session.sh', device + '/chroot-run.sh'))
         return pair in SP_SCRIPT_PAIRS
@@ -817,10 +979,16 @@ def stock_boot(root, current, identity):
         with opened(base, current, directory=True) as release, runtime_directory(base, current, release) as runtime:
             if not all(os.path.samestat(os.fstat(fd), old) for fd, old in zip((storage, release, runtime), identity)):
                 return False
-            for name, size, _ in plan(release):
-                with opened(runtime, name) as fd:
-                    if os.fstat(fd).st_size != size:
+            if present('rootfs.sq', runtime):
+                plan(release)
+                with opened(runtime, 'rootfs.sq') as fd:
+                    if os.fstat(fd).st_size < 96:
                         return False
+            else:
+                for name, size, _ in plan(release):
+                    with opened(runtime, name) as fd:
+                        if os.fstat(fd).st_size != size:
+                            return False
             if not launcher_ready(base, current, release):
                 return False
         return (stock_display(root) and normal_session(root) and primary_storage(root, storage) and available(root)
@@ -933,7 +1101,10 @@ def warm(root=Path('/')):
                                 threading.Thread(target=early_service, args=(root, current, identity), daemon=True).start()
                         except Exception:
                             pass  # Optional dispatch must not interrupt readahead.
-                        return advise(root, base, current, runtime, files, markers)
+                        if present('rootfs.sq', runtime):
+                            return advise_squashfs(root, base, current, runtime, markers)
+                        return advise(root, base, current, runtime, files, markers,
+                                      skip_gtk=present(WL_MODULE, release))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return 0
 

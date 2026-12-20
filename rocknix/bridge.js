@@ -11,21 +11,41 @@
   }
   const listeners = new Set();
   let timer;
+  let boot = win.CubbyBootstrap && typeof win.CubbyBootstrap === 'object' ? win.CubbyBootstrap : null;
+  if (boot) {
+    delete win.CubbyBootstrap;
+    win.setTimeout(() => { boot = null; }, 10000);
+  }
+  function dropBoot() { boot = null; }
+  function bootValue(key) {
+    if (boot && Object.prototype.hasOwnProperty.call(boot, key)) {
+      return Promise.resolve(JSON.parse(JSON.stringify(boot[key])));
+    }
+    return null;
+  }
   async function status() {
+    const seeded = bootValue('status');
+    if (seeded) {
+      delete boot.status;
+      const states = await seeded;
+      listeners.forEach(fn => fn(states));
+      return states;
+    }
     const states = await request('/api/status');
     listeners.forEach(fn => fn(states));
     return states;
   }
   const bridge = {
-    library: () => request('/api/library'),
-    catalog: () => request('/api/catalog'),
-    readFeedState: () => request('/api/feeds/read', {}),
-    writeFeedState: value => request('/api/feeds/write', value),
-    fetchCatalog: url => request('/api/feeds/fetch', {url}),
+    library: () => bootValue('library') || request('/api/library'),
+    catalog: () => bootValue('catalog') || request('/api/catalog'),
+    readFeedState: () => bootValue('feeds') || request('/api/feeds/read', {}),
+    writeFeedState: value => { dropBoot(); return request('/api/feeds/write', value); },
+    fetchCatalog: url => request('/api/feeds/fetch', {url}).then(entries => { dropBoot(); return entries; }),
     // A copy outside the page, for the updates page and for tools on a plugged-in computer.
     setDeviceName: name => request('/api/device-name', {name}),
     installStatus: status,
     async install(id, {offer} = {}) {
+      dropBoot();
       await request('/api/install', offer ? {id,offer} : {id});
       for (;;) {
         const states = await status();
@@ -37,7 +57,8 @@
     },
     async update(id, {offer} = {}) {
       const reply=await request('/api/install', offer ? {id,offer,update:true} : {id});
-      if(reply.skipped)return;
+      if(reply.skipped)return reply;
+      dropBoot();
       for (;;) {
         const states=await status();
         if(['installed','pending'].includes(states[id]?.phase))return;
@@ -45,7 +66,7 @@
         await new Promise(resolve=>setTimeout(resolve,400));
       }
     },
-    uninstall: id => request('/api/uninstall', {id}),
+    uninstall: id => { dropBoot(); return request('/api/uninstall', {id}); },
     power: mode => request('/api/power', {mode}),
     updateAttention: () => request('/api/update-attention'),
     updateNow: () => request('/api/update-now', {}),

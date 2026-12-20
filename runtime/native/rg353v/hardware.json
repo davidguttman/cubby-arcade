@@ -6,12 +6,14 @@
         "e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92"
       ],
       "files": {
-        "runtime/native/rg353v/device/chroot-run.sh": "e175a3b7a7b54bc32047d0fe86b471c34de4cbab319f6e002ce1b8230f2bdc63",
+        "runtime/native/rg353v/device/chroot-run.sh": "e18b479a97167437d84034ee7c598612d14b689f11db6619665a0d2a5a972e0e",
         "runtime/native/rg353v/hardware.py": "fe1c6712b9be210a3c2a48ebcc0dd2651a8611cc7c4aaeb5ab650ccba933668d",
-        "rocknix/server.py": "85e175da6ec5ad1263a66531e6212a2b4dd475d406d1f7629da4d6c845b34d6f",
+        "rocknix/server.py": "d3deca4e83f236ec19834e4ff4f42eab86577ef00e674c30365bf0d3f2e072e4",
         "runtime/core/preferences.js": "798a64d7c741b93b00bd3a0e96a125d85066c8967498c3da08c649c586554e89",
-        "runtime/core/hub.js": "4c6cd898becd12d6f8779fffea46dfdbfc47107c7845761f3fe7dfb9dcb9965d",
-        "rocknix/updates.py": "416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422"
+        "runtime/core/hub.js": "277d92e6b27a5d862d3bd74c55837952fad73308ec40a0db65658c67640e71e4",
+        "rocknix/updates.py": "001b2988992ee3d050457312a205961583a1d338261c554b1d56fc8825422ab4",
+        "rocknix/session.sh": "10b10a81afea78a6370d2c990433a8b839f0fd8e23edb58bb3011d3907b892b0",
+        "runtime/native/rg353v/cog-wl/libcogplatform-wl.so": "4e2dfbd62e67889732ac7e4cc7447d922124bb1d5023446c41160e8dcee344f9"
       }
     }
   }

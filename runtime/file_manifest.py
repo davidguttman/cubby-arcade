@@ -1,5 +1,4 @@
 """Generate a game-owned file release. Standalone, Python standard library only."""
-import argparse
 import hashlib
 import json
 import os
@@ -8,6 +7,31 @@ import re
 import stat
 import tempfile
 from urllib.parse import quote, urljoin, urlsplit
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+argparse = _LazyModule('argparse')
 
 MAX_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST = 256 * 1024

@@ -1,6 +1,4 @@
 """Adult/developer catalog management. Hashes verify bytes, not publisher identity."""
-import argparse
-import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -12,9 +10,55 @@ import shutil
 import tempfile
 import time
 import urllib.parse
-import urllib.request
-import zipfile
 from . import packages, file_manifest
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+class _LazyUrllib:
+    def _load(self):
+        mod = __import__('urllib.request')
+        __import__('urllib.error')
+        globals()['urllib'] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        if attr == 'parse':
+            return urllib_parse
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+urllib_parse = urllib.parse
+argparse = _LazyModule('argparse')
+concurrent = _LazyModule('concurrent', ('futures',))
+urllib = _LazyUrllib()
+zipfile = _LazyModule('zipfile')
 
 MAX_CATALOG = 1024 * 1024
 MAX_RELEASE = 256 * 1024
@@ -54,28 +98,41 @@ def check_url(url, developer=False):
     raise ValueError('HTTPS required; local transports require --developer-local')
 
 
-class Redirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 3
-    max_repeats = 1
+def _build_redirects():
+    if 'Redirects' in globals():
+        return globals()['Redirects']
 
-    def __init__(self, developer, allow_redirects=True):
-        self.developer = developer
-        self.allow_redirects = allow_redirects
+    class Redirects(urllib.request.HTTPRedirectHandler):
+        max_redirections = 3
+        max_repeats = 1
 
-    def redirect_request(self, request, response, code, message, headers, newurl):
-        if not self.allow_redirects:
-            raise ValueError('Release file redirects rejected')
-        check_url(newurl, self.developer)
-        # HTTP redirects must never open files, even in local development mode.
-        if urllib.parse.urlsplit(newurl).scheme == 'file':
-            raise ValueError('Redirect to file rejected')
-        return super().redirect_request(request, response, code, message, headers, newurl)
+        def __init__(self, developer, allow_redirects=True):
+            self.developer = developer
+            self.allow_redirects = allow_redirects
+
+        def redirect_request(self, request, response, code, message, headers, newurl):
+            if not self.allow_redirects:
+                raise ValueError('Release file redirects rejected')
+            check_url(newurl, self.developer)
+            # HTTP redirects must never open files, even in local development mode.
+            if urllib.parse.urlsplit(newurl).scheme == 'file':
+                raise ValueError('Redirect to file rejected')
+            return super().redirect_request(request, response, code, message, headers, newurl)
+
+    globals()['Redirects'] = Redirects
+    return Redirects
+
+
+def __getattr__(name):
+    if name == 'Redirects':
+        return _build_redirects()
+    raise AttributeError(name)
 
 
 def download(url, destination, limit, developer=False, expected_size=None, digest=None, allow_redirects=True, timeout=20):
     """Download verified bytes and return their final response URL."""
     check_url(url, developer)
-    opener = urllib.request.build_opener(Redirects(developer, allow_redirects))
+    opener = urllib.request.build_opener(_build_redirects()(developer, allow_redirects))
     deadline = time.monotonic() + 120
     size, checksum = 0, hashlib.sha256()
     with opener.open(url, timeout=timeout) as response, Path(destination).open('wb') as output:

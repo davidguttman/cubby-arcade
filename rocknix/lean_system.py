@@ -12,6 +12,32 @@ SYSTEM_SHA256 = "5eef48f224ac4c221a54bc2f0d77181ebe5fec479a626bbe793ccf29353e9b2
 SIDECAR_SHA256 = "cf23d982178384e4999c6b52390bda8719218bd0390f0a6aa3ae55565e66ed28"
 PROFILE = 'h700-lean-bench-v2'
 
+SYSTEM_256K_SHA256 = "09bb047dc95f9b6edeb17170c980c9edd042733fd59c046922a11e7bbf4a6379"
+SIDECAR_256K_SHA256 = "c1baf767a387b2dd6fe296316bebf0f4dc1452414c7bc757785c3710989d13ae"
+PROFILE_256K = 'h700-lean-bench-v2-256k'
+STARTUP_SORT = Path(__file__).resolve().parent / 'patches/h700-startup.sort'
+STARTUP_SORT_SHA256 = "70b330f3c081fbd1db912b24335d7e3423802eacbb16cf9e10709a076c812fca"
+
+LAYOUTS = {
+    '1m': {
+        'layout': '1m',
+        'profile': PROFILE,
+        'block_size': '1M',
+        'sorted': False,
+        'system_sha256': SYSTEM_SHA256,
+        'sidecar_sha256': SIDECAR_SHA256,
+    },
+    '256k-sorted': {
+        'layout': '256k-sorted',
+        'profile': PROFILE_256K,
+        'block_size': '256K',
+        'sorted': True,
+        'system_sha256': SYSTEM_256K_SHA256,
+        'sidecar_sha256': SIDECAR_256K_SHA256,
+    },
+}
+PROFILES = {spec['profile']: spec for spec in LAYOUTS.values()}
+
 # Only exact paths in the checksum-pinned release. Keep the ES rescue shell,
 # theme and tools until Cubby recovery can replace /usr/bin/start_es.sh.
 EXCLUDE = (
@@ -73,13 +99,37 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def check_system(path):
-    if sha256(Path(path)) != SYSTEM_SHA256:
-        raise ValueError('Unexpected lean SYSTEM; check the pinned tools and recipe')
+def check_sort_file(path=STARTUP_SORT):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or sha256(path) != STARTUP_SORT_SHA256:
+        raise ValueError('Unexpected H700 startup sort recipe')
+    return path
 
 
-def repack(source, output):
+def check_system(path, *, layout=None):
+    actual = sha256(Path(path))
+    current = {'1m': (SYSTEM_SHA256, PROFILE), '256k-sorted': (SYSTEM_256K_SHA256, PROFILE_256K)}
+    if layout is not None:
+        if layout not in current:
+            raise ValueError('Unknown lean SYSTEM layout: ' + str(layout))
+        expected, profile = current[layout]
+        if actual != expected:
+            raise ValueError('Unexpected lean SYSTEM; check the pinned tools and recipe')
+        return profile
+    for expected, profile in current.values():
+        if actual == expected:
+            return profile
+    raise ValueError('Unexpected lean SYSTEM; check the pinned tools and recipe')
+
+
+def repack(source, output, *, layout='1m'):
     """Make a review candidate. Call check_system before use, even for a local build."""
+    if layout not in LAYOUTS:
+        raise ValueError('Unknown lean SYSTEM layout: ' + str(layout))
+    spec = LAYOUTS[layout]
+    sort_args = []
+    if spec['sorted']:
+        sort_args = ['-sort', str(check_sort_file())]
     if sha256(source) != H700_FIRMWARE_FILES['SYSTEM']:
         raise ValueError('Unknown upstream SYSTEM')
     if os.geteuid():
@@ -88,7 +138,7 @@ def repack(source, output):
         raise ValueError('Refusing existing lean SYSTEM output')
     with tempfile.TemporaryDirectory(prefix='repack-', dir=output.parent) as work:
         directory = Path(work)
-        tree = directory/'tree'
+        tree = directory/'root'
         subprocess.run(['unsquashfs', '-processors', '8', '-no-progress', '-strict-errors',
                         '-d', str(tree), '-no-wildcards', '-excludes', str(source), *EXCLUDE],
                        check=True)
@@ -99,14 +149,17 @@ def repack(source, output):
             stream.seek(8)
             built = int.from_bytes(stream.read(4), 'little')
         candidate = directory/'lean.squashfs'
-        subprocess.run(['mksquashfs', str(tree), str(candidate), '-noappend', '-no-progress',
+        subprocess.run(['mksquashfs', 'root', str(candidate), '-noappend', '-no-progress',
                         '-exit-on-error', '-no-xattrs', '-processors', '8', '-mkfs-time', str(built),
-                        '-comp', 'zstd', '-Xcompression-level', '19', '-b', '1M'], check=True)
+                        '-comp', 'zstd', '-Xcompression-level', '19', '-b', spec['block_size'],
+                        *sort_args], cwd=str(directory), check=True)
         os.link(candidate, output)
 
 
-def extract_and_repack(upstream, memory, output):
+def extract_and_repack(upstream, memory, output, *, layout='1m'):
     """Extract the exact stock partition and build a standalone USB test payload."""
+    if layout not in LAYOUTS:
+        raise ValueError('Unknown lean SYSTEM layout: ' + str(layout))
     import gzip
     import shutil
     from pyfatfs.PyFatFS import PyFatFS
@@ -125,8 +178,8 @@ def extract_and_repack(upstream, memory, output):
         with PyFatFS(str(fat), read_only=True) as volume:
             with volume.openbin('/SYSTEM') as src, original.open('xb') as target:
                 shutil.copyfileobj(src, target, 8 * 1024**2)
-        repack(original, output)
-    check_system(output)
+        repack(original, output, layout=layout)
+    check_system(output, layout=layout)
 
 
 if __name__ == '__main__':
@@ -134,7 +187,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rocknix', type=Path, required=True)
     parser.add_argument('--memory', choices=('ddr3', 'ddr4'), required=True)
+    parser.add_argument('--layout', choices=tuple(LAYOUTS), default='1m')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    extract_and_repack(args.rocknix, args.memory, args.output)
-    print(SYSTEM_SHA256, args.output)
+    extract_and_repack(args.rocknix, args.memory, args.output, layout=args.layout)
+    print(LAYOUTS[args.layout]['system_sha256'], args.output)

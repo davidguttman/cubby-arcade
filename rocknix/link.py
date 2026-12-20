@@ -12,8 +12,35 @@ import re
 import secrets
 import threading
 import time
-import urllib.error
-import urllib.request
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+urllib = _LazyModule('urllib', ('error', 'request'))
+
+
+def _default_urlopen(*args, **kwargs):
+    return urllib.request.urlopen(*args, **kwargs)
 
 ROOM = re.compile(r'^[0-9a-f]{32}$')
 MEMBER = re.compile(r'^[0-9a-f]{16}$')
@@ -38,7 +65,7 @@ def webrtc():
 
 
 class Link:
-    def __init__(self, opener=urllib.request.urlopen, rtc=webrtc, installed=webrtc_installed, wait=time.sleep):
+    def __init__(self, opener=_default_urlopen, rtc=webrtc, installed=webrtc_installed, wait=time.sleep):
         self.boot = secrets.token_hex(8)
         self.opener, self.wait = opener, wait
         # Loaded on first use: a Cubby with nothing paired never pays for it.

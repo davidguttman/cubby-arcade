@@ -65,6 +65,77 @@ mkdir -p "$BASE/state" "$ROOT/var/lib/handheld" "$ROOT/opt/cubby" \
 if [ "${CUBBY_MOUNT_NAMESPACE:-}" != yes ]; then
   exec unshare --mount --propagation private env CUBBY_MOUNT_NAMESPACE=yes "$0" "$RELEASE"
 fi
+stage_mp=
+if [ -f "$ROOT/rootfs.sq" ]; then
+  stage_mp=$(mktemp -d /run/cubby-sq.XXXXXX)
+  mount -t tmpfs -o mode=0755,nodev,nosuid,size=32m tmpfs "$stage_mp"
+  mkdir -p "$stage_mp/lower" "$stage_mp/upper" "$stage_mp/work"
+  mount -t squashfs -o loop,ro,nodev,nosuid "$ROOT/rootfs.sq" "$stage_mp/lower"
+  mount -t overlay -o nodev,nosuid,lowerdir="$stage_mp/lower",upperdir="$stage_mp/upper",workdir="$stage_mp/work" overlay "$ROOT"
+  umount -l "$stage_mp/lower" "$stage_mp"
+  rmdir "$stage_mp"
+  stage_mp=
+  mkdir -p "$ROOT/var/lib/handheld" "$ROOT/opt/cubby" \
+    "$ROOT/run/host-runtime" "$ROOT/run/udev" "$ROOT/run/cubby-network" "$ROOT/run/cubby-updater"
+fi
+clock_pid=
+if [ "$GRAPHICS_DRIVER" = panfrost ] && [ ! -e /var/run/0-runtime-dir/cubby-ui-ready ] \
+    && [ ! -e /run/cubby-boot-clocks ] && [ -w /sys/devices/system/cpu/cpufreq/policy0/scaling_governor ]; then
+  (
+    set +e
+    cpu=/sys/devices/system/cpu/cpufreq/policy0
+    gpu=/sys/devices/platform/soc/1800000.gpu/devfreq/1800000.gpu
+    [ "$(cat "$cpu/scaling_max_freq" 2>/dev/null)" = 1416000 ] || exit 0
+    [ "$(cat "$cpu/boost" 2>/dev/null)" = 0 ] || exit 0
+    temp=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 60000)
+    [ "$temp" -lt 60000 ] 2>/dev/null || exit 0
+    cpu_prev=$(cat "$cpu/scaling_governor" 2>/dev/null)
+    [ -n "$cpu_prev" ] || exit 0
+    gpu_prev=
+    if [ -w "$gpu/governor" ] && grep -qw performance "$gpu/available_governors" 2>/dev/null; then
+      gpu_prev=$(cat "$gpu/governor" 2>/dev/null)
+    fi
+    claim=/run/.cubby-boot-clocks.$$
+    lock=/run/cubby-boot-clocks
+    printf '%s %s\n' "$cpu_prev" "$gpu_prev" > "$claim" 2>/dev/null || exit 0
+    if ! ln "$claim" "$lock" 2>/dev/null; then
+      rm -f "$claim"
+      exit 0
+    fi
+    rm -f "$claim"
+    restore_clocks() {
+      if [ -f "$lock" ]; then
+        if [ -n "$cpu_prev" ] && [ "$(cat "$cpu/scaling_governor" 2>/dev/null)" = performance ]; then
+          printf '%s\n' "$cpu_prev" > "$cpu/scaling_governor" 2>/dev/null
+        fi
+        if [ -n "$gpu_prev" ] && [ "$(cat "$gpu/governor" 2>/dev/null)" = performance ]; then
+          printf '%s\n' "$gpu_prev" > "$gpu/governor" 2>/dev/null
+        fi
+        rm -f "$lock"
+      fi
+    }
+    trap restore_clocks EXIT
+    trap 'exit 0' TERM INT
+    [ "$cpu_prev" = performance ] || printf 'performance\n' > "$cpu/scaling_governor" 2>/dev/null
+    [ -z "$gpu_prev" ] || [ "$gpu_prev" = performance ] || printf 'performance\n' > "$gpu/governor" 2>/dev/null
+    reasserted=0
+    for ((i=0; i<150; i++)); do
+      [ ! -f /var/run/0-runtime-dir/cubby-ui-ready ] || break
+      t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 60000)
+      [ "$t" -lt 60000 ] 2>/dev/null || break
+      if [ "$reasserted" = 0 ] && [ -f /run/rocknix/start.games ]; then
+        cur_gov=$(cat "$cpu/scaling_governor" 2>/dev/null)
+        if [ -n "$cur_gov" ] && [ "$cur_gov" != performance ]; then
+          cpu_prev=$cur_gov
+          printf 'performance\n' > "$cpu/scaling_governor" 2>/dev/null
+          reasserted=1
+        fi
+      fi
+      sleep .2
+    done
+  ) &
+  clock_pid=$!
+fi
 # Bubblewrap must be able to make the chroot root a slave mount.
 mount --bind "$ROOT" "$ROOT"
 mount --rbind /dev "$ROOT/dev"
@@ -89,13 +160,20 @@ cp /etc/resolv.conf "$ROOT/etc/resolv.conf"
 NETWORK_DIR=$(mktemp -d /run/cubby-network.XXXXXX)
 network_pid=
 browser_pid=
+clock_pid=${clock_pid:-}
 cleanup() {
   [ -z "$browser_pid" ] || kill "$browser_pid" 2>/dev/null || true
   [ -z "$network_pid" ] || kill "$network_pid" 2>/dev/null || true
+  [ -z "$clock_pid" ] || kill "$clock_pid" 2>/dev/null || true
   [ -z "$browser_pid" ] || wait "$browser_pid" 2>/dev/null || true
   [ -z "$network_pid" ] || wait "$network_pid" 2>/dev/null || true
+  [ -z "$clock_pid" ] || wait "$clock_pid" 2>/dev/null || true
   rm -f "$NETWORK_DIR/ready" "$NETWORK_DIR/socket"
   rmdir "$NETWORK_DIR"
+  if [ -n "${stage_mp:-}" ]; then
+    umount -l "$stage_mp/lower" "$stage_mp" 2>/dev/null || true
+    rmdir "$stage_mp" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
@@ -111,10 +189,10 @@ network_pid=$!
 chroot "$ROOT" /usr/bin/env CUBBY_IMPORT_GATE=1 LD_LIBRARY_PATH="$GRAPHICS_LIBRARY_PATH" \
   /bin/bash /opt/cubby/rocknix/session.sh "$MODEL" &
 browser_pid=$!
-for ((n=0; n<50; n++)); do
+for ((n=0; n<250; n++)); do
   kill -0 "$network_pid"
   [ ! -S "$NETWORK_DIR/socket" ] || break
-  sleep .1
+  sleep .02
 done
 [ -S "$NETWORK_DIR/socket" ]
 # A helper that exits just after bind leaves a socket behind. Give it a short

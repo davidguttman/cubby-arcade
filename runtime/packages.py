@@ -1,5 +1,4 @@
 """Local web-game packages. Integrity checks are not publisher authentication."""
-import argparse
 import hashlib
 import json
 import os
@@ -7,7 +6,32 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import tempfile
-import zipfile
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+argparse = _LazyModule('argparse')
+zipfile = _LazyModule('zipfile')
 if __package__:
     from .file_manifest import MAX_MANIFEST, no_symlinks, validate_companion
 else:  # Legacy device CLI executes packages.py directly.

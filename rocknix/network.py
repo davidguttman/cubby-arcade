@@ -6,29 +6,110 @@ is root-only and is bind-mounted into the chroot. Explicitly provisioned devices
 may separately start key-only native management; consumer images do not.
 """
 from __future__ import annotations
-import argparse
-import html
-import http.server
 import importlib.util
-import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import signal
 import socket
 import socketserver
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.parse
-import urllib.request
-import uuid
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+argparse = _LazyModule('argparse')
+html = _LazyModule('html')
+http = _LazyModule('http', ('server',))
+ipaddress = _LazyModule('ipaddress')
+shutil = _LazyModule('shutil')
+tempfile = _LazyModule('tempfile')
+urllib = _LazyModule('urllib', ('parse', 'request'))
+uuid = _LazyModule('uuid')
+
+
+def _build_setup_http():
+    class SetupServer(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+        setup = None
+
+    class SetupHandler(http.server.BaseHTTPRequestHandler):
+        """The one page on the setup network. Whatever address a phone asks for, it gets this."""
+        timeout = 10
+
+        def reply(self, body):
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self.reply(self.server.setup.page())
+
+        def do_POST(self):
+            try:
+                size = int(self.headers.get('Content-Length') or 0)
+                if not 0 < size <= 2048:
+                    raise ValueError
+                fields = urllib.parse.parse_qs(self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=4)
+                accepted = self.server.setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0])
+            except (ValueError, UnicodeError):
+                accepted = False
+            self.reply(self.server.setup.joining_page() if accepted else self.server.setup.page())
+
+        def log_message(self, *_):
+            pass  # Nothing a phone sends is written down.
+
+    globals()['SetupServer'] = SetupServer
+    globals()['SetupHandler'] = SetupHandler
+    return SetupServer, SetupHandler
+
+
+def _build_no_redirect():
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            raise NetworkError('unavailable')
+
+    globals()['NoRedirect'] = NoRedirect
+    return NoRedirect
+
+
+def __getattr__(name):
+    if name in ('SetupServer', 'SetupHandler'):
+        _build_setup_http()
+        return globals()[name]
+    if name == 'NoRedirect':
+        return _build_no_redirect()
+    raise AttributeError(name)
 
 CATALOG = 'https://play.cubbyarcade.com/catalog'
 SOCKET = '/run/cubby-network/socket'
@@ -88,18 +169,57 @@ def parse_scan(output):
     return sorted(result, key=lambda row: (not row['connected'], -row['signal']))
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        raise NetworkError('unavailable')
+def proc_local_addresses_only(proc=Path('/proc/net')):
+    """Chroot-safe local-only check via /proc/net when iproute2 is absent."""
+    try:
+        proc = Path(proc)
+        trie = (proc / 'fib_trie').read_text()
+        marker = '\nLocal:\n'
+        idx = trie.find(marker)
+        if idx >= 0:
+            local_section = trie[idx + len(marker):]
+        elif trie.startswith('Local:\n'):
+            local_section = trie[len('Local:\n'):]
+        else:
+            return False
+        loopback = False
+        for raw_line in local_section.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if not line.startswith(('+-- ', '|-- ', '/')):
+                break
+            if line.startswith('|-- '):
+                addr = ipaddress.IPv4Address(line[4:].strip())
+                if addr.is_loopback:
+                    loopback = True
+                elif not addr.is_link_local:
+                    return False
+        inet6 = proc / 'if_inet6'
+        if inet6.is_file():
+            for line in inet6.read_text().splitlines():
+                fields = line.split()
+                if len(fields) < 6 or len(fields[0]) != 32:
+                    return False
+                addr6 = ipaddress.IPv6Address(bytes.fromhex(fields[0]))
+                if addr6.is_loopback:
+                    loopback = True
+                elif not addr6.is_link_local:
+                    return False
+        return loopback
+    except (OSError, ValueError):
+        return False
 
 
-def local_addresses_only():
+def local_addresses_only(*, proc_fallback=False):
     """Avoid a resolver timeout when even a source address is absent.
 
     The SP can have a connected USB cable and only link-local addresses.
     Never infer internet access from an address, or cache a negative result.
     Unfamiliar output or an unavailable utility falls back to the HTTPS probe.
     """
+    if proc_fallback and not Path('/usr/sbin/ip').is_file():
+        return proc_local_addresses_only()
     try:
         lines = subprocess.check_output(['/usr/sbin/ip', '-o', 'address', 'show'],
                                         stderr=subprocess.DEVNULL, text=True, timeout=1)
@@ -114,6 +234,8 @@ def local_addresses_only():
             elif not addr.is_link_local:
                 return False
         return loopback
+    except FileNotFoundError:
+        return proc_local_addresses_only() if proc_fallback else False
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
@@ -127,7 +249,7 @@ def internet_available():
     if local_addresses_only():
         return False
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _build_no_redirect()())
         with opener.open(CATALOG, timeout=8) as response:
             content = response.read(1024 * 1024 + 1)
             if response.status != 200 or len(content) > 1024 * 1024:
@@ -467,7 +589,8 @@ class PhoneSetup:
                 self.names.settimeout(1)  # so a closed socket is let go of, not held by a waiting thread
                 self.names.bind((address, 53))
                 threading.Thread(target=self.answer_names, args=(self.names, address), daemon=True).start()
-                self.server = SetupServer((address, 80), SetupHandler)
+                setup_cls, handler_cls = _build_setup_http()
+                self.server = setup_cls((address, 80), handler_cls)
                 self.server.setup = self
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
             except OSError as error:
@@ -579,42 +702,6 @@ class PhoneSetup:
             if self.state != 'joining':
                 self.state, self.error, self.password = 'off', False, ''
             return self.describe()
-
-
-class SetupServer(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-    setup = None
-
-
-class SetupHandler(http.server.BaseHTTPRequestHandler):
-    """The one page on the setup network. Whatever address a phone asks for, it gets this."""
-    timeout = 10
-
-    def reply(self, body):
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self.reply(self.server.setup.page())
-
-    def do_POST(self):
-        try:
-            size = int(self.headers.get('Content-Length') or 0)
-            if not 0 < size <= 2048:
-                raise ValueError
-            fields = urllib.parse.parse_qs(self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=4)
-            accepted = self.server.setup.chosen(fields.get('ssid', [''])[0], fields.get('password', [''])[0])
-        except (ValueError, UnicodeError):
-            accepted = False
-        self.reply(self.server.setup.joining_page() if accepted else self.server.setup.page())
-
-    def log_message(self, *_):
-        pass  # Nothing a phone sends is written down.
 
 
 class Onboarding:
@@ -887,6 +974,11 @@ def start_power(server, state_dir):
 
     def run():
         try:
+            if not Path('/run/cubby-power-dark').exists():
+                for _ in range(18):
+                    if Path('/run/0-runtime-dir/cubby-ui-ready').exists():
+                        break
+                    time.sleep(0.2)
             power.run(server.events, state_dir)
         except Exception as error:
             print('Cubby power stopped:', error, file=sys.stderr)
@@ -928,19 +1020,33 @@ def start_management():
         return None
 
 
+def _deferred(delay, fn, *args):
+    time.sleep(delay)
+    fn(*args)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--socket', default=SOCKET)
-    parser.add_argument('--state', default='/storage/cubby/state')
-    args = parser.parse_args()
-    if os.geteuid() != 0:
-        parser.error('Host network helper requires device root')
-    path = Path(args.socket)
+    argv = sys.argv[1:]
+    if (len(argv) == 4 and argv[0] == '--socket' and argv[2] == '--state'
+            and not argv[1].startswith('-') and not argv[3].startswith('-')):
+        socket_arg, state_arg = argv[1], argv[3]
+        if os.geteuid() != 0:
+            print('Host network helper requires device root', file=sys.stderr)
+            sys.exit(2)
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--socket', default=SOCKET)
+        parser.add_argument('--state', default='/storage/cubby/state')
+        parsed = parser.parse_args()
+        if os.geteuid() != 0:
+            parser.error('Host network helper requires device root')
+        socket_arg, state_arg = parsed.socket, parsed.state
+    path = Path(socket_arg)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     # Before the socket exists: the session's browser starts once it does, and must find a Cubby already erased.
     try:
-        if finish_factory_reset(args.state, NetworkManager()):
+        if finish_factory_reset(state_arg, NetworkManager()):
             print('Cubby factory reset: done', file=sys.stderr)
     except Exception as error:  # Never keeps a Cubby from starting; the mark stays and it is tried again.
         print('Cubby factory reset did not finish:', type(error).__name__, file=sys.stderr)
@@ -949,11 +1055,13 @@ def main():
     with HostServer(str(path), HostHandler) as server:
         os.chmod(path, 0o600)
         server.allowed_uid = 0
-        server.manager = Onboarding(NetworkManager(), args.state)
-        threading.Thread(target=bridge_to_guarded_updates, daemon=True).start()
-        threading.Thread(target=install_boot_screen_once_confirmed, daemon=True).start()
-        start_power(server, args.state)
-        threading.Thread(target=start_identity, args=(args.state,), daemon=True).start()
+        server.manager = Onboarding(NetworkManager(), state_arg)
+        threading.Thread(target=_deferred, args=(15.0, bridge_to_guarded_updates), daemon=True).start()
+        threading.Thread(target=_deferred, args=(15.0, install_boot_screen_once_confirmed), daemon=True).start()
+        start_power(server, state_arg)
+        id_delay = 10.0 if (Path(state_arg) / 'device-identity.json').is_file() else 0.0
+        threading.Thread(target=_deferred if id_delay else start_identity,
+                         args=(id_delay, start_identity, state_arg) if id_delay else (state_arg,), daemon=True).start()
         # chroot-run terminates this helper when its browser exits. Reap the
         # optional listener too, rather than leaving an orphan on each restart.
         previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

@@ -557,5 +557,91 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('Restart=no', unit)
 
 
+class StartupClocksTests(unittest.TestCase):
+    def make_sysfs(self, root, *, max_freq='1416000', boost='0', cpu_gov='ondemand',
+                   gpu_gov='simple_ondemand', temp='42000', with_gpu=True):
+        cpu = root / boot_screen.StartupClocks.CPU_DIR
+        cpu.mkdir(parents=True)
+        (cpu / 'scaling_max_freq').write_text(max_freq + '\n')
+        (cpu / 'boost').write_text(boost + '\n')
+        (cpu / 'scaling_governor').write_text(cpu_gov + '\n')
+        if with_gpu:
+            gpu = root / boot_screen.StartupClocks.GPU_DIR
+            gpu.mkdir(parents=True)
+            (gpu / 'available_governors').write_text('userspace powersave performance simple_ondemand\n')
+            (gpu / 'governor').write_text(gpu_gov + '\n')
+        thermal = root / boot_screen.StartupClocks.THERMAL
+        thermal.parent.mkdir(parents=True)
+        thermal.write_text(temp + '\n')
+        (root / 'run/rocknix').mkdir(parents=True)
+        return cpu, (root / boot_screen.StartupClocks.GPU_DIR) if with_gpu else None, thermal
+
+    def test_boosts_cpu_and_panfrost_reasserts_after_autostart_and_restores_at_ui_ready(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            # H700 kernel boots on 'performance'; ROCKNIX autostart writes 'ondemand' at start.games.
+            cpu, gpu, _ = self.make_sysfs(root, cpu_gov='performance')
+            clocks = boot_screen.StartupClocks(root, limit=30.0)
+            self.assertTrue(clocks.enter())
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'performance')
+            self.assertEqual((gpu / 'governor').read_text().strip(), 'performance')
+            self.assertTrue((root / boot_screen.StartupClocks.LOCK).is_file())
+            # A second claim while active is refused.
+            self.assertFalse(boot_screen.StartupClocks(root, limit=30.0).enter())
+            # ROCKNIX autostart transitions CPU to ondemand when touching start.games; capture & reassert once.
+            (cpu / 'scaling_governor').write_text('ondemand\n')
+            (root / boot_screen.StartupClocks.START_GAMES).touch()
+            clocks.tick(16.3, finished=False)
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'performance')
+            self.assertEqual(clocks.cpu_prev, 'ondemand')
+            self.assertTrue(clocks.reasserted)
+            # Only one reassert is permitted so manual later changes are respected.
+            (cpu / 'scaling_governor').write_text('powersave\n')
+            clocks.tick(17.0, finished=False)
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'powersave')
+            (cpu / 'scaling_governor').write_text('performance\n')
+            # UI ready restores ROCKNIX's steady-state governors and removes the lock.
+            clocks.tick(17.5, finished=True)
+            self.assertFalse(clocks.active)
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'ondemand')
+            self.assertEqual((gpu / 'governor').read_text().strip(), 'simple_ondemand')
+            self.assertFalse((root / boot_screen.StartupClocks.LOCK).exists())
+
+    def test_restores_on_thermal_or_timeout_and_refuses_unsafe_hardware_state(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            cpu, gpu, thermal = self.make_sysfs(root)
+            # Thermal ceiling restores immediately.
+            clocks = boot_screen.StartupClocks(root, limit=30.0)
+            self.assertTrue(clocks.enter())
+            thermal.write_text('60000\n')
+            clocks.tick(12.0, finished=False)
+            self.assertFalse(clocks.active)
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'ondemand')
+            self.assertEqual((gpu / 'governor').read_text().strip(), 'simple_ondemand')
+            # Refuses entry at >= 60C, non-1416000 max freq, boost != 0, or pre-existing symlink lock.
+            self.assertFalse(boot_screen.StartupClocks(root, limit=30.0).enter())
+            thermal.write_text('40000\n')
+            (cpu / 'scaling_max_freq').write_text('1512000\n')
+            self.assertFalse(boot_screen.StartupClocks(root, limit=30.0).enter())
+            (cpu / 'scaling_max_freq').write_text('1416000\n')
+            (cpu / 'boost').write_text('1\n')
+            self.assertFalse(boot_screen.StartupClocks(root, limit=30.0).enter())
+            (cpu / 'boost').write_text('0\n')
+            (root / boot_screen.StartupClocks.LOCK).symlink_to('dangling')
+            self.assertFalse(boot_screen.StartupClocks(root, limit=30.0).enter())
+            (root / boot_screen.StartupClocks.LOCK).unlink()
+            # Timeout restores cleanly even when GPU devfreq is absent.
+            for child in gpu.iterdir():
+                child.unlink()
+            gpu.rmdir()
+            clocks = boot_screen.StartupClocks(root, limit=20.0)
+            self.assertTrue(clocks.enter())
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'performance')
+            clocks.tick(20.1, finished=False)
+            self.assertFalse(clocks.active)
+            self.assertEqual((cpu / 'scaling_governor').read_text().strip(), 'ondemand')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -42,3 +42,18 @@ class LeanSystemTests(unittest.TestCase):
             path.write_bytes(b'unknown')
             with self.assertRaisesRegex(ValueError, 'lean'):
                 lean.check_system(path)
+
+    def test_256k_sorted_layout_validates_sort_file_and_profile_pins(self):
+        self.assertEqual(lean.check_sort_file(), lean.STARTUP_SORT)
+        lines = lean.STARTUP_SORT.read_text().splitlines()
+        self.assertGreater(len(lines), 4000)
+        self.assertEqual(lean.LAYOUTS['256k-sorted']['profile'], lean.PROFILE_256K)
+        self.assertEqual(lean.PROFILES[lean.PROFILE_256K]['system_sha256'], lean.SYSTEM_256K_SHA256)
+        self.assertEqual(lean.PROFILES[lean.PROFILE_256K]['sidecar_sha256'], lean.SIDECAR_256K_SHA256)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / 'bad.sort'
+            bad.write_text('usr/bin/sway -1000\n')
+            with self.assertRaisesRegex(ValueError, 'sort recipe'):
+                lean.check_sort_file(bad)
+            with self.assertRaisesRegex(ValueError, 'layout'):
+                lean.repack(Path(tmp) / 'SYSTEM', Path(tmp) / 'out', layout='unknown')

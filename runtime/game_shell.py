@@ -9,7 +9,7 @@ TAG = '<script src="/runtime/core/handheld-embed.js"></script><script src="/runt
 SPLASH = ('<style>#cubby-splash{position:fixed;inset:0;z-index:2147483647;background:#1a1420 center/cover no-repeat;'
           'pointer-events:none;transition:opacity .2s}#cubby-splash::after{content:\'\';position:absolute;left:50%;bottom:9%;width:40px;height:40px;margin-left:-26px;border:6px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;background:rgba(20,16,32,.55);box-shadow:0 0 0 4px rgba(20,16,32,.55);filter:drop-shadow(0 2px 3px rgba(0,0,0,.6));animation:cubby-spin .8s linear infinite}@keyframes cubby-spin{to{transform:rotate(360deg)}}</style>'
           '<script>(function(){var u;try{u=sessionStorage.getItem("cubby:splash");sessionStorage.removeItem("cubby:splash")}catch(e){}'
-          'if(!u||!/^(\\/games\\/|data:image\\/jpeg;base64,)/.test(u)||!window.CanvasRenderingContext2D)return;'
+          'if(!u||!/^(\\/(?:games|media)\\/|data:image\\/jpeg;base64,)/.test(u)||!window.CanvasRenderingContext2D)return;'
           'var d=document.createElement("div");d.id="cubby-splash";d.style.backgroundImage="url(\\""+u.replace(/["\\\\]/g,"")+"\\")";'
           'document.documentElement.appendChild(d);var P=CanvasRenderingContext2D.prototype,M=["drawImage","fillRect","putImageData"],O={},gone=0;'
           'function restore(){M.forEach(function(m){P[m]=O[m]})}'

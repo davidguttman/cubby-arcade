@@ -15,3 +15,14 @@ class GameShellTests(unittest.TestCase):
         prefixed = b'<!-- game -->\n' + source
         self.assertTrue(game_shell.inject(prefixed).startswith(b'<!-- game -->\n<!DOCTYPE html>' + game_shell.SPLASH.encode() + game_shell.TAG.encode()))
         self.assertEqual(game_shell.inject(b'<canvas></canvas>'), game_shell.SPLASH.encode() + game_shell.TAG.encode() + b'<canvas></canvas>')
+
+    def test_splash_accepts_cached_media_cover_urls_and_rejects_external_schemes(self):
+        import re
+        match = re.search(r"!(\/\^.*\/)\.test\(u\)", game_shell.SPLASH)
+        self.assertIsNotNone(match)
+        pattern = re.compile(match.group(1)[1:-1].replace(r'\/', '/'))
+        self.assertTrue(pattern.search('/games/trail-mix/cover.png'))
+        self.assertTrue(pattern.search('/media/abc123.jpg'))
+        self.assertTrue(pattern.search('data:image/jpeg;base64,/9j/4AAQ'))
+        self.assertFalse(pattern.search('https://evil.example/cover.png'))
+        self.assertFalse(pattern.search('javascript:alert(1)'))

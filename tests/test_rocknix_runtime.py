@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -58,6 +59,110 @@ class SessionTests(unittest.TestCase):
             self.assertTrue(launched.startswith('bundled '), launched)
             self.assertIn('--webprocess-failure=restart', launched)   # a crashed game's reload goes to the hub (rocknix/webprocess.py)
 
+    def _run_session(self, model, *, with_wl_module=True, early_gate=False, fail_health=False):
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            runtime_dir = temporary / 'runtime'
+            runtime_dir.mkdir()
+            net_dir = temporary / 'net'
+            net_dir.mkdir()
+            (net_dir / 'ready').touch()
+            socket_path = runtime_dir / 'wayland-1'
+            net_sock = net_dir / 'socket'
+            result = temporary / 'launched.json'
+            cog_pid_file = temporary / 'cog.pid'
+            bundled = temporary / 'app/runtime/native/rg353v'
+            tools = temporary / 'tools'
+            bundled.mkdir(parents=True)
+            tools.mkdir(parents=True)
+            if with_wl_module:
+                wl_dir = bundled / 'cog-wl'
+                wl_dir.mkdir()
+                (wl_dir / 'libcogplatform-wl.so').write_bytes(b'\x7fELF')
+            cog_body = (
+                '#!' + sys.executable + '\n'
+                'import json, os, pathlib, sys, time\n'
+                'pathlib.Path(os.environ["COG_PID_FILE"]).write_text(str(os.getpid()))\n'
+                'pathlib.Path(os.environ["RESULT"]).write_text(json.dumps({\n'
+                '  "argv": sys.argv[1:],\n'
+                '  "ld_library_path": os.environ.get("LD_LIBRARY_PATH"),\n'
+                '  "platform": os.environ.get("COG_PLATFORM_NAME"),\n'
+                '  "moduledir": os.environ.get("COG_MODULEDIR"),\n'
+                '  "fullscreen": os.environ.get("COG_PLATFORM_WL_VIEW_FULLSCREEN"),\n'
+                '  "width": os.environ.get("COG_PLATFORM_WL_VIEW_WIDTH"),\n'
+                '  "height": os.environ.get("COG_PLATFORM_WL_VIEW_HEIGHT"),\n'
+                '  "kiosk": os.environ.get("COG_PLATFORM_GTK4_KIOSK"),\n'
+                '}))\n'
+                + ('time.sleep(10)\n' if fail_health else '')
+            )
+            (bundled / 'cog').write_text(cog_body)
+            (bundled / 'cog').chmod(0o755)
+            py_body = (
+                '#!/bin/sh\n'
+                'if [ "$1" = "-s" ]; then shift; fi\n'
+                'if [ "$1" = "-m" ]; then exec sleep 30; fi\n'
+                + ('sleep 0.25; exit 7\n' if fail_health else 'exit 0\n')
+            )
+            (tools / 'python3').write_text(py_body)
+            (tools / 'python3').chmod(0o755)
+            with socket.socket(socket.AF_UNIX) as compositor, socket.socket(socket.AF_UNIX) as helper:
+                compositor.bind(str(socket_path))
+                helper.bind(str(net_sock))
+                script = (ROOT / 'rocknix/session.sh').read_text()
+                script = script.replace('/opt/cubby', str(temporary / 'app'))
+                script = script.replace('/run/host-runtime', str(runtime_dir))
+                script = script.replace('/run/cubby-network', str(net_dir))
+                script = script.replace('/var/lib/handheld', str(temporary / 'state'))
+                environment = dict(
+                    os.environ,
+                    PATH=str(tools) + ':' + os.environ['PATH'],
+                    LD_LIBRARY_PATH='/opt/cubby-cog-gtk4-kiosk/lib/aarch64-linux-gnu',
+                    RESULT=str(result),
+                    COG_PID_FILE=str(cog_pid_file),
+                )
+                environment.pop('WAYLAND_DISPLAY', None)
+                for key in list(environment):
+                    if key.startswith('CUBBY_'):
+                        environment.pop(key, None)
+                if early_gate:
+                    environment['CUBBY_IMPORT_GATE'] = '1'
+                proc = subprocess.run(['bash', '-c', script, 'session.sh', model],
+                                      env=environment, capture_output=True, text=True, timeout=5)
+            recorded = json.loads(result.read_text()) if result.exists() else None
+            cog_pid = int(cog_pid_file.read_text()) if cog_pid_file.exists() else None
+            return proc, recorded, cog_pid
+
+    def test_rg34xxsp_uses_native_wayland_platform_without_gtk4_library_path(self):
+        proc, recorded, _ = self._run_session('Anbernic RG34XX-SP', with_wl_module=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('--platform=wl', recorded['argv'])
+        self.assertNotIn('--platform=gtk4', recorded['argv'])
+        self.assertEqual(recorded['ld_library_path'], '')
+        self.assertEqual(recorded['platform'], 'wl')
+        self.assertTrue(recorded['moduledir'].endswith('/runtime/native/rg353v/cog-wl'))
+        self.assertEqual((recorded['fullscreen'], recorded['width'], recorded['height'], recorded['kiosk']),
+                         ('1', '720', '480', '1'))
+
+    def test_rg353v_and_missing_wayland_module_keep_gtk4_platform_and_library_path(self):
+        for model, with_wl in (('Anbernic RG353V', True), ('Anbernic RG34XX-SP', False)):
+            with self.subTest(model=model, with_wl=with_wl):
+                proc, recorded, _ = self._run_session(model, with_wl_module=with_wl)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn('--platform=gtk4', recorded['argv'])
+                self.assertEqual(recorded['ld_library_path'], '/opt/cubby-cog-gtk4-kiosk/lib/aarch64-linux-gnu')
+                self.assertEqual(recorded['platform'], 'gtk4')
+                self.assertIsNone(recorded['moduledir'])
+
+    def test_cold_sp_session_overlaps_wayland_cog_and_reaps_it_if_health_fails(self):
+        proc, recorded, cog_pid = self._run_session(
+            'Anbernic RG34XX-SP', with_wl_module=True, early_gate=True, fail_health=True)
+        self.assertEqual(proc.returncode, 7)
+        self.assertIsNotNone(recorded, 'overlapped cog should start once Wayland is ready')
+        self.assertIn('--platform=wl', recorded['argv'])
+        self.assertIsNotNone(cog_pid)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(cog_pid, 0)
+
 
 class BundledCogTests(unittest.TestCase):
     COG = ROOT / 'runtime/native/rg353v/cog'
@@ -85,6 +190,27 @@ class BundledCogTests(unittest.TestCase):
         handler = object.__new__(assets.Handler)
         served = handler.translate_path('/runtime/native/rg353v/cog')
         self.assertTrue(served.endswith('.missing-runtime-asset'), served)
+
+    def test_release_carries_arm64_wayland_platform_module_matching_pinned_recipe(self):
+        module = ROOT / 'runtime/native/rg353v/cog-wl/libcogplatform-wl.so'
+        body = module.read_bytes()
+        self.assertEqual(body[:4], b'\x7fELF')
+        self.assertEqual(int.from_bytes(body[16:18], 'little'), 3)    # ET_DYN
+        self.assertEqual(int.from_bytes(body[18:20], 'little'), 183)  # EM_AARCH64
+        self.assertTrue(module.stat().st_mode & 0o111)
+        rel = 'runtime/native/rg353v/cog-wl/libcogplatform-wl.so'
+        self.assertEqual(app_path(rel), rel)
+        handler = object.__new__(assets.Handler)
+        served = handler.translate_path('/' + rel)
+        self.assertTrue(served.endswith('.missing-runtime-asset'), served)
+        recipe = (ROOT / 'rocknix/build-cog-wl.sh').read_text()
+        patch_sha = re.search(r'^PATCH_SHA=(\w+)$', recipe, re.MULTILINE).group(1)
+        module_sha = re.search(r'^MODULE_SHA=(\w+)$', recipe, re.MULTILINE).group(1)
+        patch_bytes = (ROOT / 'rocknix/patches/cog-0.18.4-wl-teardown.patch').read_bytes()
+        self.assertEqual(hashlib.sha256(patch_bytes).hexdigest(), patch_sha)
+        self.assertEqual(hashlib.sha256(body).hexdigest(), module_sha)
+        hardware = json.loads((ROOT / 'runtime/native/rg353v/hardware.json').read_text())
+        self.assertEqual(hardware['models']['Anbernic RG34XX-SP']['files'][rel], module_sha)
 
 
 class VersionTests(unittest.TestCase):
@@ -483,6 +609,100 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'line-cutter'})[0], 409)
             finally:
                 release.set()
+
+    def test_hub_response_inlines_core_assets_and_bootstrap_payload(self):
+        tricky = '<!-- <script>evil()</Script> -->'
+        self.state.write_feed_state({
+            'schema': 1,
+            'config': {'schema': 1, 'feeds': [{'name': tricky, 'url': 'https://play.cubbyarcade.com/catalog', 'enabled': True}]},
+            'cache': {},
+            'sources': {},
+        })
+        status, body = self.request('GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn(b'<style data-href="/runtime/core/hub.css">', body)
+        self.assertIn(b'<script data-src="/runtime/core/hub.js">', body)
+        self.assertIn(b'window.CubbyBootstrap=', body)
+        marker = b'window.CubbyBootstrap='
+        start = body.index(marker) + len(marker)
+        end = body.index(b';</script>', start)
+        raw_bootstrap = body[start:end]
+        self.assertNotIn(b'<', raw_bootstrap)
+        payload = json.loads(raw_bootstrap.decode())
+        self.assertEqual(set(payload), {'catalog', 'status', 'feeds', 'library'})
+        self.assertEqual(payload['feeds']['config']['feeds'][0]['name'], tricky)
+        self.assertIsInstance(payload['catalog'], list)
+        self.assertIsInstance(payload['library'], list)
+        self.assertIn(b'<script data-src="/rocknix/bridge.js">', body[end:])
+
+    def test_oversized_post_error_closes_keepalive_connection_to_prevent_desync(self):
+        import http.client
+        smuggled = 'x' * 1100 + '\r\nGET /api/library HTTP/1.1\r\nHost: ' + self.origin.removeprefix('http://') + '\r\n\r\n'
+        conn = http.client.HTTPConnection(*self.httpd.server_address, timeout=5)
+        try:
+            conn.request('POST', '/api/device-name', body=smuggled, headers={
+                'Origin': self.origin,
+                'Referer': self.origin + '/',
+                'X-Cubby-Session': self.state.token,
+                'Content-Type': 'application/json',
+            })
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 400)
+            self.assertEqual(resp.getheader('Connection', '').lower(), 'close')
+            resp.read()
+        finally:
+            conn.close()
+
+    def test_offline_background_update_skips_without_spawning_install(self):
+        from rocknix import server
+        self.assertEqual(self.install()['phase'], 'installed')
+        self.state.developer = False
+        with patch.object(server.network.subprocess, 'check_output', side_effect=FileNotFoundError()), \
+                patch.object(server.network, 'proc_local_addresses_only', return_value=True):
+            status, body = self.request('POST', '/api/install', {'id': 'line-cutter', 'update': True})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {'skipped': True})
+            fetch_status, _ = self.request('POST', '/api/feeds/fetch', {'url': 'https://play.cubbyarcade.com/catalog'})
+            self.assertEqual(fetch_status, 400)
+
+    def test_lazy_module_proxies_forward_unittest_mock_patching(self):
+        import subprocess, sys
+        check = (
+            'from unittest.mock import patch\n'
+            'with patch("runtime.file_manifest.argparse.ArgumentParser") as m1:\n'
+            '    import runtime.file_manifest as fm\n'
+            '    assert fm.argparse.ArgumentParser is m1\n'
+            'with patch("runtime.catalog.urllib.request") as m2:\n'
+            '    import runtime.catalog as cat\n'
+            '    assert cat.urllib.request is m2\n'
+        )
+        subprocess.run([sys.executable, '-c', check], cwd=ROOT, check=True, timeout=10)
+
+    def test_warm_core_scripts_and_single_game_fadvise_are_bounded_to_active_launch(self):
+        from rocknix import server
+        self.state.warm_core_scripts()
+        for name in ('handheld-embed.js', 'profiles.js', 'link.js'):
+            target = ROOT / 'runtime/core' / name
+            self.assertIn(str(target), self.state._file_cache)
+            self.assertEqual(self.state._file_cache[str(target)][1], target.read_bytes())
+        self.assertEqual(self.install()['phase'], 'installed')
+        hinted = []
+        def record_advise(fd, offset, size, advice):
+            self.assertEqual(advice, os.POSIX_FADV_WILLNEED)
+            hinted.append((os.fstat(fd).st_ino, offset, size))
+        self.state.active_game = 'line-cutter'
+        with patch.object(server.os, 'posix_fadvise', side_effect=record_advise):
+            self.state.warm_game('line-cutter')
+            self.assertTrue(hinted)
+            self.assertLessEqual(sum(size for _, _, size in hinted), 16 * 1024 * 1024)
+            # Switching away or passing an unknown game id performs no further work.
+            hinted.clear()
+            self.state.active_game = 'other-game'
+            self.state.warm_game('line-cutter')
+            self.assertEqual(hinted, [])
+            self.state.active_game = 'missing-game'
+            self.state.warm_game('missing-game')
+            self.assertEqual(hinted, [])
 
 class FeedIOTests(unittest.TestCase):
     def test_raw_feed_io_is_persistent_without_refresh_or_merge_policy(self):

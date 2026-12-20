@@ -8,28 +8,67 @@ Only explicit configuration enables production updates; no test key or unsigned
 fallback is shipped. This module is stdlib-only on the ROCKNIX host.
 """
 from __future__ import annotations
-import argparse
-import base64
-import hashlib
-import http.client
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-import shutil
 import signal
 import socket
 import socketserver
 import stat
 import subprocess
-import tempfile
+import sys
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-import zipfile
+
+
+class _LazyModule:
+    def __init__(self, name, sub=()):
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_sub', sub)
+
+    def _load(self):
+        mod = __import__(self._name)
+        for s in self._sub:
+            __import__(f'{self._name}.{s}')
+        globals()[self._name] = mod
+        return mod
+
+    def __getattr__(self, attr):
+        return getattr(self._load(), attr)
+
+    def __setattr__(self, attr, val):
+        setattr(self._load(), attr, val)
+
+    def __delattr__(self, attr):
+        delattr(self._load(), attr)
+
+
+argparse = _LazyModule('argparse')
+base64 = _LazyModule('base64')
+hashlib = _LazyModule('hashlib')
+http = _LazyModule('http', ('client',))
+shutil = _LazyModule('shutil')
+tempfile = _LazyModule('tempfile')
+urllib = _LazyModule('urllib', ('error', 'parse', 'request'))
+zipfile = _LazyModule('zipfile')
+
+
+def _build_secure_redirect():
+    class SecureRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,headers,newurl):
+            https(newurl)
+            return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+    globals()['SecureRedirect'] = SecureRedirect
+    return SecureRedirect
+
+
+def __getattr__(name):
+    if name == 'SecureRedirect':
+        return _build_secure_redirect()
+    raise AttributeError(name)
 
 RUNTIME = 'e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92'
 MAX_ARCHIVE = 128 * 1024**2
@@ -48,7 +87,8 @@ RG34XXSP_MODEL = 'Anbernic RG34XX-SP'
 # physical-host policy and the persistent updater compatibility gate.
 RG34XXSP_SUPPORT = (DEVICE_BUNDLE+'/chroot-run.sh', 'runtime/native/rg353v/hardware.py',
                 'rocknix/server.py', 'runtime/core/preferences.js',
-                'runtime/core/hub.js', 'rocknix/updates.py')
+                'runtime/core/hub.js', 'rocknix/updates.py',
+                'rocknix/session.sh', 'runtime/native/rg353v/cog-wl/libcogplatform-wl.so')
 BRIDGED_SUFFIX = '-p2'
 SOCKET = os.environ.get('CUBBY_UPDATER_SOCKET', '/run/cubby-updater/socket')
 STOCK = os.environ.get('CUBBY_STOCK', '/usr/bin/start_es.sh')
@@ -279,14 +319,8 @@ def read_json(path, default=None):
     except FileNotFoundError: return {} if default is None else default
 
 
-class SecureRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,req,fp,code,msg,headers,newurl):
-        https(newurl)
-        return super().redirect_request(req,fp,code,msg,headers,newurl)
-
-
 def open_url(url):
-    return urllib.request.build_opener(SecureRedirect()).open(url,timeout=45)
+    return urllib.request.build_opener(_build_secure_redirect()()).open(url,timeout=45)
 
 
 def fetch(url, maximum, exact=None):
@@ -316,6 +350,15 @@ def fetch_file(url, path, size, sha256, chunk=1024**2):
 
 RUNTIME_PROBE = r"""set -euo pipefail
 ROOT=$1
+if [ -f "$ROOT/rootfs.sq" ]; then
+  stage_mp=$(mktemp -d /run/cubby-sq.XXXXXX)
+  mount -t tmpfs -o mode=0755,nodev,nosuid,size=16m tmpfs "$stage_mp"
+  mkdir -p "$stage_mp/lower" "$stage_mp/upper" "$stage_mp/work"
+  mount -t squashfs -o loop,ro,nodev,nosuid "$ROOT/rootfs.sq" "$stage_mp/lower"
+  mount -t overlay -o nodev,nosuid,lowerdir="$stage_mp/lower",upperdir="$stage_mp/upper",workdir="$stage_mp/work" overlay "$ROOT"
+  umount -l "$stage_mp/lower" "$stage_mp"
+  rmdir "$stage_mp"
+fi
 mount --rbind /dev "$ROOT/dev"
 mount --make-rslave "$ROOT/dev"
 mount -t proc proc "$ROOT/proc"
@@ -323,6 +366,19 @@ chroot "$ROOT" /usr/bin/python3 --version
 chroot "$ROOT" /usr/bin/openssl version
 chroot "$ROOT" /usr/bin/cog --version
 """
+
+
+def _stage_squashfs_runtime(stage, archive):
+    for rel in ('dev','proc','sys','etc','opt/cubby','var/lib/handheld',
+                'run/host-runtime','run/udev','run/cubby-network','run/cubby-updater','usr/bin'):
+        (stage/rel).mkdir(parents=True,exist_ok=True)
+    for binary in ('usr/bin/python3','usr/bin/cog'):
+        entry=stage/binary
+        entry.write_bytes(b'#!/bin/sh\nexit 126\n')
+        entry.chmod(0o755)
+    dest=stage/'rootfs.sq'
+    os.rename(archive,dest)
+    dest.chmod(0o444)
 
 
 def probe_runtime(root):
@@ -389,11 +445,27 @@ class Manager:
             else:
                 root=(self.base/'current/rootfs').resolve(strict=True)
                 # Verification runs inside the known runtime, not the candidate.
-                temporary=root/'run/cubby-signature'
-                temporary.mkdir(parents=True,exist_ok=True)
-                for source,target in [(d/'manifest','manifest'),(d/'signature','signature'),(self.trust_dir()/c['public_key'],'key')]:
-                    shutil.copyfile(source,temporary/target)
-                cmd=['chroot',str(root),'/usr/bin/openssl','pkeyutl','-verify','-pubin','-rawin','-inkey','/run/cubby-signature/key','-in','/run/cubby-signature/manifest','-sigfile','/run/cubby-signature/signature']
+                if (root/'rootfs.sq').is_file():
+                    cmd=['unshare','--mount','--propagation','private','bash','-ec',
+                         'ROOT=$1; DIR=$2; mp="$DIR/mp"; mkdir -p "$mp"; '
+                         'mount -t tmpfs -o mode=0755,nodev,nosuid,size=8m tmpfs "$mp"; '
+                         'mkdir -p "$mp/l" "$mp/u" "$mp/w"; '
+                         'mount -t squashfs -o loop,ro,nodev,nosuid "$ROOT/rootfs.sq" "$mp/l"; '
+                         'mount -t overlay -o nodev,nosuid,lowerdir="$mp/l",upperdir="$mp/u",workdir="$mp/w" overlay "$ROOT"; '
+                         'mkdir -p "$ROOT/run/cubby-signature"; '
+                         'cp "$DIR/manifest" "$ROOT/run/cubby-signature/manifest"; '
+                         'cp "$DIR/signature" "$ROOT/run/cubby-signature/signature"; '
+                         'cp "$3" "$ROOT/run/cubby-signature/key"; '
+                         'exec chroot "$ROOT" /usr/bin/openssl pkeyutl -verify -pubin -rawin '
+                         '-inkey /run/cubby-signature/key -in /run/cubby-signature/manifest '
+                         '-sigfile /run/cubby-signature/signature',
+                         '--',str(root),str(d),str(self.trust_dir()/c['public_key'])]
+                else:
+                    temporary=root/'run/cubby-signature'
+                    temporary.mkdir(parents=True,exist_ok=True)
+                    for source,target in [(d/'manifest','manifest'),(d/'signature','signature'),(self.trust_dir()/c['public_key'],'key')]:
+                        shutil.copyfile(source,temporary/target)
+                    cmd=['chroot',str(root),'/usr/bin/openssl','pkeyutl','-verify','-pubin','-rawin','-inkey','/run/cubby-signature/key','-in','/run/cubby-signature/manifest','-sigfile','/run/cubby-signature/signature']
             result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
             if result.returncode: raise ValueError('Update signature rejected')
         def unique(pairs):
@@ -570,10 +642,15 @@ class Manager:
         stage=Path(tempfile.mkdtemp(prefix='.runtime-',dir=runtimes))
         try:
             fetch_file(r['url'],download,r['size'],r['sha256'])
-            # Unpacking takes minutes on this CPU and may overlap someone playing.
-            polite=['nice','-n','19'] if shutil.which('nice') else []
-            subprocess.run([*polite,'tar','--numeric-owner','-xJf',str(download),'-C',str(stage)],check=True,
-                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=RUNTIME_TIMEOUT)
+            with download.open('rb') as header_stream:
+                magic=header_stream.read(4)
+            if magic==b'hsqs':
+                _stage_squashfs_runtime(stage,download)
+            else:
+                # Unpacking takes minutes on this CPU and may overlap someone playing.
+                polite=['nice','-n','19'] if shutil.which('nice') else []
+                subprocess.run([*polite,'tar','--numeric-owner','-xJf',str(download),'-C',str(stage)],check=True,
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=RUNTIME_TIMEOUT)
             self.probe(stage)
             for directory,_,files in os.walk(stage,topdown=False):
                 for name in files:
@@ -973,12 +1050,17 @@ def supervisor(base):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--base',type=Path,default=Path('/storage/cubby'))
-    parser.add_argument('command',choices=['supervise'])
-    args=parser.parse_args()
-    import sys
-    try: code=supervisor(args.base)
+    argv=sys.argv[1:]
+    if len(argv)==3 and argv[0]=='--base' and not argv[1].startswith('-') and argv[2]=='supervise':
+        base=Path(argv[1])
+    elif argv==['supervise']:
+        base=Path('/storage/cubby')
+    else:
+        parser=argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--base',type=Path,default=Path('/storage/cubby'))
+        parser.add_argument('command',choices=['supervise'])
+        base=parser.parse_args().base
+    try: code=supervisor(base)
     except (OSError,ValueError,KeyError,TypeError):
         print('Cubby supervisor failed; returning to ROCKNIX.',file=sys.stderr)
         if os.environ.get('CUBBY_GUARD')=='1': sys.exit(1)

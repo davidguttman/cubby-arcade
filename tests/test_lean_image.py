@@ -125,3 +125,28 @@ class LeanImageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'resize'):
                 prod.validate_lean_storage({'.please_resize_me':mode})
         prod.validate_lean_storage({'.please_resize_me':stat.S_IFREG|0o644})
+
+    def test_256k_sorted_and_squashfs_runtime_bench_plans_keep_stock_separation(self):
+        from rocknix import squash_runtime
+        clean = {'source_commit': 'b'*40, 'source_dirty': False}
+        with patch.object(image, 'source_provenance', return_value=clean):
+            plan = prod.source_plan(
+                ROOT, model='rg34xxsp', memory='ddr3', panel='v2',
+                lean_bench=True, system_profile=lean_system.PROFILE_256K,
+                squashfs_rootfs=True,
+            )
+            with self.assertRaisesRegex(ValueError, '--lean-system'):
+                prod.source_plan(ROOT, model='rg34xxsp', memory='ddr3', panel='v2',
+                                 lean_bench=False, squashfs_rootfs=True)
+        self.assertEqual(plan['system_profile'], lean_system.PROFILE_256K)
+        self.assertEqual(plan['runtime_profile'], squash_runtime.RUNTIME_PROFILE)
+        self.assertEqual(plan['flash_files']['SYSTEM'], lean_system.SYSTEM_256K_SHA256)
+        self.assertEqual(plan['flash_files']['SYSTEM.MD5'], lean_system.SIDECAR_256K_SHA256)
+        sq_entry = [k for k in plan['storage_files'] if k.endswith('/rootfs/rootfs.sq')]
+        self.assertEqual(len(sq_entry), 1)
+        self.assertEqual(plan['storage_files'][sq_entry[0]], squash_runtime.SQUASHFS_RUNTIME_SHA256)
+        prod.validate_system_profile(plan, lean_bench=True)
+        with self.assertRaisesRegex(ValueError, 'stock'):
+            prod.validate_system_profile(plan, lean_bench=False)
+        with self.assertRaisesRegex(ValueError, 'SquashFS'):
+            prod.validate_system_profile({**plan, 'runtime_profile': 'tampered'}, lean_bench=True)

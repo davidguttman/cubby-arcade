@@ -450,3 +450,73 @@ class HintTests(unittest.TestCase):
         (self.runtime / 'usr').symlink_to(outside)
         screen.warm(self.root)
         self.assertFalse(self.hints)
+
+    def test_wayland_module_skips_gtk4_and_prioritizes_core_runtime_before_llvm(self):
+        wl = self.release / screen.WL_MODULE
+        wl.parent.mkdir(parents=True)
+        wl.write_bytes(b'\x7fELF')
+        skipped = {
+            (self.runtime / name).stat().st_ino
+            for name, _, _ in self.data['files']
+            if name.startswith(screen.WL_SKIP_LIBS)
+        }
+        self.assertTrue(skipped)
+        read = os.read
+        allowed = {(self.release / 'image.json').stat().st_ino, self.map.stat().st_ino}
+        def metadata_only(fd, size):
+            self.assertIn(os.fstat(fd).st_ino, allowed)
+            return read(fd, size)
+        with mock.patch.object(screen.os, 'read', metadata_only):
+            hinted_bytes = screen.warm(self.root)
+        ordered_files = sorted(
+            (item for item in self.data['files'] if not item[0].startswith(screen.WL_SKIP_LIBS)),
+            key=screen._wl_order,
+        )
+        expected = []
+        for name, size, ranges in ordered_files:
+            inode = (self.runtime / name).stat().st_ino
+            for start, end in ranges:
+                limit = min(size, end * 4096)
+                for offset in range(start * 4096, limit, 256 * 1024):
+                    expected.append((inode, offset, min(256 * 1024, limit - offset)))
+        self.assertEqual(self.hints, expected)
+        self.assertEqual(hinted_bytes, sum(size for _, _, size in expected))
+        # python3.13 is hinted ahead of libWPEWebKit, and libWPEWebKit ahead of libLLVM.
+        first_seen = {}
+        for index, (ino, _, _) in enumerate(self.hints):
+            first_seen.setdefault(ino, index)
+        py_ino = (self.runtime / 'usr/bin/python3.13').stat().st_ino
+        wpe_ino = (self.runtime / 'usr/lib/aarch64-linux-gnu/libWPEWebKit-2.0.so.1.5.8').stat().st_ino
+        llvm_ino = (self.runtime / 'usr/lib/aarch64-linux-gnu/libLLVM.so.19.1').stat().st_ino
+        self.assertLess(first_seen[py_ino], first_seen[wpe_ino])
+        self.assertLess(first_seen[wpe_ino], first_seen[llvm_ino])
+
+    def test_squashfs_runtime_hints_archive_in_image_and_platform_update_layouts(self):
+        sq = self.runtime / 'rootfs.sq'
+        with sq.open('wb') as stream:
+            stream.truncate(700 * 1024)
+        self.assertEqual(screen.warm(self.root), 700 * 1024)
+        self.assertEqual(self.hints, [
+            (sq.stat().st_ino, 0, 256 * 1024),
+            (sq.stat().st_ino, 256 * 1024, 256 * 1024),
+            (sq.stat().st_ino, 512 * 1024, 188 * 1024),
+        ])
+        # Also test a schema-2 platform update using SQUASHFS_RUNTIME in shared runtimes/.
+        self.hints.clear()
+        self.age = 7.0
+        shared = self.base / 'runtimes' / screen.SQUASHFS_RUNTIME
+        shared.parent.mkdir()
+        self.runtime.rename(shared)
+        self.runtime.symlink_to('../../runtimes/' + screen.SQUASHFS_RUNTIME)
+        (self.release / 'image.json').unlink()
+        meta = dict(schema=2, kind='platform', product='cubby-rg353v', architecture='aarch64',
+                    version='0.70.0', sequence=700001, archive={'sha256': 'b' * 64},
+                    supervisor_api=2, channel='stable', rocknix='20261101',
+                    runtime={'sha256': screen.SQUASHFS_RUNTIME})
+        new = self.base / 'releases' / updates.Manager.release_id(meta)
+        self.release = self.release.rename(new)
+        (self.base / 'current').unlink()
+        (self.base / 'current').symlink_to(new.relative_to(self.base))
+        (new / 'release.json').write_text(json.dumps(meta))
+        self.assertEqual(screen.warm(self.root), 700 * 1024)
+        self.assertEqual(len(self.hints), 3)

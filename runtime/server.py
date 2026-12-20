@@ -16,6 +16,9 @@ GAMES = packages.GAMES
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    disable_nagle_algorithm = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -161,6 +164,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400)
             return
         self.send_response(204)
+        self.send_header('Content-Length', '0')
         self.end_headers()
 
 

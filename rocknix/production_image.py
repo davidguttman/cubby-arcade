@@ -23,7 +23,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from rocknix import image, lean_system
+from rocknix import image, lean_system, squash_runtime
 from rocknix.boot_splash import payload
 from rocknix.device.management import valid_keys
 from rocknix.device.identity import new_identity, validate_identity
@@ -80,29 +80,40 @@ def validate_updater(root):
             thread.join(timeout=6)
 
 
-def firmware_pins(lean_bench):
+def firmware_pins(lean_bench, system_profile=lean_system.PROFILE):
     if not lean_bench:
         return H700_FIRMWARE_FILES
-    return {**H700_FIRMWARE_FILES, 'SYSTEM': lean_system.SYSTEM_SHA256,
-            'SYSTEM.MD5': lean_system.SIDECAR_SHA256}
+    spec = lean_system.PROFILES.get(system_profile)
+    if spec is None:
+        raise ValueError('Missing or invalid lean bench firmware pins')
+    return {**H700_FIRMWARE_FILES, 'SYSTEM': spec['system_sha256'],
+            'SYSTEM.MD5': spec['sidecar_sha256']}
 
 
 def validate_system_profile(plan, *, lean_bench):
     # The verifier's caller, not a supplied receipt, opts in to non-stock firmware.
     if not lean_bench:
-        if 'system_profile' in plan:
+        if 'system_profile' in plan or 'runtime_profile' in plan:
             raise ValueError('Unexpected system profile; refusing bench image as stock')
         return
-    if (plan.get('model') != 'RG34XXSP' or plan.get('system_profile') != lean_system.PROFILE
+    sys_prof = plan.get('system_profile')
+    if (plan.get('model') != 'RG34XXSP' or sys_prof not in lean_system.PROFILES
             or plan.get('hardware_validated') is not False
-            or any(plan['flash_files'].get(k) != v for k,v in firmware_pins(True).items())):
+            or any(plan['flash_files'].get(k) != v for k,v in firmware_pins(True, sys_prof).items())):
         raise ValueError('Missing or invalid lean bench firmware pins')
+    rt_prof = plan.get('runtime_profile')
+    if rt_prof is not None and rt_prof != squash_runtime.RUNTIME_PROFILE:
+        raise ValueError('Invalid bench SquashFS runtime profile')
 
 
 def source_plan(root, expected_version=None, *, model='rg353v', memory=None, panel=None,
-                lean_bench=False):
-    if lean_bench and model != 'rg34xxsp':
+                lean_bench=False, system_profile=lean_system.PROFILE, squashfs_rootfs=False):
+    if (lean_bench or squashfs_rootfs) and model != 'rg34xxsp':
         raise ValueError('Lean bench profile requires RG34XXSP')
+    if squashfs_rootfs and not lean_bench:
+        raise ValueError('SquashFS runtime image requires --lean-system bench mode')
+    if lean_bench and system_profile not in lean_system.PROFILES:
+        raise ValueError('Unknown lean bench system profile')
     profile = image.image_profile(model, memory, panel)
     root = Path(root)
     info = image.source_provenance(root)
@@ -154,7 +165,7 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None, pan
         flash.update({'post-sysroot.sh':digest(image.boot_hook(profile).encode()),
                       'dtb.img':profile['dtb_sha256'],
                       profile['dtb'].lstrip('/'):profile['dtb_sha256'],
-                      **firmware_pins(lean_bench)})
+                      **firmware_pins(lean_bench, system_profile)})
         if profile['overlay']:
             flash[profile['overlay'].lstrip('/')] = DDR3_OVERLAY_SHA256
     identity = image.image_update_identity({'version': version, **info})
@@ -179,7 +190,10 @@ def source_plan(root, expected_version=None, *, model='rg353v', memory=None, pan
         plan['storage_files']['cubby/updater/config.json'] = digest(json.dumps(
             {'feed':image.DEFAULT_UPDATE_FEED, 'public_key':'release-key.pem'}, sort_keys=True).encode())
     if lean_bench:
-        plan['system_profile'] = lean_system.PROFILE
+        plan['system_profile'] = system_profile
+    if squashfs_rootfs:
+        plan['runtime_profile'] = squash_runtime.RUNTIME_PROFILE
+        plan['storage_files']['cubby/releases/' + release_id + '/rootfs/rootfs.sq'] = squash_runtime.SQUASHFS_RUNTIME_SHA256
     return plan
 
 
@@ -253,8 +267,12 @@ def image_name(plan):
     suffix = '-device-' + plan['device_cid'][:12] if plan.get('device_cid') else ''
     profile = profile_from_plan(plan)
     model = profile['model'] + ('-'+profile['memory'].upper()+'-'+profile['panel'].upper() if profile['id'] == 'rg34xxsp' else '')
-    if plan.get('system_profile') == lean_system.PROFILE:
+    if plan.get('system_profile') in lean_system.PROFILES:
         model += '-LEAN-BENCH'
+        if plan.get('system_profile') == lean_system.PROFILE_256K:
+            model += '-256K'
+    if plan.get('runtime_profile') == squash_runtime.RUNTIME_PROFILE:
+        model += '-SQRT'
     return f"Cubby-Arcade-{model}-v{plan['version']}-{plan['source_commit'][:12]}{suffix}.img.gz"
 
 
@@ -303,7 +321,7 @@ def audit_filesystem_identities(fat, storage, plan):
         raise ValueError('Filesystem media identities differ from build receipt')
     from pyfatfs.PyFatFS import PyFatFS
     with PyFatFS(str(fat), read_only=True) as flash:
-        if plan.get('system_profile') == lean_system.PROFILE:
+        if plan.get('system_profile') in lean_system.PROFILES:
             audit_lean_fat(flash.fs)
             audit_lean_ext4(superblock)
         config = flash.readtext('/EXTLINUX/extlinux.conf')
@@ -319,12 +337,12 @@ def check_hash(actual, expected, name):
         raise ValueError('Packaged file does not match production manifest: '+name)
 
 
-def audit_rg34xxsp_flash(flash, profile, *, lean_bench=False):
+def audit_rg34xxsp_flash(flash, profile, *, lean_bench=False, system_profile=lean_system.PROFILE):
     image.validate_rg34xxsp_boot(profile, flash.readbytes('/dtb.img'),
         flash.readbytes(profile['overlay']) if profile['overlay'] else None,
         flash.readtext('/EXTLINUX/extlinux.conf'))
     # Mandatory pins do not disappear when a receipt omits an inventory entry.
-    for name, expected in firmware_pins(lean_bench).items():
+    for name, expected in firmware_pins(lean_bench, system_profile).items():
         with flash.openbin('/'+name) as stream:
             if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                 raise ValueError('Unexpected pinned RG34XXSP firmware: '+name)
@@ -350,7 +368,9 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                     raise ValueError('Packaged file does not match production manifest: '+name)
         if profile['id'] == 'rg34xxsp':
-            audit_rg34xxsp_flash(flash, profile, lean_bench=plan.get('system_profile') == lean_system.PROFILE)
+            sys_prof = plan.get('system_profile')
+            audit_rg34xxsp_flash(flash, profile, lean_bench=sys_prof in lean_system.PROFILES,
+                                 system_profile=sys_prof or lean_system.PROFILE)
     def entries(name):
         result = subprocess.run(['debugfs', '-R', 'ls -p '+name, str(storage)],
                                 capture_output=True, text=True, check=True)
@@ -369,7 +389,7 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 found[fields[5]] = int(fields[2], 8)
         return found
     image.validate_customer_contents(entries)
-    if plan.get('system_profile') == lean_system.PROFILE:
+    if plan.get('system_profile') in lean_system.PROFILES:
         validate_lean_storage(entries('/'))
     if not stat.S_ISLNK(entries('/cubby').get('current', 0)):
         raise ValueError('Missing active current release symlink')
@@ -429,6 +449,7 @@ def audit_partitions(fat, storage, release_id, plan, *, public=False):
                 raise ValueError('Missing actual build provenance')
             provenance = json.loads(destination.read_text())
             if (provenance.get('system_profile') != plan.get('system_profile')
+                    or provenance.get('runtime_profile') != plan.get('runtime_profile')
                     or provenance.get('media_identities') != plan['media_identities']
                     or provenance.get('product_version') != plan['version']
                     or provenance.get('source_commit') != plan['source_commit']):
@@ -460,14 +481,21 @@ def validate_stock_memory(model, memory, stock_boot_prefix):
 
 def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_version=None,
           management_key=None, storage_gib=None, device_cid=None, model='rg353v', memory=None,
-          panel=None, stock_boot_prefix=None, lean_system_path=None):
+          panel=None, stock_boot_prefix=None, lean_system_path=None, squashfs_runtime_path=None):
     lean = lean_system_path is not None
+    squash_rt = squashfs_runtime_path is not None
+    if squash_rt and not lean:
+        raise ValueError('SquashFS runtime image requires --lean-system bench mode')
+    system_profile = lean_system.PROFILE
     if lean:
         image.storage_sectors(storage_gib, lean=True)  # Reject overrides before hashing inputs.
-        lean_system.check_system(lean_system_path)
+        system_profile = lean_system.check_system(lean_system_path)
+    if squash_rt:
+        squash_runtime.check_squash_runtime(squashfs_runtime_path)
     evidence = validate_stock_memory(model, memory, stock_boot_prefix)
     root = Path(source_root)
-    plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel, lean_bench=lean)
+    plan = source_plan(root, expected_version, model=model, memory=memory, panel=panel,
+                       lean_bench=lean, system_profile=system_profile, squashfs_rootfs=squash_rt)
     original_plan = json.loads(json.dumps(plan))
     if evidence is not None:
         plan['stock_boot0'] = evidence
@@ -488,12 +516,13 @@ def build(upstream, rootfs, output_directory, *, source_root=ROOT, expected_vers
     image.build(Path(upstream), Path(rootfs), destination, storage_gib,
                 source_root=root, source_info={k:plan[k] for k in ('source_commit','source_dirty')},
                 production_plan=plan, management_keys=keys, model=model, memory=memory, panel=panel,
-                lean_system_path=lean_system_path)
+                lean_system_path=lean_system_path, squashfs_runtime_path=squashfs_runtime_path)
     with destination.open('rb') as stream:
         plan['image'] = {'filename':destination.name, 'size':destination.stat().st_size,
                          'sha256':hashlib.file_digest(stream,'sha256').hexdigest()}
     # Rechecking catches tracked edits made while constructing the image.
-    if source_plan(root, expected_version, model=model, memory=memory, panel=panel, lean_bench=lean) != original_plan:
+    if source_plan(root, expected_version, model=model, memory=memory, panel=panel,
+                   lean_bench=lean, system_profile=system_profile, squashfs_rootfs=squash_rt) != original_plan:
         raise ValueError('Source changed during production image build; do not distribute image')
     with sidecar.open('x') as stream:
         json.dump(plan, stream, indent=2); stream.write('\n')
@@ -578,10 +607,11 @@ if __name__ == '__main__':
     parser.add_argument('--memory', choices=['ddr3', 'ddr4'])
     parser.add_argument('--stock-boot-prefix', type=Path, help='Saved working stock boot0 prefix; required for RG34XXSP')
     parser.add_argument('--panel', choices=['standard', 'v2'])
+    parser.add_argument('--squashfs-runtime', type=Path, help='Opt-in pinned SquashFS WPE runtime for --lean-system bench images')
     parser.add_argument('--device-cid', help='Bind provisioned image to this eMMC CID')
     args=parser.parse_args()
     print(build(args.rocknix.resolve(), args.rootfs.resolve(), args.output_directory.absolute(),
                 expected_version=args.expect_version, management_key=args.management_public_key,
                 storage_gib=args.storage_gib, device_cid=args.device_cid,
                 model=args.model, memory=args.memory, panel=args.panel, stock_boot_prefix=args.stock_boot_prefix,
-                lean_system_path=args.lean_system))
+                lean_system_path=args.lean_system, squashfs_runtime_path=args.squashfs_runtime))

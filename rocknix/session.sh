@@ -13,11 +13,22 @@ export COG_PLATFORM_NAME=gtk4
 export COG_PLATFORM_GTK4_KIOSK=1
 export GDK_BACKEND=wayland
 export GSK_RENDERER=opengl
+use_wl_cog=0
+if [[ ${1:-} == 'Anbernic RG34XX-SP' && -f /opt/cubby/runtime/native/rg353v/cog-wl/libcogplatform-wl.so ]]; then
+  use_wl_cog=1
+  export COG_PLATFORM_NAME=wl
+  export COG_MODULEDIR=/opt/cubby/runtime/native/rg353v/cog-wl
+  export COG_PLATFORM_WL_VIEW_FULLSCREEN=1
+  export COG_PLATFORM_WL_VIEW_WIDTH=720
+  export COG_PLATFORM_WL_VIEW_HEIGHT=480
+fi
 # App releases carry their own Cog launcher (rocknix/build-bundled-cog.sh).
 # Its library and GTK4 module still come from the pinned runtime.
 export PATH=/opt/cubby/runtime/native/rg353v:/opt/cubby-cog-gtk4-kiosk/bin:$PATH
 server_pid=
 checker_pid=
+cog_pid=
+sp_early_server=0
 log_ready=
 session_log() {
   local message="Cubby session: $*"
@@ -29,7 +40,7 @@ cleanup() {
   local status=$?
   trap - EXIT
   local pid
-  for pid in "$checker_pid" "$server_pid"; do
+  for pid in "$cog_pid" "$checker_pid" "$server_pid"; do
     [[ -n "$pid" ]] || continue
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
@@ -77,6 +88,8 @@ if [[ ${CUBBY_IMPORT_GATE:-} == 1 ]]; then
         && -z ${CUBBY_TRIAL_ACTIVE:-} && -z ${CUBBY_UPDATE_TRIAL:-}
         && -z ${CUBBY_NETWORK_SIMULATION:-} ]] &&
       mkdir -- "$XDG_RUNTIME_DIR/cubby-sp-import-attempted" 2>/dev/null; then
+    sp_early_server=1
+    rm -f "$XDG_RUNTIME_DIR/cubby-http-bound-failed" 2>/dev/null || true
     start_server --wait-for-wayland
   fi
   for ((n=0; n<50; n++)); do
@@ -96,30 +109,32 @@ mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 # remains in the journal. Never let a full/read-only log volume block startup.
 { [ ! -f "$HOME/session.log" ] || mv -fT "$HOME/session.log" "$HOME/session.previous.log"; } 2>/dev/null || true
 { [ -d "$HOME/session.log" ] || : > "$HOME/session.log"; } 2>/dev/null || true
-log_ready=1
-session_log "waiting for Wayland display=${WAYLAND_DISPLAY:-auto}"
-for ((n=0; n<300; n++)); do
-  if wayland_ready; then break; fi
-  sleep .1
-done
-if ! wayland_ready; then
-  session_log 'Wayland readiness timed out after 30 seconds'
-  exit 1
-fi
-session_log "Wayland ready display=$WAYLAND_DISPLAY"
-if [[ -z $server_pid ]]; then start_server; fi
-# One interpreter for all probes; connect directly without proxies or redirects.
-# Bash can interrupt wait on TERM, unlike a foreground Python command.
-python3 - "$server_pid" <<'CUBBY_HEALTH' &
-import http.client, json, os, signal, sys, time
+start_probe() {
+  # One interpreter for all probes; connect directly without proxies or redirects.
+  # Bash can interrupt wait on TERM, unlike a foreground Python command.
+  python3 - "$server_pid" "$sp_early_server" "$XDG_RUNTIME_DIR" <<'CUBBY_HEALTH' &
+import glob, http.client, json, os, signal, stat, sys, time
 
 pid = int(sys.argv[1])
+wait_wl = sys.argv[2] == '1'
+runtime_dir = sys.argv[3]
 
 def check_server():
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         sys.exit('Cubby server exited before HTTP readiness')
+
+if wait_wl and not os.environ.get('WAYLAND_DISPLAY'):
+    wl_deadline = time.monotonic() + 31
+    while time.monotonic() < wl_deadline:
+        check_server()
+        try:
+            if any(stat.S_ISSOCK(os.lstat(p).st_mode) for p in glob.glob(os.path.join(runtime_dir, 'wayland-*'))):
+                break
+        except OSError:
+            pass
+        time.sleep(.02)
 
 # A socket timeout alone resets on each read, so also bound the whole wait.
 signal.signal(signal.SIGALRM, lambda *_: sys.exit('HTTP readiness timed out after 30 seconds'))
@@ -143,29 +158,59 @@ while True:
         pass
     finally:
         conn.close()
-    time.sleep(.05)
+    time.sleep(.015)
 check_server()
 CUBBY_HEALTH
-checker_pid=$!
+  checker_pid=$!
+}
+if [[ -n $server_pid ]]; then
+  start_probe
+fi
+log_ready=1
+session_log "waiting for Wayland display=${WAYLAND_DISPLAY:-auto}"
+for ((n=0; n<300; n++)); do
+  if wayland_ready; then break; fi
+  if (( n < 20 && sp_early_server == 1 )); then
+    sleep .03; if wayland_ready; then break; fi
+    sleep .03; if wayland_ready; then break; fi
+    sleep .04
+  else
+    sleep .1
+  fi
+done
+if ! wayland_ready; then
+  session_log 'Wayland readiness timed out after 30 seconds'
+  exit 1
+fi
+session_log "Wayland ready display=$WAYLAND_DISPLAY"
+if [[ -S "$XDG_RUNTIME_DIR/bus" ]]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+fi
+cog_args=(
+  --gamepad=manette --webprocess-failure=restart
+  --enable-page-cache=false --web-mem-limit=660 --web-conservative-threshold=0.45
+  --web-strict-threshold=0.6 --web-check-interval=5 http://127.0.0.1:8080/
+)
+if [[ -z $server_pid ]]; then start_server; fi
+if [[ -z $checker_pid ]]; then start_probe; fi
+if [[ $sp_early_server == 1 && $use_wl_cog == 1 && ! -e $XDG_RUNTIME_DIR/cubby-http-bound-failed ]] && kill -0 "$server_pid" 2>/dev/null; then
+  LD_LIBRARY_PATH= cog --platform=wl "${cog_args[@]}" &
+  cog_pid=$!
+fi
 checker_status=0
 wait "$checker_pid" || checker_status=$?
 checker_pid=
 if (( checker_status != 0 )); then exit "$checker_status"; fi
+kill -0 "$server_pid"
 session_log 'HTTP ready'
-# Do not force software graphics or disable WebKit sandboxing. A failure returns
-# to the ROCKNIX launcher through the outer bounded restart/fallback wrapper.
-# This bundle uses WPE WebKit's 2.0 API, where sandboxing is always enabled;
-# Cog's --enable-sandbox option exists only for the older 1.x API.
-# Memory: the RG34XXSP has 1 GB and no swap. With WebKit's defaults the one web process kept every game it had shown
-# (the back/forward page cache) and never shed its caches, grew past 450 MB in a session, and the device thrashed:
-# 6 to 82 s freezes. No page cache, and a memory limit so WebKit's own pressure handler sheds caches and collects
-# garbage before the system runs dry: gently from ~300 MB (0.45 of 660), hard from ~400 MB (0.6). Cog sets the gentle
-# threshold before the hard one and WebKit refuses a gentle one at or above the hard one's default 0.5 (0.65.2's 0.75
-# was refused, leaving the default 0.33 = 150 MB, under the hub's own ~230 MB, so it purged every 5 s). Measured on the RG34XXSP, all nine games back to
-# back two hours into a session: lowest free memory 60-86 MB and 6-82 s freezes before; 132-249 MB and none after.
-# The kill threshold stays at its default (never). A web process that goes away is restarted by Cog: the server ends
-# one grown over a session when a game is left for the hub, and sends a crashed game's reload to the hub
-# (rocknix/server.py, FreshWebProcess). Cog itself exiting still ends the session, as before.
-cog --platform=gtk4 --gamepad=manette --webprocess-failure=restart \
-  --enable-page-cache=false --web-mem-limit=660 --web-conservative-threshold=0.45 \
-  --web-strict-threshold=0.6 --web-check-interval=5 http://127.0.0.1:8080/
+if [[ -n $cog_pid ]]; then
+  cog_status=0
+  wait "$cog_pid" || cog_status=$?
+  cog_pid=
+  exit "$cog_status"
+fi
+if [[ $use_wl_cog == 1 ]]; then
+  LD_LIBRARY_PATH= cog --platform=wl "${cog_args[@]}"
+else
+  cog --platform=gtk4 "${cog_args[@]}"
+fi

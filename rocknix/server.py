@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 import secrets
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -197,12 +198,152 @@ class State:
         self.media_downloads = {}
         self.media_reserved = 0
         self.media_temporaries = set()
+        self._file_cache = {}
+        self._hub_template_cache = None
         loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
         self.catalog = catalog.validate_registry(yaml.load(
             (self.app / 'hosting/catalog.yaml').read_text(), Loader=loader))
         try:
             self.catalog = catalog.validate_registry(json.loads((self.data / 'catalog.json').read_text()))
         except (OSError, ValueError, TypeError):
+            pass
+
+    def read_cached(self, path):
+        path = Path(path)
+        st = path.stat()
+        key = str(path)
+        sig = (st.st_mtime_ns, st.st_size)
+        entry = self._file_cache.get(key)
+        if entry is not None and entry[0] == sig:
+            return entry[1]
+        data = path.read_bytes()
+        self._file_cache[key] = (sig, data)
+        return data
+
+    def preferences_bundle(self):
+        return (('window.CubbyDeviceProfile=' + json.dumps(self.device_profile) + ';\n').encode()
+                + self.read_cached(self.app / 'rocknix/gamepad.js') + b'\n'
+                + self.read_cached(self.app / 'runtime/core/preferences.js'))
+
+    @staticmethod
+    def _escape_inline_script(raw):
+        return re.sub(rb'</(script)', rb'<\\/\1', raw, flags=re.IGNORECASE)
+
+    @staticmethod
+    def _escape_inline_style(raw):
+        return re.sub(rb'</(style)', rb'<\\/\1', raw, flags=re.IGNORECASE)
+
+    def hub_html(self, token, bootstrap_json):
+        content = self.read_cached(self.app / 'runtime/index.html')
+
+        def inline_css(match):
+            href = match.group(1).decode()
+            target = self.app / href.lstrip('/')
+            if not target.is_file():
+                return match.group(0)
+            return b'<style data-href="' + match.group(1) + b'">' + self._escape_inline_style(self.read_cached(target)) + b'</style>'
+
+        def inline_js(match):
+            src = match.group(1).decode()
+            if src == '/runtime/core/preferences.js':
+                try:
+                    raw = self.preferences_bundle()
+                except OSError:
+                    return match.group(0)
+            else:
+                target = self.app / src.lstrip('/')
+                if not target.is_file():
+                    return match.group(0)
+                raw = self.read_cached(target)
+            return b'<script data-src="' + match.group(1) + b'">' + self._escape_inline_script(raw) + b'</script>'
+
+        content = re.sub(rb'<link rel="stylesheet" href="(/runtime/core/[^"]+)">', inline_css, content)
+        content = re.sub(rb'<script src="(/runtime/core/[^"]+)"></script>', inline_js, content)
+        bridge_path = self.app / 'rocknix/bridge.js'
+        if bridge_path.is_file():
+            bridge_tag = (b'<script data-src="/rocknix/bridge.js">'
+                          + self._escape_inline_script(self.read_cached(bridge_path))
+                          + b'</script>')
+        else:
+            bridge_tag = b'<script src="/rocknix/bridge.js"></script>'
+        ready_path = self.app / 'rocknix/adult/ready.js'
+        if ready_path.is_file():
+            ready_tag = (b'<script data-src="/adult/ready.js" data-token="' + token.encode() + b'">'
+                         + self._escape_inline_script(self.read_cached(ready_path))
+                         + b'</script>')
+        else:
+            ready_tag = ('<script src="/adult/ready.js" data-token="' + token + '"></script>').encode()
+        safe_token = json.dumps(token).replace('<', '\\u003c')
+        boot_tag = ('<script>window.CubbyDeviceToken=' + safe_token
+                    + ';window.CubbyBootstrap=' + bootstrap_json + ';</script>').encode()
+        return content.replace(b'</head>', boot_tag + bridge_tag + ready_tag + b'</head>', 1)
+
+    def warm_core_scripts(self):
+        """Cache small host-injected game scripts in memory after Hub first paint."""
+        for name in ('handheld-embed.js', 'host-osd.js', 'game-shell.js', 'link.js',
+                     'profiles.js', 'input.js', 'audio-cache.js', 'controls.js',
+                     'platform.js', 'sdk.js'):
+            try:
+                target = self.app / 'runtime/core' / name
+                if target.is_file():
+                    self.read_cached(target)
+            except OSError:
+                pass
+
+    def warm_game(self, game_id, budget=16 * 1024 * 1024):
+        """Advise Linux asynchronously to page in the launching game's assets."""
+        if not hasattr(os, 'posix_fadvise') or not hasattr(os, 'POSIX_FADV_WILLNEED'):
+            return
+        try:
+            release = (self.games / game_id / 'current').resolve(strict=True)
+        except OSError:
+            return
+        total = 0
+        exts = {'.js', '.css', '.json', '.html', '.png', '.jpg', '.jpeg', '.webp', '.ogg', '.mp3', '.wav'}
+        try:
+            for asset in sorted(release.rglob('*')):
+                if self.active_game != game_id or total >= budget:
+                    return
+                if asset.name == 'manifest.json' or asset.suffix.lower() not in exts or not asset.is_file():
+                    continue
+                try:
+                    fd = os.open(asset, os.O_RDONLY)
+                    try:
+                        size = os.fstat(fd).st_size
+                        if 0 < size <= 4 * 1024 * 1024:
+                            os.posix_fadvise(fd, 0, size, os.POSIX_FADV_WILLNEED)
+                            total += size
+                    finally:
+                        os.close(fd)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    def warm_installed_games(self):
+        """Advise Linux asynchronously to page in installed game entrypoints and scripts."""
+        if self.active_game is not None or not hasattr(os, 'posix_fadvise') or not hasattr(os, 'POSIX_FADV_WILLNEED'):
+            return
+        try:
+            for game in sorted(self.games.glob('*/current')):
+                if self.active_game is not None:
+                    return
+                try:
+                    release = game.resolve(strict=True)
+                except OSError:
+                    continue
+                for asset in release.rglob('*'):
+                    if self.active_game is not None:
+                        return
+                    if asset.suffix.lower() in {'.html', '.js', '.css', '.png', '.jpg', '.jpeg'} and asset.is_file():
+                        try:
+                            with asset.open('rb') as stream:
+                                size = os.fstat(stream.fileno()).st_size
+                                if 0 < size <= 4 * 1024 * 1024:
+                                    os.posix_fadvise(stream.fileno(), 0, size, os.POSIX_FADV_WILLNEED)
+                        except OSError:
+                            pass
+        except OSError:
             pass
 
     def media_offers(self):
@@ -467,11 +608,21 @@ class Handler(assets.Handler):
     def valid_host(self):
         return self.headers.get('Host') == self.origin.removeprefix('http://')
 
+    def _offline(self):
+        if self.state.developer:
+            return False
+        try:
+            return network.local_addresses_only(proc_fallback=True)
+        except TypeError:
+            return network.local_addresses_only()
+
     def json_response(self, value, status=200):
         content = json.dumps(value).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(content)))
+        if status >= 400:
+            self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(content)
 
@@ -528,15 +679,24 @@ class Handler(assets.Handler):
             # Both the hub and delivered game pages load this host module. Keep
             # the profile ahead of module initialization without modifying any
             # immutable game bytes or changing ordinary browser-host defaults.
-            content = (('window.CubbyDeviceProfile='+json.dumps(self.state.device_profile)+';\n').encode()
-                       + (self.state.app / 'rocknix/gamepad.js').read_bytes() + b'\n'
-                       + (self.state.app / 'runtime/core/preferences.js').read_bytes())
+            content = self.state.preferences_bundle()
             self.range_length = None
             self.send_response(200)
             self.send_header('Content-Type', 'text/javascript; charset=utf-8')
             self.send_header('Content-Length', str(len(content)))
             self.end_headers()
             return io.BytesIO(content)
+        if path.startswith('/runtime/core/') and path.endswith(('.js', '.css')):
+            target = Path(self.translate_path(raw))
+            if target.is_file():
+                content = self.state.read_cached(target)
+                self.range_length = None
+                self.send_response(200)
+                ctype = 'text/css; charset=utf-8' if path.endswith('.css') else 'text/javascript; charset=utf-8'
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(content)))
+                self.end_headers()
+                return io.BytesIO(content)
         if path in {'/adult/network', '/adult/updates'}:
             content = (self.state.app / ('rocknix/adult/updates.html' if path.endswith('updates') else 'rocknix/adult/network.html')).read_bytes().replace(
                 b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
@@ -561,17 +721,23 @@ class Handler(assets.Handler):
             self.end_headers()
             return None
         if path in {'/', '/play', '/play/', '/runtime/index.html'}:
-            if self.command == 'GET':
-                with self.state.lock:
+            with self.state.lock:
+                if self.command == 'GET':
                     left = self.state.active_game is not None
                     self.state.active_game = None
                     self.state.activate_pending()
-                if left:
-                    self.state.fresh.left_game()   # a web process grown over a session starts afresh (FreshWebProcess, below)
-            content = (self.state.app / 'runtime/index.html').read_bytes().replace(
-                b'</head>', ('<script>window.CubbyDeviceToken=' + json.dumps(self.state.token)
-                            + ';</script><script src="/rocknix/bridge.js"></script></head>').encode(), 1)
-            content = content.replace(b'</head>', self.ready_script(self.state.token)+b'</head>', 1)
+                else:
+                    left = False
+                boot_payload = {'catalog': self.state.catalog, 'status': self.state.status}
+                try:
+                    boot_payload['feeds'] = self.state.read_feed_state()
+                except (OSError, ValueError, TypeError):
+                    pass
+                boot_payload['library'] = self.state.library()
+                bootstrap = json.dumps(boot_payload, separators=(',', ':')).replace('<', '\\u003c')
+            if left:
+                self.state.fresh.left_game()   # a web process grown over a session starts afresh (FreshWebProcess, below)
+            content = self.state.hub_html(self.state.token, bootstrap)
             self.range_length = None
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -596,6 +762,8 @@ class Handler(assets.Handler):
                         self.send_error(409, 'Package operation in progress')
                         return None
                     self.state.active_game = launch
+                    if self.state.device_profile == 'rg34xxsp':
+                        threading.Thread(target=self.state.warm_game, args=(launch,), daemon=True).start()
         return super().send_head()
 
     def do_HEAD(self):
@@ -686,6 +854,11 @@ class Handler(assets.Handler):
                     trial = os.environ.get('CUBBY_UPDATE_TRIAL')
                     if trial and self.state.updater:
                         self.state.updater.dispatch({'action':'ready','token':trial})
+                    if self.state.device_profile == 'rg34xxsp':
+                        threading.Thread(target=self.state.warm_core_scripts, daemon=True).start()
+                        warmer = threading.Timer(10.0, self.state.warm_installed_games)
+                        warmer.daemon = True
+                        warmer.start()
                     self.json_response({'accepted':True}); return
                 if not isinstance(body,dict) or set(body)!={'action'} or body['action'] not in {'status','check','download','apply'}:
                     raise ValueError('Invalid action')
@@ -816,7 +989,9 @@ class Handler(assets.Handler):
                     self.json_response({'error': 'busy'}, 409)
                     return
                 if self.path == '/api/install':
-                    if request.get('update') and not any(game['id'] == game_id for game in packages.library(self.state.games)):
+                    if request.get('update') and (
+                            not any(game['id'] == game_id for game in packages.library(self.state.games))
+                            or self._offline()):
                         self.json_response({'skipped': True})
                         return
                     entry = (self.state.selected_offer(game_id, request['offer']) if 'offer' in request else
@@ -850,6 +1025,8 @@ class Handler(assets.Handler):
                 self.state.write_feed_state(body)
                 self.json_response({'saved': True})
             elif self.path == '/api/feeds/fetch' and set(body) == {'url'}:
+                if self._offline():
+                    raise ValueError('Offline')
                 with self.state.lock:
                     if self.state.active_game or self.state.busy or self.state.network_busy:
                         self.json_response({'error': 'busy'}, 409)
@@ -920,8 +1097,18 @@ class Handler(assets.Handler):
             self.json_response({'error': 'invalid operation'}, 400)
 
 
-def make_server(state, port=8080):
-    instance = http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler)
+class DaemonThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def make_server(state, port=8080, sock=None):
+    if sock is None:
+        instance = DaemonThreadingHTTPServer(('127.0.0.1', port), Handler)
+    else:
+        instance = DaemonThreadingHTTPServer(sock.getsockname(), Handler, bind_and_activate=False)
+        instance.socket = sock
+        instance.server_address = sock.getsockname()
     instance.state = state
     return instance
 
@@ -1089,30 +1276,51 @@ def main():
             while not any(path.is_socket() for path in runtime.glob('wayland-*')):
                 if time.monotonic() >= deadline:
                     sys.exit('Wayland readiness timed out after 30 seconds')
-                time.sleep(.05)
+                time.sleep(.02)
             if not (ready.is_file() and helper.is_socket()):
                 sys.exit('Network helper no longer ready')
-    state = State(Path(__file__).resolve().parents[1],
-                  Path(os.environ.get('CUBBY_STATE', '/var/lib/handheld')),
-                  network_adapter=network.HostClient())
-    if (state.device_profile == 'rg34xxsp' and state.app == Path('/opt/cubby')
-            and state.data == Path('/var/lib/handheld')
-            and os.environ.get('XDG_CACHE_HOME') == '/var/lib/handheld/cache'
-            and os.environ.get('CUBBY_IMPORT_GATE') == '1'
-            and 'CUBBY_ENTRY_PROBE' not in os.environ
-            and not any(os.environ.get(key) for key in
-                        ('CUBBY_TRIAL_ACTIVE', 'CUBBY_UPDATE_TRIAL', 'CUBBY_NETWORK_SIMULATION'))):
+    prebound = None
+    if getattr(make_server, '__module__', '') == __name__:
         try:
-            from runtime.native.rg353v.sp_media import seed
-            seed(state.data)
-        except Exception:
-            pass  # Optional, including on releases without the bundled index.
-    state.updater = updates.HostClient()
-    if os.environ.get('CUBBY_NETWORK_SIMULATION') == '1':
-        state.network = network.Onboarding(network.Simulation(), state.data)
-    threading.Thread(target=watch_for_updates, args=(state,), daemon=True).start()
-    threading.Thread(target=relay_system_events, args=(state,), daemon=True).start()
-    make_server(state).serve_forever()
+            prebound = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            prebound.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            prebound.bind(('127.0.0.1', 8080))
+            prebound.listen(32)
+        except OSError:
+            if prebound is not None:
+                prebound.close()
+                prebound = None
+            try:
+                (Path(os.environ.get('XDG_RUNTIME_DIR', '/run/host-runtime')) / 'cubby-http-bound-failed').touch()
+            except OSError:
+                pass
+    try:
+        state = State(Path(__file__).resolve().parents[1],
+                      Path(os.environ.get('CUBBY_STATE', '/var/lib/handheld')),
+                      network_adapter=network.HostClient())
+        if (state.device_profile == 'rg34xxsp' and state.app == Path('/opt/cubby')
+                and state.data == Path('/var/lib/handheld')
+                and os.environ.get('XDG_CACHE_HOME') == '/var/lib/handheld/cache'
+                and os.environ.get('CUBBY_IMPORT_GATE') == '1'
+                and 'CUBBY_ENTRY_PROBE' not in os.environ
+                and not any(os.environ.get(key) for key in
+                            ('CUBBY_TRIAL_ACTIVE', 'CUBBY_UPDATE_TRIAL', 'CUBBY_NETWORK_SIMULATION'))):
+            try:
+                from runtime.native.rg353v.sp_media import seed
+                seed(state.data)
+            except Exception:
+                pass  # Optional, including on releases without the bundled index.
+        state.updater = updates.HostClient()
+        if os.environ.get('CUBBY_NETWORK_SIMULATION') == '1':
+            state.network = network.Onboarding(network.Simulation(), state.data)
+        threading.Thread(target=watch_for_updates, args=(state,), daemon=True).start()
+        threading.Thread(target=relay_system_events, args=(state,), daemon=True).start()
+        httpd = make_server(state, sock=prebound) if prebound is not None else make_server(state)
+        prebound = None
+    finally:
+        if prebound is not None:
+            prebound.close()
+    httpd.serve_forever()
 
 
 if __name__ == '__main__':

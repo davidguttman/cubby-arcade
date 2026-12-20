@@ -62,6 +62,52 @@ test('the handheld host updates through its real bridge',async()=>{
  await sweepGameUpdates(createPlatform(win.HandheldPlatformOptions));
  assert.deepEqual(posts,wanted);
 });
+test('handheld bootstrap payload serves startup reads without extra API fetches and skipped updates avoid feed writes',async()=>{
+ const calls=[],bootInstalled=installed.filter(g=>wanted.includes(g.id));
+ const cfg={schema:1,feeds:[{id:'cubby',name:'Cubby',url:'https://play.cubbyarcade.com/catalog',enabled:true},{id:'beta',name:'Cubby Beta',url:'https://play.cubbyarcade.com/beta/catalog',enabled:false}]};
+ const win={CubbyDeviceToken:'token',setTimeout(){},addEventListener(){},
+  CubbyBootstrap:{library:bootInstalled,catalog:offers,status:{},
+   feeds:{schema:1,config:cfg,profiles:{p_first:cfg},
+    cache:{'https://play.cubbyarcade.com/catalog':offers},
+    sources:Object.fromEntries(offers.filter(o=>wanted.includes(o.id)).map(o=>[o.id,{feed_url:'https://play.cubbyarcade.com/catalog',manifest_url:o.manifest_url}]))}},
+  async fetch(path,options={}){
+   calls.push(path);
+   const json=value=>({ok:true,json:async()=>value});
+   if(path==='/api/feeds/fetch')throw Error('offline');
+   if(path==='/api/install'){assert.equal(JSON.parse(options.body).update,true);return json({skipped:true});}
+   assert.fail('unexpected startup fetch: '+path);
+  }};
+ vm.runInNewContext(fs.readFileSync('rocknix/bridge.js','utf8'),{window:win,setTimeout:win.setTimeout,setInterval(){},clearInterval(){},JSON,Error,Set,Promise});
+ assert.equal('CubbyBootstrap' in win,false);
+ const platform=createPlatform(win.HandheldPlatformOptions);
+ assert.equal((await platform.library()).length,bootInstalled.length);
+ assert.equal((await platform.catalog()).length,offers.length);
+ await sweepGameUpdates(platform);
+ assert.equal(calls.includes('/api/library'),false);
+ assert.equal(calls.includes('/api/catalog'),false);
+ assert.equal(calls.includes('/api/feeds/read'),false);
+ assert.equal(calls.includes('/api/feeds/write'),false);
+ assert.deepEqual(calls.filter(p=>p==='/api/install').length,wanted.length);
+});
+test('online handheld catalog fetch invalidates bootstrap so subsequent library read sees fresh media',async()=>{
+ const calls=[],bootInstalled=installed.filter(g=>wanted.includes(g.id));
+ const updatedInstalled=bootInstalled.map(g=>({...g,media:{artwork:{url:'/media/fresh'}}}));
+ const win={CubbyDeviceToken:'token',setTimeout(){},addEventListener(){},
+  CubbyBootstrap:{library:bootInstalled,catalog:offers,status:{}},
+  async fetch(path){
+   calls.push(path);
+   const json=value=>({ok:true,json:async()=>value});
+   if(path==='/api/feeds/fetch')return json(offers);
+   if(path==='/api/library')return json(updatedInstalled);
+   assert.fail('unexpected fetch: '+path);
+  }};
+ vm.runInNewContext(fs.readFileSync('rocknix/bridge.js','utf8'),{window:win,setTimeout:win.setTimeout,setInterval(){},clearInterval(){},JSON,Error,Set,Promise});
+ const bridge=win.HandheldPlatformOptions.bridge;
+ assert.equal((await bridge.library())[0].media,undefined);
+ await bridge.fetchCatalog('https://play.cubbyarcade.com/catalog');
+ assert.deepEqual((await bridge.library())[0].media,{artwork:{url:'/media/fresh'}});
+ assert.deepEqual(calls,['/api/feeds/fetch','/api/library']);
+});
 test('the desktop host updates through its real preload bridge',async()=>{
  const load=Module._load;let exposed;const invoked=[];
  Module._load=function(name,...rest){return name==='electron'?{contextBridge:{exposeInMainWorld(_key,value){exposed=value;}},ipcRenderer:{invoke:async(channel,...args)=>{invoked.push([channel,...args]);if(channel==='hub:feeds-read')return null;if(channel==='hub:feeds-fetch')return offers;return [];},on(){},removeListener(){},sendSync(){return {};}}}:load.call(this,name,...rest);};

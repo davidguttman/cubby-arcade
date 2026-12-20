@@ -143,7 +143,8 @@ function mount(host){
  const splashKey='cubby:splash';let splashNode=null;
  // The picture is the one the stage is already showing (decoded, so it is up at once), handed to the game page as a
  // small JPEG so that page paints it without fetching or decoding anything first; failing that, the cover file.
- function splashArt(game){const img=previewShell?.poster;if(!doc.createElement)return game.artwork;if(img?.complete&&img.naturalWidth&&state.detail?.id===game.id){try{const c=doc.createElement('canvas');c.width=720;c.height=480;const r=Math.max(720/img.naturalWidth,480/img.naturalHeight),w=img.naturalWidth*r,h=img.naturalHeight*r;c.getContext('2d').drawImage(img,(720-w)/2,(480-h)/2,w,h);return c.toDataURL('image/jpeg',0.85);}catch{}}return game.artwork;}
+ // On the local handheld, loopback /media/ and /games/ covers are already in RAM/disk cache, avoiding a slow CPU JPEG encode.
+ function splashArt(game){if(device)return mediaURL(game,'artwork')||game.artwork;const img=previewShell?.poster;if(!doc.createElement)return game.artwork;if(img?.complete&&img.naturalWidth&&state.detail?.id===game.id){try{const c=doc.createElement('canvas');c.width=720;c.height=480;const r=Math.max(720/img.naturalWidth,480/img.naturalHeight),w=img.naturalWidth*r,h=img.naturalHeight*r;c.getContext('2d').drawImage(img,(720-w)/2,(480-h)/2,w,h);return c.toDataURL('image/jpeg',0.85);}catch{}}return game.artwork;}
  function splash(game){hideSplash();const art=game&&splashArt(game);if(!art)return;try{win.sessionStorage.setItem(splashKey,art);}catch{}if(!doc.body)return;try{splashNode=element(doc.body,'div','launch-splash');splashNode.style.backgroundImage='url("'+String(art).replace(/["\\]/g,'')+'")';}catch{splashNode=null;}}
  function hideSplash(){try{win.sessionStorage.removeItem(splashKey);}catch{}if(splashNode){try{splashNode.remove();}catch{}splashNode=null;}}
  async function launch(id){if(launchBusy)return;const latest=library.find(game=>game.id===id);if(!latest)return;pausePreview();try{win.sessionStorage.setItem(gameReturn,id);}catch{}splash(latest);if(!platform.launch){if(profiles){launchBusy=true;try{await profiles.enter(profile);}catch{hideSplash();queuePreview();return;}finally{launchBusy=false;}}win.location.href=latest.entrypoint;return;}const opener=doc.activeElement;let launched=false;launchBusy=true;refreshOwnership();try{if(profiles)await profiles.enter(profile);await platform.launch(id);launched=true;}catch{hideSplash();if(platform.capabilities?.tokens)await readAccount();}finally{launchBusy=false;if(!disposed){refreshOwnership();if(!launched&&!detail.hidden&&state.detail?.id===id)queuePreview();if(launched&&doc.activeElement===opener&&state.view==='library'&&state.detail?.id===id)focusView();}}}
@@ -742,7 +743,9 @@ function mount(host){
  function queuePreview(){
   win.clearTimeout(previewTimer);
   // Leave room beyond the 180ms gamepad repeat plus its next animation frame.
-  if(device)previewTimer=win.setTimeout(()=>{previewTimer=null;if(!disposed&&!detail.hidden)startPreview?.();},280);
+  // During initial cold page boot on handhelds, let shelf input and immediate game launch settle before spinning up GStreamer.
+  const coldBoot=device&&typeof win.performance?.now==='function'&&win.performance.now()<4800;
+  if(device)previewTimer=win.setTimeout(()=>{previewTimer=null;if(!disposed&&!detail.hidden)startPreview?.();},coldBoot?4800:280);
   else startPreview?.();
  }
  function entries(){return state.view==='store'?catalog:library;}

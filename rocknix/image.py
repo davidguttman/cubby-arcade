@@ -457,7 +457,8 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int | None = 
           wifi_profile: str = WIFI_PROFILE, disable_updates: bool = False,
           production_plan: dict | None = None, management_keys: bytes | None = None,
           model: str = 'rg353v', memory: str | None = None, panel: str | None = None,
-          lean_system_path: Path | None = None) -> Path:
+          lean_system_path: Path | None = None,
+          squashfs_runtime_path: Path | None = None) -> Path:
     profile = image_profile(model, memory, panel)
     if production_plan and profile_from_plan(production_plan) != profile:
         raise ValueError('Production plan and selected model differ')
@@ -474,16 +475,25 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int | None = 
     if os.geteuid() != 0:
         raise ValueError('Run in a root-mapped user namespace: unshare --map-auto --map-root-user uv run rocknix/image.py ...')
     lean = lean_system_path is not None
+    squash_rt = squashfs_runtime_path is not None
+    if squash_rt and not lean:
+        raise ValueError('SquashFS runtime image requires --lean-system bench mode')
     sectors = storage_sectors(storage_gib, lean=lean)
     if lean:
         from rocknix import lean_system
         from rocknix.lean_fat import compact_fat
         if (profile['id'] != 'rg34xxsp' or not production_plan
-                or production_plan.get('system_profile') != lean_system.PROFILE):
+                or production_plan.get('system_profile') not in lean_system.PROFILES):
             raise ValueError('Lean SYSTEM requires a compact RG34XXSP bench plan')
         if not production_plan.get('media_identities'):
             raise ValueError('Lean SYSTEM requires audited media identities')
-        lean_system.check_system(lean_system_path)
+        if lean_system.check_system(lean_system_path) != production_plan['system_profile']:
+            raise ValueError('Lean SYSTEM file does not match bench plan profile')
+    if squash_rt:
+        from rocknix import squash_runtime
+        if not production_plan or production_plan.get('runtime_profile') != squash_runtime.RUNTIME_PROFILE:
+            raise ValueError('SquashFS runtime requires a matching bench plan')
+        squash_runtime.check_squash_runtime(squashfs_runtime_path)
     verify(upstream, profile['rocknix_sha256'])
     verify(rootfs, ROOTFS_SHA256)
     if any(path.is_symlink() or path.exists()
@@ -591,9 +601,12 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int | None = 
         release.mkdir(parents=True)
         report('Adding WPE and Cubby with an empty Library...')
         (release / 'rootfs').mkdir()
-        # This archive is maintainer-built and checksum-pinned, not user input.
-        # Numeric ownership and symlinks must remain intact for Bubblewrap.
-        run('tar', '--numeric-owner', '-xJf', str(rootfs), '-C', str(release / 'rootfs'))
+        if squash_rt:
+            squash_runtime.stage_runtime_skeleton(release / 'rootfs', squashfs_runtime_path)
+        else:
+            # This archive is maintainer-built and checksum-pinned, not user input.
+            # Numeric ownership and symlinks must remain intact for Bubblewrap.
+            run('tar', '--numeric-owner', '-xJf', str(rootfs), '-C', str(release / 'rootfs'))
         for name in ('runtime', 'rocknix'):
             shutil.copytree(source_root / name, release / 'app' / name,
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
@@ -616,7 +629,8 @@ def build(upstream: Path, rootfs: Path, output: Path, storage_gib: int | None = 
             'rocknix_release': '20261101', 'rocknix_sha256': profile['rocknix_sha256'],
             'model': profile['model'], 'partition_format': profile['format'],
             **({'memory':profile['memory'], 'panel':profile['panel']} if profile['id'] == 'rg34xxsp' else {}),
-            **({'system_profile': lean_system.PROFILE} if lean else {}),
+            **({'system_profile': production_plan['system_profile']} if lean else {}),
+            **({'runtime_profile': production_plan['runtime_profile']} if squash_rt else {}),
             'wpe_rootfs_sha256': ROOTFS_SHA256,
             **source_provenance(source_root, source_info),
             'hardware_validated': False,
