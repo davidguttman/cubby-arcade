@@ -659,6 +659,250 @@ def advise(root, base, current, runtime, files, markers):
     return total
 
 
+# ROCKNIX still launches this service normally. Bring its existing job
+# forward only on the exact H700 kiosk profile we measured.
+NATIVE_ROOT = Path('/')
+SP_ENTRY = 'app/runtime/native/rg353v/boot-screen/boot-screen.py'
+SP_COMMAND = '/storage/cubby/current/' + SP_ENTRY
+BOOT_GROUP = '0::/system.slice/cubby-boot-screen.service'
+LAUNCH = '/storage/cubby/current/device/launch.sh'
+CUBBY_DROP = '/run/systemd/system/essway.service.d/90-cubby.conf'
+THP_DROP = '/usr/lib/systemd/system/service.d/10-rocknix-thp.conf'
+ESSWAY_THP_DROP = '/usr/lib/systemd/system/essway.service.d/20-thp.conf'
+TARGET_BY, REQUEST_BY = 13.8, 14.7
+SP_PANEL_V2 = '345e4cd1477c3137b391b2e013401dc1b4a881bd22d32204686c185770c1bc54'
+# (session.sh, chroot-run.sh) from the 0.69.0 bench and df0dd05, never mixed.
+SP_SCRIPT_PAIRS = {
+    ('29c64c156b9349b1165ba34d2cfcd5af6b0c786c65260f73fc90d590019e57ed',
+     '9d270a6c105c80ae62fda08a898d5a77da16c224501564c3736b3dadba9476ed'),
+    ('2d79a956ce00f248def270ca2e26a1731164c103779d0b2f84c553b1f6a2410a',
+     'e175a3b7a7b54bc32047d0fe86b471c34de4cbab319f6e002ce1b8230f2bdc63'),
+}
+SP_FILES = {
+    '/storage/.config/sway/config': '9145fef849ddba103bee2b4ab7ddb5a0005049fc27f1156b5eaf00890f8e2a46',
+    '/storage/.config/profile.d/095-sway': 'f029b5650687367c148b990b86f34149ad84f67e2a46523030c174d158dc4bed',
+    '/storage/.config/sway/sway-daemon.conf': '191802f435c30338265133ba3190e2259a28c2c6b26fba50f033a3ed13d4d2f0',
+    '/usr/bin/sway.sh': '1b42a41b82b189817eb91aaf818e17fc2ff466f7835b053e39452a6e88e53830',
+    '/usr/lib/sway/sway-config': '73e65f98e6559b7a8f4d162f4d89eec71930276e48c7b9bafb056b52e36c3cc3',
+    '/usr/lib/autostart/common/111-sway-init': '78d379ef13479062e65df6aaf585f363958ce3c6346dd63c2b0155e15f4ff97b',
+    '/usr/lib/systemd/system/sway.service': '78d786d6ce920ac0105972ea453a2bbde87e288278187e7a4807ecc76ae5743b',
+    '/usr/lib/systemd/system/essway.service': 'd26f1743082e843fbd42b3b2668fb5fd00c4368c366e918ed7892c373c7f3b9b',
+    THP_DROP: '47a1be300fac3b17dcae2181f08f4305b58735d4d39a5223ba1fe341f9c78ccf',
+    ESSWAY_THP_DROP: 'd0eeb69fcd72ebb09beec75d37cceca9871f57c5f47bbe89d36427e265c5fa95',
+}
+SP_SKIP = ('flash/CUBBY-USB-DISABLED', 'flash/CUBBY-MANAGEMENT-DISABLED', 'flash/CUBBY-WIFI-RECOVERY-DISABLED',
+           'run/cubby-launch-failures', 'run/sway/sway-daemon.conf', 'run/rocknix/start.desktop',
+           'storage/.please_reset_me', 'storage/.config/boot.hint', 'storage/.config/autostart.sh',
+           'storage/.config/autostart', 'storage/.config/custom_start.sh',
+           'storage/.config/system.d/essway.service.d')
+# Also exclude an override added since the manager last loaded its unit files.
+SP_SKIP += tuple(f'{directory}/{entry}'
+                 for directory in ('storage/.config/system.d', 'run/systemd/system')
+                 for entry in ('sway.service', 'essway.service', 'sway.service.d', 'service.d',
+                               'cubby-boot-screen.service.d'))
+
+
+def native_sp(root):
+    return (root == NATIVE_ROOT and sys.argv == [SP_COMMAND] and os.getuid() == os.geteuid() == 0
+            and os.uname().machine == 'aarch64'
+            and not any(k.startswith(('CUBBY_', 'WLR_')) or k in ('DISPLAY', 'SWAYSOCK', 'WAYLAND_DISPLAY')
+                        for k in os.environ)
+            and (root / 'proc/device-tree/model').read_bytes() == b'Anbernic RG34XX-SP\0'
+            and (root / 'proc/self/cgroup').read_text().splitlines() == [BOOT_GROUP])
+
+
+def small_file(path, parent=None, executable=False):
+    with opened(parent, path) as fd:
+        info = os.fstat(fd)
+        if info.st_size > 65536 or (executable and not info.st_mode & stat.S_IXUSR):
+            raise ValueError
+        data = os.read(fd, info.st_size + 1)
+        if len(data) != info.st_size:
+            raise ValueError
+        return data
+
+
+def stock_display(root):
+    dtb = small_file(root / 'flash/dtb.img')
+    if len(dtb) != 50460 or hashlib.sha256(dtb).hexdigest() != SP_PANEL_V2:
+        return False
+    drm = root / 'sys/class/drm'
+    cards = {p.name for p in drm.iterdir() if re.match(r'card\d+', p.name)}
+    if cards != {'card0', 'card1', 'card1-DSI-1', 'card1-HDMI-A-1'}:
+        return False
+    if ((drm / 'card0/device/driver').resolve(strict=True).name != 'panfrost'
+            or (drm / 'card1/device/driver').resolve(strict=True).name != 'sun4i-drm'
+            or (drm / 'card1-DSI-1/status').read_text().strip() != 'connected'
+            or (drm / 'card1-HDMI-A-1/status').read_text().strip() != 'disconnected'):
+        return False
+    for name, digest in SP_FILES.items():
+        if hashlib.sha256(small_file(root / name[1:])).hexdigest() != digest:
+            return False
+    drop = root / CUBBY_DROP[1:]
+    with opened(None, drop.parent, directory=True) as directory:
+        if (os.listdir(directory) != [drop.name]
+                or small_file(drop.name, directory) != f'[Service]\nExecStart=\nExecStart={LAUNCH}\n'.encode()):
+            return False
+    boot = small_file(root / 'run/systemd/system/cubby-boot-screen.service')
+    installed = root / 'storage/.config/system.d/cubby-boot-screen.service'
+    return (hashlib.sha256(boot).hexdigest() == '93f7d9dbc0640423df045c55c66c4405ed7c3e63e79ff223e0fdfe20afe47912'
+            and (not present(installed) or small_file(installed) == boot))
+
+
+def normal_session(root):
+    # A dangling link must never turn a pending marker into a false negative.
+    for path in ('flash', 'storage/cubby/boot', 'storage/cubby/updates', 'storage/.config/system.d',
+                 'run/sway', 'run/rocknix', 'storage/.update'):
+        if path == 'flash' or present(root / path):
+            with opened(None, root / path, directory=True) as directory:
+                if path == 'storage/.update' and os.listdir(directory):
+                    return False
+                if path in ('flash', 'run/rocknix', 'run/sway') and any(
+                        name.lower().endswith('.hint') or re.fullmatch(r'CUBBY-.*DISABLED', name.upper())
+                        for name in os.listdir(directory)):
+                    return False
+    with opened(None, root / 'run/0-runtime-dir', directory=True) as session:
+        if (not os.path.samestat(os.fstat(session), (root / 'var/run/0-runtime-dir').stat())
+                or any(name.startswith(('wayland-', 'sway-ipc.', 'cubby-ui-ready')) for name in os.listdir(session))):
+            return False
+        with opened(session, 'pulse', directory=True) as pulse:
+            return stat.S_ISSOCK(os.stat('native', dir_fd=pulse, follow_symlinks=False).st_mode)
+
+
+def launcher_ready(base, current, release):
+    # An image carries device/ directly. The updater links it into this
+    # release's signed app; never follow an arbitrary link or an old fallback.
+    device = 'device'
+    if current.startswith('releases/app-'):
+        device = os.readlink(device, dir_fd=release)
+        if device != 'app/runtime/native/rg353v/device':
+            return False
+    # The splash cannot pin its own digest. Only the guarded updater layout
+    # qualifies; an unbridged factory coordinator keeps the normal startup path.
+    if not small_file(SP_ENTRY, release, executable=True):
+        return False
+    checks = (
+        (release, device + '/launch.sh', True, 'b75ebc8c17db64245c6c7e124dacf84ce6e12516a5df3fdc6c4d63adb61f3266'),
+        (base, 'boot/guard.py', True, 'b155cb0d230dc9d6336fd4933f92f3d25c4e4c3a1a6fd2876d3944c1c1a4f01d'),
+        (base, 'updater/coordinator.py', True, '28aa4c0407a0a6df27bbb0eef2e05cadb90c5420f8f5327dfca583c5d5a727c8'),
+        (release, 'app/rocknix/updates.py', False, '416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422'),
+    )
+    # Without release-local trust, guard.session_command selects the unpinned baseline.
+    with opened(release, 'trust', directory=True):
+        for parent, path, executable, digest in checks:
+            if hashlib.sha256(small_file(path, parent, executable=executable)).hexdigest() != digest:
+                return False
+        pair = tuple(hashlib.sha256(small_file(path, release, executable=True)).hexdigest()
+                     for path in ('app/rocknix/session.sh', device + '/chroot-run.sh'))
+        return pair in SP_SCRIPT_PAIRS
+
+
+def stock_firmware(root):
+    # Only the boot/storage labels vary between cards. Never source a shell file.
+    lines = small_file(root / 'etc/os-release').decode().splitlines()
+    entries = [line.split('=', 1) for line in lines if line and not line.startswith('#')]
+    values = dict(entries)
+    expected = {'OS_NAME': 'ROCKNIX', 'OS_VERSION': '20261101',
+                'NAME': 'ROCKNIX', 'ID': 'rocknix', 'VERSION_ID': '20261101'}
+    return (len(entries) == len(values) and {'OS_NAME', 'OS_VERSION'} <= values.keys()
+            and all(values[key] in (v, f'"{v}"') for key, v in expected.items() if key in values)
+            and re.fullmatch(r'boot=LABEL=[A-Z0-9]+ disk=LABEL=[A-Z0-9]+ quiet console=ttyS0,115200 '
+                             r'console=tty0 systemd\.debug_shell=ttyS0\n?', (root / 'proc/cmdline').read_text()))
+
+
+def stock_boot(root, current, identity):
+    if not native_sp(root) or not stock_firmware(root):
+        return False
+    with opened(None, root / 'storage', directory=True) as storage, opened(storage, 'cubby', directory=True) as base:
+        with opened(base, current, directory=True) as release, runtime_directory(base, current, release) as runtime:
+            if not all(os.path.samestat(os.fstat(fd), old) for fd, old in zip((storage, release, runtime), identity)):
+                return False
+            for name, size, _ in plan(release):
+                with opened(runtime, name) as fd:
+                    if os.fstat(fd).st_size != size:
+                        return False
+            if not launcher_ready(base, current, release):
+                return False
+        return (stock_display(root) and normal_session(root) and primary_storage(root, storage) and available(root)
+                and not any(present(root / path) for path in SKIP + SP_SKIP)
+                and os.readlink('current', dir_fd=base) == current)
+
+
+def systemctl(*args, deadline=REQUEST_BY):
+    import subprocess
+    now = age()
+    if not START <= now < deadline:
+        raise ValueError
+    result = subprocess.run(['systemctl', *args], executable='/usr/bin/systemctl',
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, env={'LC_ALL': 'C', 'SYSTEMD_COLORS': '0'}, timeout=min(0.8, deadline - now))
+    if result.returncode and not (args == ('is-active', 'graphical.target') and result.returncode == 3
+                                 and result.stdout in ('inactive\n', 'activating\n')):
+        raise ValueError
+    return result.stdout.splitlines()
+
+
+def managed_units():
+    """Require fresh, never-started stock units with exactly the known effective overrides."""
+    properties = ('Id,LoadState,ActiveState,SubState,NeedDaemonReload,Job,NRestarts,Result,'
+                  'FragmentPath,DropInPaths,ExecStart,Requires,After')
+    lines = systemctl('show', '--all', '--property=' + properties, 'essway.service', 'sway.service')
+    records = '\n'.join(lines).split('\n\n')
+    if len(records) != 2:
+        return False
+    units = (('essway.service', LAUNCH, [THP_DROP, ESSWAY_THP_DROP, CUBBY_DROP]),
+             ('sway.service', '/usr/bin/sway.sh', [THP_DROP]))
+    for record, (unit, command, drops) in zip(records, units):
+        props = dict(line.split('=', 1) for line in record.splitlines())
+        if (len(props) != len(record.splitlines()) or set(props) != set(properties.split(','))
+                or props['Id'] != unit or props['FragmentPath'] != '/usr/lib/systemd/system/' + unit
+                or sorted(props['DropInPaths'].split()) != sorted(drops)
+                or props['LoadState'] != 'loaded' or props['ActiveState'] != 'inactive'
+                or props['SubState'] != 'dead' or props['Result'] != 'success'
+                or props['NeedDaemonReload'] != 'no' or props['Job'] not in ('', '0') or props['NRestarts'] != '0'
+                or props['ExecStart'] != (f'{{ path={command} ; argv[]={command} ; ignore_errors=no ; '
+                                         'start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }')):
+            return False
+        # Compare the measured effective relationships separately, including implicit units.
+        requires = {'sysinit.target', 'system.slice'}
+        after = requires | {'-.mount', 'storage.mount', 'systemd-journald.socket', 'basic.target'}
+        if unit == 'essway.service':
+            requires.add('sway.service')
+            after.add('sway.service')
+        else:
+            after.update(('multi-user.target', 'rocknix-automount.service', 'seatd.service'))
+        if set(props['Requires'].split()) != requires or set(props['After'].split()) != after:
+            return False
+    return True
+
+
+def early_service(root, current, identity):
+    try:
+        if not native_sp(root):
+            return
+        for _ in range(32):
+            if (any(present(root / path) for path in SKIP + SP_SKIP)
+                    or os.readlink(root / 'storage/cubby/current') != current):
+                return
+            state = systemctl('is-active', 'graphical.target', deadline=TARGET_BY)
+            if state == ['active'] and age() < TARGET_BY:
+                break
+            remaining = TARGET_BY - age()
+            if state not in (['inactive'], ['activating']) or remaining <= 0:
+                return
+            time.sleep(min(0.18, remaining))
+        else:
+            return
+        if (stock_boot(root, current, identity)
+                and systemctl('is-active', 'graphical.target', 'seatd.service', 'pipewire-pulse.service',
+                              'dbus.service') == ['active'] * 4
+                and managed_units() and stock_boot(root, current, identity)):
+            systemctl('--no-block', '--job-mode=fail', 'start', 'essway.service')
+            os.write(1, b'Cubby SP: queued managed UI\n')
+    except Exception:
+        pass  # No retry: ROCKNIX remains responsible for normal startup.
+
+
 def warm(root=Path('/')):
     """Worker entry. Unknown or changing layouts and unavailable hints are harmless."""
     try:
@@ -681,7 +925,15 @@ def warm(root=Path('/')):
                     return 0
                 with opened(base, current, directory=True) as release:
                     with runtime_directory(base, current, release) as runtime:
-                        return advise(root, base, current, runtime, plan(release), markers)
+                        files = plan(release)
+                        try:
+                            if START <= age() < TARGET_BY and native_sp(root):
+                                import threading
+                                identity = tuple(map(os.fstat, (storage, release, runtime)))
+                                threading.Thread(target=early_service, args=(root, current, identity), daemon=True).start()
+                        except Exception:
+                            pass  # Optional dispatch must not interrupt readahead.
+                        return advise(root, base, current, runtime, files, markers)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return 0
 
@@ -713,11 +965,10 @@ def main():
         model = Path(args.model_file).read_bytes().rstrip(b'\0').decode('ascii')
         args.profile = {'Anbernic RG353V':'rg353v', 'Anbernic RG34XX-SP':'rg34xxsp'}.get(model)
         # Only the installed, argument-free service invocation, never a test run.
-        if args.profile == 'rg34xxsp' and sys.argv == [
-                '/storage/cubby/current/app/runtime/native/rg353v/boot-screen/boot-screen.py']:
+        if args.profile == 'rg34xxsp' and sys.argv == [SP_COMMAND]:
             try:
                 groups = Path('/proc/self/cgroup').read_text().splitlines()
-                if groups == ['0::/system.slice/cubby-boot-screen.service']:
+                if groups == [BOOT_GROUP]:
                     import threading
                     threading.Thread(target=warm_browser, daemon=True).start()
             except Exception:
