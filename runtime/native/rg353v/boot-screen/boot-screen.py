@@ -18,14 +18,18 @@ just leaves the screen to whatever is underneath. It must never hold up boot.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, ExitStack
 import hashlib
 import math
 import mmap
 import os
 from pathlib import Path
+import re
 import select
 import socket
+import stat
 import struct
+import sys
 import tempfile
 import time
 
@@ -493,6 +497,207 @@ def write_seconds(path, seconds):
         print('Cubby boot screen: could not save boot time:', error, flush=True)
 
 
+# RG34XXSP only: advise the browser's cold pages while the boot art runs.
+# Half-open 4 KiB ranges in measured priority order, from the signed app.
+RUNTIME = 'e1859403acf7593e5b2ad9b932092258302f415a093959de24fd402b7475ee92'
+MAP = 'app/runtime/native/rg353v/boot-screen/sp_readahead.json'
+# SHA-256 of the measured seed (compact JSON with one trailing newline).
+SEED = '372a9f5882690fa347fa2badbd913c08cfdf13bb633bfcd0854cb2de185b0c31'
+START, STOP = 8.5, 22.5
+BLOCK, CHUNK = 4096, 256 * 1024
+LIMIT = 200 * 1024**2
+MIN_AVAILABLE_KB = 384 * 1024
+SKIP = ('var/run/0-runtime-dir/cubby-ui-ready',
+        'storage/.please_resize_me', 'flash/CUBBY-DISABLED', 'storage/cubby/DISABLED',
+        'storage/cubby/updates/pending.json', 'storage/cubby/boot/activate.json',
+        'storage/cubby/boot/trial-attempted', 'storage/cubby/factory-reset')
+TRIAL_ENV = ('CUBBY_ENTRY_PROBE', 'CUBBY_TRIAL_ACTIVE', 'CUBBY_UPDATE_TRIAL')
+
+
+def age():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def present(path, parent=None):
+    try:
+        os.stat(path, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def available(root):
+    with (root / 'proc/meminfo').open('rb') as info:
+        for line in info:
+            if line.startswith(b'MemAvailable:'):
+                _, amount, unit = line.split()
+                return unit == b'kB' and int(amount) >= MIN_AVAILABLE_KB
+    return False
+
+
+def primary_storage(root, storage):
+    """Match the pinned directory to ROCKNIX's writable primary card, not rescue."""
+    with (root / 'proc/self/mountinfo').open() as mounts:
+        entries = [fields for fields in map(str.split, mounts) if fields[4:5] == ['/storage']]
+    if len(entries) != 1:
+        return False
+    fields = entries[0]
+    dev = os.fstat(storage).st_dev
+    # Optional mountinfo fields precede the separator. Both mount and superblock
+    # must be writable; a read-only bind can otherwise look like a healthy card.
+    return (len(fields) >= 10 and fields[2] == f'{os.major(dev)}:{os.minor(dev)}'
+            and fields[3] == '/' and fields[-4:-1] == ['-', 'ext4', '/dev/mmcblk0p2']
+            and all('rw' in flags and 'ro' not in flags
+                    for flags in (fields[5].split(','), fields[-1].split(','))))
+
+
+@contextmanager
+def opened(parent, path, *, directory=False):
+    """Pin each component. Below /storage, never follow a link or change devices."""
+    device = os.fstat(parent).st_dev if parent is not None else None
+    parts = Path(path).parts
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+    with ExitStack() as stack:
+        for index, part in enumerate(parts):
+            is_dir = directory or index < len(parts) - 1
+            if not is_dir and not stat.S_ISREG(os.stat(part, dir_fd=parent, follow_symlinks=False).st_mode):
+                raise ValueError
+            parent = os.open(part, flags | (os.O_DIRECTORY if is_dir else 0), dir_fd=parent)
+            stack.callback(os.close, parent)
+            info = os.fstat(parent)
+            if (device is not None and info.st_dev != device) or (not is_dir and not stat.S_ISREG(info.st_mode)):
+                raise ValueError
+        yield parent
+
+
+def metadata(parent, path, limit=64 * 1024):
+    import json
+    with opened(parent, path) as fd:
+        size = os.fstat(fd).st_size
+        if size > limit:
+            raise ValueError
+        return json.loads(os.read(fd, size))
+
+
+def runtime_directory(base, current, release):
+    """The image embeds rootfs until the updater moves it to the shared store."""
+    image = present('image.json', release)
+    if image == present('release.json', release):
+        raise ValueError
+    meta = metadata(release, 'image.json' if image else 'release.json', 2 * 1024**2)
+    schema = meta['schema']
+    if (meta['product'] != 'cubby-rg353v' or type(schema) is not int
+            or type(meta['sequence']) is not int or meta['sequence'] <= 0):
+        raise ValueError
+    if image:
+        commit = meta['source_commit']
+        if (schema != 1 or meta['kind'] != 'image' or not re.fullmatch('[a-f0-9]{40}|[a-f0-9]{64}', commit)
+                or current != 'releases/image-' + meta['version'] + '-' + commit[:12]):
+            raise ValueError
+    else:
+        archive = meta['archive']['sha256']
+        name = 'releases/app-' + str(meta['sequence']) + '-' + archive[:16]
+        if ((schema, meta['kind']) not in ((1, 'app'), (2, 'platform'))
+                or meta['architecture'] != 'aarch64' or meta['rocknix'] != '20261101'
+                or type(meta['supervisor_api']) is not int or meta['supervisor_api'] != schema
+                or meta['channel'] != 'stable'
+                or not re.fullmatch('[a-f0-9]{64}', archive) or current not in (name, name + '-p2')):
+            raise ValueError
+    if (meta['runtime']['sha256'] if schema == 2 else meta['runtime_sha256']) != RUNTIME:
+        raise ValueError
+    if image and stat.S_ISDIR(os.stat('rootfs', dir_fd=release, follow_symlinks=False).st_mode):
+        return opened(release, 'rootfs', directory=True)
+    if os.readlink('rootfs', dir_fd=release) != '../../runtimes/' + RUNTIME:
+        raise ValueError
+    return opened(base, 'runtimes/' + RUNTIME, directory=True)
+
+
+def plan(release):
+    import json
+    data = metadata(release, MAP)
+    if data['runtime_sha256'] != RUNTIME:
+        raise ValueError
+    total = 0
+    for name, size, ranges in data['files']:
+        if (not re.fullmatch(r'usr/(bin|lib/aarch64-linux-gnu)/[a-zA-Z0-9][a-zA-Z0-9_.+-]*', name)
+                or type(size) is not int or not ranges):
+            raise ValueError
+        previous = 0
+        for start, end in ranges:
+            if (type(start) is not int or type(end) is not int
+                    or not previous <= start < end <= (size + BLOCK - 1) // BLOCK):
+                raise ValueError
+            previous = end
+            total += min(size, end * BLOCK) - start * BLOCK
+    canonical = json.dumps(data, separators=(',', ':')) + '\n'
+    if total > LIMIT or hashlib.sha256(canonical.encode()).hexdigest() != SEED:
+        raise ValueError
+    return data['files']
+
+
+def advise(root, base, current, runtime, files, markers):
+    total = chunks = 0
+    for name, size, ranges in files:
+        if age() >= STOP:
+            break
+        with opened(runtime, name) as fd:
+            if os.fstat(fd).st_size != size:
+                return 0
+            for start, end in ranges:
+                limit = min(size, end * BLOCK)
+                for offset in range(start * BLOCK, limit, CHUNK):
+                    # Recheck headroom at least every 4 MiB, even within libLLVM.
+                    if chunks % 16 == 0 and not available(root):
+                        return total
+                    if (any(map(present, markers)) or os.readlink('current', dir_fd=base) != current
+                            or not START <= age() < STOP):
+                        return total
+                    length = min(CHUNK, limit - offset)
+                    os.posix_fadvise(fd, offset, length, os.POSIX_FADV_WILLNEED)
+                    total += length
+                    chunks += 1
+    return total
+
+
+def warm(root=Path('/')):
+    """Worker entry. Unknown or changing layouts and unavailable hints are harmless."""
+    try:
+        markers = tuple(str(root / mark) for mark in SKIP)
+        if age() >= STOP or any(key in os.environ for key in TRIAL_ENV):
+            return 0
+        with opened(None, root / 'storage', directory=True) as storage:
+            if not primary_storage(root, storage) or any(map(present, markers)):
+                return 0
+            with opened(storage, 'cubby', directory=True) as base:
+                current = os.readlink('current', dir_fd=base)
+                if not re.fullmatch(r'releases/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}', current):
+                    return 0
+                delay = START - age()
+                if delay > 0:
+                    time.sleep(delay)
+                if (not START <= age() < STOP or any(map(present, markers))
+                        or (delay > 0 and not primary_storage(root, storage))
+                        or os.readlink('current', dir_fd=base) != current or not available(root)):
+                    return 0
+                with opened(base, current, directory=True) as release:
+                    with runtime_directory(base, current, release) as runtime:
+                        return advise(root, base, current, runtime, plan(release), markers)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return 0
+
+
+def warm_browser():
+    """Optional SP cold-start work. Linux nice applies only to this daemon thread."""
+    try:
+        os.nice(12)
+        size = warm()
+        if size:
+            os.write(1, f'Cubby SP readahead: {size} bytes hinted\n'.encode())
+        return size
+    except Exception:
+        return 0  # Never let optional work interrupt the boot screen.
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--art', default='/flash/cubby-splash/splash-32.raw')
@@ -507,6 +712,16 @@ def main():
     try:
         model = Path(args.model_file).read_bytes().rstrip(b'\0').decode('ascii')
         args.profile = {'Anbernic RG353V':'rg353v', 'Anbernic RG34XX-SP':'rg34xxsp'}.get(model)
+        # Only the installed, argument-free service invocation, never a test run.
+        if args.profile == 'rg34xxsp' and sys.argv == [
+                '/storage/cubby/current/app/runtime/native/rg353v/boot-screen/boot-screen.py']:
+            try:
+                groups = Path('/proc/self/cgroup').read_text().splitlines()
+                if groups == ['0::/system.slice/cubby-boot-screen.service']:
+                    import threading
+                    threading.Thread(target=warm_browser, daemon=True).start()
+            except Exception:
+                pass  # Even if a thread cannot start, show the art.
         run(args)
     except (OSError, ValueError) as error:
         print('Cubby boot screen stopped:', error, flush=True)
