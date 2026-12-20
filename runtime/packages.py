@@ -153,22 +153,26 @@ def game_asset(root, key, relative):
     return target, key if relative == manifest['entrypoint'] else None
 
 
-def library(root=GAMES):
-    result = []
+def library_entries(root=GAMES):
+    """Yield each public library entry and the validated manifest it came from."""
     for game in sorted(Path(root).glob('*/current')):
         try:
             # id is what this Cubby calls the install; game is the game's own id.
             key = game.parent.name
             _, manifest = current_release(root, key)
             base = '/games/' + key + '/'
-            result.append({'id': key, 'game': manifest['id']} | {k: manifest[k] for k in ('version', 'runtime')} | {
+            entry = {'id': key, 'game': manifest['id']} | {k: manifest[k] for k in ('version', 'runtime')} | {
                 'entrypoint': base + manifest['entrypoint'],
                 'artwork': base + manifest['artwork'],
                 **({'companion': manifest['companion']} if 'companion' in manifest else {}),
-                **({'attract': base + manifest['attract']} if 'attract' in manifest else {})})
+                **({'attract': base + manifest['attract']} if 'attract' in manifest else {})}
         except (ValueError, OSError, KeyError, TypeError, RuntimeError):
             continue
-    return result
+        yield entry, manifest
+
+
+def library(root=GAMES):
+    return [entry for entry, _ in library_entries(root)]
 
 
 if __name__ == '__main__':

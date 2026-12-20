@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from rocknix.server import State, make_server
-from runtime import catalog
+from runtime import catalog, packages
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,16 +38,57 @@ class MediaTests(unittest.TestCase):
             with self.subTest(media=media), self.assertRaises(ValueError):
                 catalog.validate_registry([dict(self.offer, media=media)])
 
-    def install(self, artwork=b'original'):
-        folder = self.state.games / 'demo/releases/1'
+    def install(self, artwork=b'original', *, key='demo', version='1'):
+        folder = self.state.games / key / 'releases' / version
         folder.mkdir(parents=True)
         (folder / 'cover.png').write_bytes(artwork)
         (folder / 'index.html').write_bytes(b'game')
-        manifest = dict(schema_version=1, id='demo', version='1', runtime='web', entrypoint='index.html', artwork='cover.png',
+        manifest = dict(schema_version=1, id='demo', version=version, runtime='web', entrypoint='index.html', artwork='cover.png',
                         files={'cover.png': hashlib.sha256(artwork).hexdigest(), 'index.html': hashlib.sha256(b'game').hexdigest()})
         (folder / 'manifest.json').write_text(json.dumps(manifest))
-        (folder.parent.parent / 'current').symlink_to('releases/1')
+        catalog.activate_release(self.state.games, key, version)
         return folder
+
+    def test_library_reads_each_install_manifest_once(self):
+        copy = 'demo~0123456789ab'
+        invalid = self.install(key='broken')  # Its manifest names demo, not broken.
+        plain = self.install()
+        second = self.install(b'different', key=copy)
+        reads = []
+        original = Path.open
+
+        def track(path, *args, **kwargs):
+            if path.name == 'manifest.json':
+                reads.append(path)
+            return original(path, *args, **kwargs)
+
+        with (patch.object(Path, 'open', track),
+              patch.object(packages, 'validate_manifest', wraps=packages.validate_manifest) as validate):
+            games = self.state.library()
+        self.assertCountEqual(reads, [folder.resolve() / 'manifest.json' for folder in (invalid, plain, second)])
+        self.assertEqual(validate.call_count, 3)
+        self.assertEqual([game['id'] for game in games], ['demo', copy])
+        self.assertEqual(games[0].pop('media')['thumbnail']['url'], '/media/' + self.media['sha256'])
+        self.assertEqual(games, packages.library(self.state.games))
+
+    def test_library_matches_media_to_the_release_it_listed(self):
+        self.install(b'different', version='2')
+        self.install()
+        original = packages.current_release
+
+        def switch(root, key):
+            selected = original(root, key)
+            catalog.activate_release(root, key, '2')
+            return selected
+
+        with patch.object(packages, 'current_release', switch):
+            game = self.state.library()[0]
+        self.assertEqual(game['version'], '1')
+        self.assertIn('media', game)
+        self.assertEqual(game['media']['thumbnail']['url'], '/media/' + self.media['sha256'])
+        updated = self.state.library()[0]
+        self.assertEqual(updated['version'], '2')
+        self.assertNotIn('media', updated)
 
     def test_library_only_attaches_matching_derivatives_without_downloading(self):
         folder = self.install()

@@ -211,12 +211,10 @@ class State:
             return list(self.catalog) + [offer for entries in self.fetched_feeds.values() for offer in entries]
 
     def library(self):
-        games = packages.library(self.games)
+        games = []
         offers = self.media_offers()
-        for game in games:
+        for game, manifest in packages.library_entries(self.games):
             try:
-                release = (self.games / game['id'] / 'current').resolve(strict=True)
-                manifest = packages.validate_manifest(json.loads((release / 'manifest.json').read_text()))
                 media = {}
                 for offer in offers:
                     if offer['id'] != game['game']:
@@ -229,6 +227,7 @@ class State:
                     game['media'] = media
             except (OSError, ValueError, TypeError, KeyError):
                 pass  # Original installed assets always remain usable.
+            games.append(game)
         return games
 
     def media_descriptor(self, digest):

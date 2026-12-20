@@ -8,7 +8,7 @@
       "files": {
         "runtime/native/rg353v/device/chroot-run.sh": "f6944bcf54cbd643b5c79c4b6ea8ba71f162ba9b3be0acad84f7e46f1b6997c9",
         "runtime/native/rg353v/hardware.py": "fe1c6712b9be210a3c2a48ebcc0dd2651a8611cc7c4aaeb5ab650ccba933668d",
-        "rocknix/server.py": "ae97965fdfe000208f9deed9b4ed78f7787f7bab2858e5eae775a29df4e8485b",
+        "rocknix/server.py": "6880cdaecb60fb95d977b1d2b90ce6997afc7147919b398a1a561b3dee3a0de8",
         "runtime/core/preferences.js": "798a64d7c741b93b00bd3a0e96a125d85066c8967498c3da08c649c586554e89",
         "runtime/core/hub.js": "4c6cd898becd12d6f8779fffea46dfdbfc47107c7845761f3fe7dfb9dcb9965d",
         "rocknix/updates.py": "416dbf151e35af1a9155324625c02d8143854b66ebaf48e483022e886897e422"
