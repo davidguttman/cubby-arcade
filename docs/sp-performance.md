@@ -282,6 +282,51 @@ music running):**
   remaining gap between **24.38–25.04 s** pure app OTA and **17.01 s**
   SquashFS-layered prototype).
 
+**Physical RG353V A/B regression & compatibility verification (`--platform=gtk4`, `640×480`, Mali `kbase`):**
+
+- Reached over its dedicated USB IPv6 link via `rocknix.devices` (with two Cubby
+  units attached simultaneously) and verified non-destructively using `/tmp` RAM
+  staging and private-namespace `overlayfs` (`0` byte/mtime mutations anywhere
+  under `/storage/cubby` during trials).
+- **OTA & rollback compatibility on physical RG353V (installed `0.65.2`):** both
+  the active `0.65.2` coordinator (`update.json` + `platform.zip`) and the
+  retained `0.11.0` baseline coordinator (`manifest.json` + `app.zip`) verified
+  and staged the signed candidate cleanly; `guard.py` passed `entry_works`,
+  selected the new supervisor, and automatically rolled back a simulated failed
+  trial to `0.65.2`.
+- **Live `--platform=gtk4` & Mali `kbase` verification:** unmodified release runs
+  confirmed `cog --platform=gtk4` (never `--platform=wl`), `/usr/lib/rocknix-gpu/libmali.so.1`
+  mapped into `WPEWebProcess`, `640×480` Sway fullscreen output, `ondemand` CPU /
+  `simple_ondemand` GPU governors (`boot_clocks_lock=false`), `200` on `/`,
+  `/api/battery`, `/api/power-state`, and `/adult/network`, and **7.96 s → 5.65 s
+  (-29.0%)** online session startup.
+- **12-run counterbalanced `ABBA×3` alternating A/B against exact baseline
+  `82ff45d` (576 shelf selections + 12 cold Trail Mix launches, identical 7-game
+  Library, 10-offer cached Store, and 35-file `/media/` inventory at matched
+  `65.0–67.5°C` → `81.1–82.8°C`):**
+  - Cold session startup (`cubby-ui-ready`): **8.16 s → 5.86 s median (-28.2%)**;
+    all 7 Library covers decoded **1,738.5 → 867.0 ms (-50.1%, `143 → 97` HTTP
+    requests)**; cold first-selection frame gap **180.5 → 23.5 ms (-87.0%)** with
+    settled `360×240` WebM trailers decoding cleanly (`readyState=4`, `0` video
+    errors) past the `4.8 s` cold-boot window.
+  - Steady-state browsing showed **no regression and no synthetic steady-state
+    claim**: Library (`144` selections/variant) frame interval `17 → 17 ms`
+    median, `>50 ms` stalls `9.29 → 8.92/s`, worst frame `217.0 → 217.5 ms`
+    median (`239 vs 254 ms` max); Store (`144` selections/variant) frame interval
+    `29 → 28 ms` median, `>50 ms` stalls `9.43 → 9.36/s`, worst frame
+    `164.0 → 160.5 ms` median (`181 vs 191 ms` max), with `0` burst `<video>`
+    allocations and 100% preview DOM reuse and 640×480 style guards passing.
+  - Cold Trail Mix launch from Library: synchronous click **194 → 14 ms**,
+    `dom0` **845.0 → 304.5 ms**, `#cubby-splash` removal **5,113.5 → 3,601.5 ms
+    (-1.51 s, -29.6%)**. Hardware testing caught and fixed an offline
+    evicted-`/media/` hero-cover bug in `hub.js` `splashArt()`, verified on the
+    RG353V across both cached `/media/` (`owl-the-way-home`, `10 ms` click) and
+    offline `/games/<id>/cover.png` fallback (`trail-mix` `10 ms` click / `337 ms`
+    `dom0`, `word-wand` `16 ms` click / `302 ms` `dom0`).
+  - Restored the installed `0.65.2` `essway.service` launcher afterward and
+    verified all 96 signed release files, `localStorage` SHA-256, governors,
+    read-only `/flash`, zero loop leaks, zero coredumps, and `/tmp` cleanup.
+
 **Offline upgrade, rollback, and `2,000 MiB` image qualification on `lean-sp`:**
 
 - All **24 offline upgrade and forced-rollback cases** across six historical

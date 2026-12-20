@@ -1304,3 +1304,31 @@ test('a picture on its way is a turning ring, not a picture that could pass for 
  const rule=decodeURIComponent(css.match(/\.hub img\[data-art=loading\]\{([^}]*)\}/)[1]);
  assert.match(rule,/animateTransform[^>]*type='rotate'/);assert.doesNotMatch(rule,/M24 3\.5 44 18\.5/,'no Cubby house');
 });
+
+test('handheld launch splash reuses a loaded /media/ cover without canvas encoding and falls back cleanly when /media/ is missing offline',async()=>{
+ const cached={id:'owl',entrypoint:'/games/owl/play.html',artwork:'/games/owl/cover.png',media:{thumbnail:{url:'/media/t1'},artwork:{url:'/media/a1'}}};
+ const evicted={id:'trail',entrypoint:'/games/trail/play.html',artwork:'/games/trail/cover.png',media:{thumbnail:{url:'/media/t2'},artwork:{url:'/media/a2'}}};
+ const session=new Map(),sessionStorage={getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)};
+ let launched=[];
+ const clock=devicePreviewClock(),{host,hub}=mountedHub([cached,evicted],[],{},{launch:async id=>{launched.push([id,session.get('cubby:splash')]);}},{...clock.window,sessionStorage});
+ await settle();
+ const poster=host.querySelector('.detail .stage img');
+ const origCreate=host.ownerDocument.createElement.bind(host.ownerDocument);
+ host.ownerDocument.createElement=tag=>{assert.notEqual(String(tag).toLowerCase(),'canvas','handheld splash must not CPU-encode a canvas');return origCreate(tag);};
+ // 1. Before /media/a1 finishes loading, immediate launch falls back to guaranteed local package cover.
+ host.querySelector('.play-game').click();await settle();
+ assert.deepEqual(launched.pop(),['owl','/games/owl/cover.png']);
+ // 2. Once /media/a1 loads on stage, launch hands /media/a1 directly to #cubby-splash.
+ poster.dispatchEvent({type:'load'});
+ host.querySelector('.play-game').click();await settle();
+ assert.deepEqual(launched.pop(),['owl','/media/a1']);
+ // 3. Selecting a game whose /media/a2 misses offline: even within the 160ms artTimer hold or after error fallback, never pass broken /media/a2.
+ host.querySelector('[data-game-id="trail"]').focus();
+ host.querySelector('.play-game').click();await settle();
+ assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
+ poster.dispatchEvent({type:'error'});assert.equal(poster.src,'/games/trail/cover.png');
+ poster.dispatchEvent({type:'load'});
+ host.querySelector('.play-game').click();await settle();
+ assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
+ hub.dispose();
+});

@@ -60,6 +60,35 @@ RG353V, not physical button-to-pixel instrumentation:
   games/media. Simpler shadows reduced >50ms stalls roughly 58% in Library and
   70% in Store while retaining motion and rounded corners. Worst frames still
   reached about 120ms. Variants were tested separately, not as a combined result.
+- `lean-sp` (`c7a9273` + offline splash-fallback fix vs exact baseline `82ff45d`):
+  12 counterbalanced `ABBA×3` runs (6 A + 6 B, 576 total selections: 144 Library
+  and 144 Store selections per variant, plus 12 cold Trail Mix 0.23.4 launches) on
+  a physical RG353V (`cog --platform=gtk4` at 640×480 on Mali `kbase`, identical
+  7-game Library, 10-offer cached Store, and 35-file `/media/` inventory via
+  private-namespace `overlayfs` at matched 65.0–67.5°C start → 81.1–82.8°C end).
+  Cold session startup (`systemd-run` → `cubby-ui-ready`) improved **8.16s → 5.86s**
+  median (-28.2%; online unmodified **7.96s → 5.65s**, -29.0%), all 7 covers
+  decoded **1,738.5ms → 867.0ms** (`143 → 97` HTTP requests), cold first-selection
+  frame gap **180.5ms → 23.5ms** (cold `<4.8s` `<video>` spinup suppressed while
+  settled `360×240` WebM trailers decoded cleanly at `readyState=4` with 0 video
+  errors), and cold Trail Mix launch improved **194ms → 14ms** synchronous click,
+  **845ms → 304.5ms** `dom0`, and **5,113.5ms → 3,601.5ms** `#cubby-splash`
+  removal (-1.51s). Steady-state post-boot browsing did **not** materially change:
+  Library handler median 16ms → 15ms, frame interval median 17ms → 17ms, >50ms
+  stalls 9.29/s → 8.92/s, worst frame median 217.0ms → 217.5ms (max 239ms vs
+  254ms, driven on both variants by offline hero-cover `/media/` → `/games/`
+  fallbacks on three installs whose hero derivatives were uncached); Store handler
+  median 19ms → 18ms (p95 32ms → 26ms), frame interval median 29ms → 28ms, >50ms
+  stalls 9.43/s → 9.36/s, worst frame median 164.0ms → 160.5ms (max 181ms vs
+  191ms), with 0 burst `<video>` allocations during 190ms repeat bursts. Hardware
+  testing caught an offline evicted-`/media/` hero-cover bug in `c7a9273` where
+  `splashArt` passed an uncached `/media/` URL after `poster` had already fallen
+  back to `/games/<id>/cover.png`; reusing the loaded stage `src` (falling back to
+  `game.artwork`) fixed `#cubby-splash` on hardware for both cached `/media/`
+  (`owl-the-way-home`) and offline `/games/` fallback (`trail-mix`, `word-wand`).
+  The normal 0.65.2 launcher was restored afterward with all 96 signed files,
+  `localStorage` SHA-256, `ondemand`/`simple_ondemand` governors, read-only
+  `/flash`, zero coredumps, and `/tmp` cleanup verified.
 
 Functional guards do **not** prove frame rate, latency, decoder support or thermal
 behavior. For changes to selection work, media lifecycle/sizing, shelf effects or
