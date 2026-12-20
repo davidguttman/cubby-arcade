@@ -294,38 +294,54 @@ music running):**
   and staged the signed candidate cleanly; `guard.py` passed `entry_works`,
   selected the new supervisor, and automatically rolled back a simulated failed
   trial to `0.65.2`.
-- **Live `--platform=gtk4` & Mali `kbase` verification:** unmodified release runs
-  confirmed `cog --platform=gtk4` (never `--platform=wl`), `/usr/lib/rocknix-gpu/libmali.so.1`
-  mapped into `WPEWebProcess`, `640×480` Sway fullscreen output, `ondemand` CPU /
+- **Live `--platform=gtk4`, Mali `kbase`, and `boot-screen.py` verification:**
+  unmodified release runs on **A** and **B** confirmed `cog --platform=gtk4`
+  (never `--platform=wl`), `/usr/lib/rocknix-gpu/libmali.so.1` mapped into
+  `WPEWebProcess`, `640×480` Sway fullscreen output, `ondemand` CPU /
   `simple_ondemand` GPU governors (`boot_clocks_lock=false`), `200` on `/`,
-  `/api/battery`, `/api/power-state`, and `/adult/network`, and **7.96 s → 5.65 s
-  (-29.0%)** online session startup.
+  `/api/battery`, `/api/power-state`, `/adult/network`, and `/adult/updates`, and
+  **7.90 s → 5.56 s (-29.7%)** online session startup. Live `boot-screen.py`
+  verification on the RG353V confirmed `640×480` (`stride=2560`), `/flash` art
+  `STARS_ART_SHA256` (`132` stars), `fb0` sysfs geometry, RK3566 SP-clock refusal,
+  and clean Sway `zwlr_layer_shell_v1` `640×480` overlay animation and exit on
+  `cubby-ui-ready`.
 - **12-run counterbalanced `ABBA×3` alternating A/B against exact baseline
-  `82ff45d` (576 shelf selections + 12 cold Trail Mix launches, identical 7-game
+  `82ff45d` (`hub.js` `d2595c6c`, 576 shelf selections + 12 cold Trail Mix
+  launches + paired cached-`/media/` Owl the Way Home launches, identical 7-game
   Library, 10-offer cached Store, and 35-file `/media/` inventory at matched
-  `65.0–67.5°C` → `81.1–82.8°C`):**
-  - Cold session startup (`cubby-ui-ready`): **8.16 s → 5.86 s median (-28.2%)**;
-    all 7 Library covers decoded **1,738.5 → 867.0 ms (-50.1%, `143 → 97` HTTP
-    requests)**; cold first-selection frame gap **180.5 → 23.5 ms (-87.0%)** with
+  `63.9–67.5°C` → `81.1–83.3°C`):**
+  - Cold session startup (`cubby-ui-ready`): **8.12 s → 5.85 s median (-27.9%)**;
+    all 7 Library covers decoded **1,754.5 → 862.5 ms (-50.8%, `139 → 94` HTTP
+    requests)**; cold first-selection frame gap **129.5 → 39.5 ms (-69.5%)** with
     settled `360×240` WebM trailers decoding cleanly (`readyState=4`, `0` video
     errors) past the `4.8 s` cold-boot window.
   - Steady-state browsing showed **no regression and no synthetic steady-state
-    claim**: Library (`144` selections/variant) frame interval `17 → 17 ms`
-    median, `>50 ms` stalls `9.29 → 8.92/s`, worst frame `217.0 → 217.5 ms`
-    median (`239 vs 254 ms` max); Store (`144` selections/variant) frame interval
-    `29 → 28 ms` median, `>50 ms` stalls `9.43 → 9.36/s`, worst frame
-    `164.0 → 160.5 ms` median (`181 vs 191 ms` max), with `0` burst `<video>`
-    allocations and 100% preview DOM reuse and 640×480 style guards passing.
-  - Cold Trail Mix launch from Library: synchronous click **194 → 14 ms**,
-    `dom0` **845.0 → 304.5 ms**, `#cubby-splash` removal **5,113.5 → 3,601.5 ms
-    (-1.51 s, -29.6%)**. Hardware testing caught and fixed an offline
-    evicted-`/media/` hero-cover bug in `hub.js` `splashArt()`, verified on the
-    RG353V across both cached `/media/` (`owl-the-way-home`, `10 ms` click) and
-    offline `/games/<id>/cover.png` fallback (`trail-mix` `10 ms` click / `337 ms`
-    `dom0`, `word-wand` `16 ms` click / `302 ms` `dom0`).
+    claim**: Library (`144` selections/variant) handler `17 → 14 ms` median,
+    frame interval `17 → 17 ms` median (`p95 109 → 133 ms`), `>50 ms` stalls
+    `9.40 → 8.86/s`, worst frame `209.0 → 216.0 ms` median (`214 vs 235 ms` max);
+    Store (`144` selections/variant) handler `19 → 18 ms` median, frame interval
+    `31 → 26 ms` median (`p95 117 → 107 ms`), `>50 ms` stalls `9.48 → 9.38/s`,
+    worst frame `160.5 → 161.0 ms` median (`169 vs 167 ms` max), with `0` burst
+    `<video>` allocations and 100% preview DOM reuse and 640×480 style guards
+    passing.
+  - Game launch from Library: for cached `/media/` hero art (`owl-the-way-home`),
+    reusing the stage `/media/` URL directly eliminated `<canvas>` encoding
+    (**101 → 11 ms** click, **633 → 256 ms** `dom0`, `454 ms` splash cover paint,
+    **7,329 → 2,687 ms** `#cubby-splash` removal, **-4.64 s / -63.3%**). When
+    `/media/` hero art was uncached/evicted offline (`trail-mix`, `1.81 MB`
+    `cover.png`), hardware testing caught both `c7a9273`'s 404 `/media/` splash
+    bug and a `3,351 ms` dark-splash stall when re-fetching raw
+    `/games/trail-mix/cover.png` under `Cache-Control: no-store` behind Trail
+    Mix's synchronous `<script>` parse/execution; encoding a compact `480×320`
+    JPEG data URL from the already-decoded stage `poster` painted the splash cover
+    at **606.0 ms** (vs `3,351.0 ms` raw PNG / `870.5 ms` baseline) while cutting
+    synchronous click **209.5 → 103.0 ms**, `dom0` **851.0 → 532.0 ms**, and
+    `#cubby-splash` removal **5,161.5 → 3,759.5 ms (-1.40 s, -27.2%)** (`word-wand`
+    `78 ms` click, `333 ms` splash paint, `1,537 ms` splash removal).
   - Restored the installed `0.65.2` `essway.service` launcher afterward and
-    verified all 96 signed release files, `localStorage` SHA-256, governors,
-    read-only `/flash`, zero loop leaks, zero coredumps, and `/tmp` cleanup.
+    verified zero disk mutation during trials, all 99 `current` signed release
+    entries, durable `localStorage` SHA-256, governors, read-only `/flash`, zero
+    loop leaks, zero coredumps, and `/tmp` cleanup.
 
 **Offline upgrade, rollback, and `2,000 MiB` image qualification on `lean-sp`:**
 

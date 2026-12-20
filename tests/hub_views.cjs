@@ -1305,28 +1305,47 @@ test('a picture on its way is a turning ring, not a picture that could pass for 
  assert.match(rule,/animateTransform[^>]*type='rotate'/);assert.doesNotMatch(rule,/M24 3\.5 44 18\.5/,'no Cubby house');
 });
 
-test('handheld launch splash reuses a loaded /media/ cover without canvas encoding and falls back cleanly when /media/ is missing offline',async()=>{
+test('handheld launch splash reuses a loaded /media/ cover without canvas encoding and encodes or falls back cleanly when /media/ misses offline',async()=>{
  const cached={id:'owl',entrypoint:'/games/owl/play.html',artwork:'/games/owl/cover.png',media:{thumbnail:{url:'/media/t1'},artwork:{url:'/media/a1'}}};
  const evicted={id:'trail',entrypoint:'/games/trail/play.html',artwork:'/games/trail/cover.png',media:{thumbnail:{url:'/media/t2'},artwork:{url:'/media/a2'}}};
  const session=new Map(),sessionStorage={getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)};
- let launched=[];
+ let launched=[],canvases=0;
  const clock=devicePreviewClock(),{host,hub}=mountedHub([cached,evicted],[],{},{launch:async id=>{launched.push([id,session.get('cubby:splash')]);}},{...clock.window,sessionStorage});
  await settle();
  const poster=host.querySelector('.detail .stage img');
  const origCreate=host.ownerDocument.createElement.bind(host.ownerDocument);
- host.ownerDocument.createElement=tag=>{assert.notEqual(String(tag).toLowerCase(),'canvas','handheld splash must not CPU-encode a canvas');return origCreate(tag);};
- // 1. Before /media/a1 finishes loading, immediate launch falls back to guaranteed local package cover.
+ host.ownerDocument.createElement=tag=>{
+  if(String(tag).toLowerCase()==='canvas'){
+   canvases++;
+   return {width:0,height:0,getContext:()=>({drawImage(){}}),toDataURL:(t,q)=>`data:${t};q=${q};w=${480}x${320};base64,AA==`};
+  }
+  return origCreate(tag);
+ };
+ // 1. Before /media/a1 finishes loading, immediate launch falls back to guaranteed local package cover with zero canvas work.
  host.querySelector('.play-game').click();await settle();
  assert.deepEqual(launched.pop(),['owl','/games/owl/cover.png']);
- // 2. Once /media/a1 loads on stage, launch hands /media/a1 directly to #cubby-splash.
+ assert.equal(canvases,0);
+ // 2. Once /media/a1 loads on stage, launch hands /media/a1 directly to #cubby-splash with zero canvas encoding.
  poster.dispatchEvent({type:'load'});
  host.querySelector('.play-game').click();await settle();
  assert.deepEqual(launched.pop(),['owl','/media/a1']);
- // 3. Selecting a game whose /media/a2 misses offline: even within the 160ms artTimer hold or after error fallback, never pass broken /media/a2.
+ assert.equal(canvases,0);
+ // 3. Selecting a game whose /media/a2 misses offline: within the 160ms artTimer hold (before fallback loads), fall back to /games/trail/cover.png.
  host.querySelector('[data-game-id="trail"]').focus();
  host.querySelector('.play-game').click();await settle();
  assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
+ assert.equal(canvases,0);
+ // 4. After /media/a2 errors and /games/trail/cover.png finishes decoding on stage, encode a compact 480x320 JPEG data URL
+ //    so #cubby-splash paints immediately in <head> instead of re-fetching a multi-MB PNG behind synchronous game scripts.
  poster.dispatchEvent({type:'error'});assert.equal(poster.src,'/games/trail/cover.png');
+ poster.complete=true;poster.naturalWidth=1536;poster.naturalHeight=1024;
+ poster.dispatchEvent({type:'load'});
+ host.querySelector('.play-game').click();await settle();
+ assert.deepEqual(launched.pop(),['trail','data:image/jpeg;q=0.82;w=480x320;base64,AA==']);
+ assert.equal(canvases,1);
+ // 5. If canvas encoding is unavailable or fails (e.g. tainted external URL), fall back cleanly to local /games/ cover.
+ poster.src='https://cdn.example/trail.jpg';
+ host.ownerDocument.createElement=tag=>{if(String(tag).toLowerCase()==='canvas')throw Error('tainted');return origCreate(tag);};
  poster.dispatchEvent({type:'load'});
  host.querySelector('.play-game').click();await settle();
  assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);

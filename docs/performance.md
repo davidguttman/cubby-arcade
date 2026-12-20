@@ -60,35 +60,49 @@ RG353V, not physical button-to-pixel instrumentation:
   games/media. Simpler shadows reduced >50ms stalls roughly 58% in Library and
   70% in Store while retaining motion and rounded corners. Worst frames still
   reached about 120ms. Variants were tested separately, not as a combined result.
-- `lean-sp` (`c7a9273` + offline splash-fallback fix vs exact baseline `82ff45d`):
+- `lean-sp` (`hub.js` `d2595c6c` vs exact baseline `82ff45d`):
   12 counterbalanced `ABBA×3` runs (6 A + 6 B, 576 total selections: 144 Library
-  and 144 Store selections per variant, plus 12 cold Trail Mix 0.23.4 launches) on
-  a physical RG353V (`cog --platform=gtk4` at 640×480 on Mali `kbase`, identical
-  7-game Library, 10-offer cached Store, and 35-file `/media/` inventory via
-  private-namespace `overlayfs` at matched 65.0–67.5°C start → 81.1–82.8°C end).
-  Cold session startup (`systemd-run` → `cubby-ui-ready`) improved **8.16s → 5.86s**
-  median (-28.2%; online unmodified **7.96s → 5.65s**, -29.0%), all 7 covers
-  decoded **1,738.5ms → 867.0ms** (`143 → 97` HTTP requests), cold first-selection
-  frame gap **180.5ms → 23.5ms** (cold `<4.8s` `<video>` spinup suppressed while
-  settled `360×240` WebM trailers decoded cleanly at `readyState=4` with 0 video
-  errors), and cold Trail Mix launch improved **194ms → 14ms** synchronous click,
-  **845ms → 304.5ms** `dom0`, and **5,113.5ms → 3,601.5ms** `#cubby-splash`
-  removal (-1.51s). Steady-state post-boot browsing did **not** materially change:
-  Library handler median 16ms → 15ms, frame interval median 17ms → 17ms, >50ms
-  stalls 9.29/s → 8.92/s, worst frame median 217.0ms → 217.5ms (max 239ms vs
-  254ms, driven on both variants by offline hero-cover `/media/` → `/games/`
-  fallbacks on three installs whose hero derivatives were uncached); Store handler
-  median 19ms → 18ms (p95 32ms → 26ms), frame interval median 29ms → 28ms, >50ms
-  stalls 9.43/s → 9.36/s, worst frame median 164.0ms → 160.5ms (max 181ms vs
-  191ms), with 0 burst `<video>` allocations during 190ms repeat bursts. Hardware
-  testing caught an offline evicted-`/media/` hero-cover bug in `c7a9273` where
-  `splashArt` passed an uncached `/media/` URL after `poster` had already fallen
-  back to `/games/<id>/cover.png`; reusing the loaded stage `src` (falling back to
-  `game.artwork`) fixed `#cubby-splash` on hardware for both cached `/media/`
-  (`owl-the-way-home`) and offline `/games/` fallback (`trail-mix`, `word-wand`).
-  The normal 0.65.2 launcher was restored afterward with all 96 signed files,
-  `localStorage` SHA-256, `ondemand`/`simple_ondemand` governors, read-only
-  `/flash`, zero coredumps, and `/tmp` cleanup verified.
+  and 144 Store selections per variant, plus 12 cold Trail Mix 0.23.4 launches,
+  paired Owl the Way Home 0.18.3 cached-`/media/` launches, and Word Wand 0.5.1
+  no-`/media/` launch) on a physical RG353V (`cog --platform=gtk4` at 640×480 on
+  Mali `kbase`, identical 7-game Library, 10-offer cached Store, and 35-file
+  `/media/` inventory via private-namespace `overlayfs` at matched 63.9–67.5°C
+  start → 81.1–83.3°C end). Cold session startup (`systemd-run` → `cubby-ui-ready`)
+  improved **8.12s → 5.85s** median (-27.9%; online unmodified **7.90s → 5.56s**,
+  -29.7%), all 7 covers decoded **1,754.5ms → 862.5ms** (`139 → 94` HTTP requests),
+  cold first-selection frame gap **129.5ms → 39.5ms** (cold `<4.8s` `<video>`
+  spinup suppressed while settled `360×240` WebM trailers decoded cleanly at
+  `readyState=4` with 0 video errors). Steady-state post-boot browsing did **not**
+  materially change: Library handler median 17ms → 14ms (p95 50ms → 48ms),
+  input-to-rAF median 27.5ms → 38.0ms (p95 78ms → 81ms), frame interval median
+  17ms → 17ms (p95 109ms → 133ms), >50ms stalls 9.40/s → 8.86/s, worst frame
+  median 209.0ms → 216.0ms (max 214ms vs 235ms, driven on both variants by offline
+  hero-cover `/media/` → `/games/` fallbacks on three installs whose hero
+  derivatives were uncached); Store handler median 19ms → 18ms (p95 26ms → 25ms),
+  input-to-rAF median 24ms → 23ms (p95 77ms → 58ms), frame interval median
+  31ms → 26ms (p95 117ms → 107ms), >50ms stalls 9.48/s → 9.38/s, worst frame
+  median 160.5ms → 161.0ms (max 169ms vs 167ms), with 0 burst `<video>`
+  allocations during 190ms repeat bursts. Hardware testing caught two launch-splash
+  failure modes when `/media/` hero art was uncached offline: `c7a9273` passed an
+  uncached `/media/` URL (404 dark `#1a1420` splash), and falling back directly to
+  `/games/trail-mix/cover.png` (`1.81 MB` PNG under `Cache-Control: no-store`)
+  queued behind Trail Mix's synchronous `<script>` parse/execution and left
+  `#cubby-splash` blank dark `#1a1420` until `3,351ms` (`278ms` before splash
+  removal). Reusing an already-loaded `/media/` stage URL directly (zero canvas
+  encode: Owl the Way Home **101ms → 11ms** click, **633ms → 256ms** `dom0`,
+  `454ms` splash paint, **7,329ms → 2,687ms** `#cubby-splash` removal) while
+  encoding a compact `480×320` JPEG data URL when stage fell back to a decoded
+  package `cover.png` improved cold Trail Mix launch across the 12-run `ABBA×3`
+  pass (**209.5ms → 103.0ms** click, **851.0ms → 532.0ms** `dom0`, **606.0ms**
+  splash cover paint vs `3,351.0ms` raw PNG / `870.5ms` baseline, and
+  **5,161.5ms → 3,759.5ms** `#cubby-splash` removal, -1.40s / -27.2%; Word Wand
+  `78ms` click, `333ms` splash paint, `1,537ms` splash removal). Live
+  `boot-screen.py` `640×480` `/flash` art (`132` stars), `fb0` sysfs geometry,
+  RK3566 SP-clock refusal, and Sway `zwlr_layer_shell_v1` Wayland overlay were
+  also verified on the RG353V, and the normal 0.65.2 launcher was restored with
+  zero disk mutation during trials, all 99 `current` signed release entries,
+  durable `localStorage` SHA-256, `ondemand`/`simple_ondemand` governors,
+  read-only `/flash`, zero coredumps, and `/tmp` cleanup verified.
 
 Functional guards do **not** prove frame rate, latency, decoder support or thermal
 behavior. For changes to selection work, media lifecycle/sizing, shelf effects or
