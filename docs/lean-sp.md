@@ -8,6 +8,8 @@ That list removes the large emulator payloads and associated mount units,
 Wine/Box, shaders, sync tools and upstream install reporting. Keep the stock
 launcher as a rescue shell for now; it no longer has all the emulators.
 The normal app updater still cannot replace SYSTEM or the kernel.
+See [SP full restart measurements](sp-cold-boot.md) for boot optimizations
+that can travel through the existing signed launcher and app update.
 
 ## Iterate on SYSTEM without flashing
 
