@@ -1351,3 +1351,34 @@ test('handheld launch splash reuses a loaded /media/ cover without canvas encodi
  assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
  hub.dispose();
 });
+test('downloads picked one after another queue up and every Store card shows its own',async()=>{
+ const three=[...games,{id:'three',artwork:'three.svg',entrypoint:'/three'}],offers=three.map(g=>({...g,manifest_url:'/manifest/'+g.id}));
+ const started=[],finish={};let owned=[],onState;
+ const {host,hub}=mountedHub([],offers,{install:true},{library:async()=>owned,install:id=>{started.push(id);return new Promise((resolve,reject)=>{finish[id]={resolve,reject};});},onInstallState:fn=>{onState=fn;}});
+ await settle();hub.show('store');
+ const card=id=>host.querySelector('[data-game-id="'+id+'"]'),kind=id=>card(id).dataset.download;
+ const storeTab=host.querySelectorAll('.view-tab')[1];
+ card('one').click();host.querySelector('.download-game').click();await settle();
+ card('two').click();const second=host.querySelector('.download-game');second.click();await settle();
+ card('three').click();host.querySelector('.download-game').click();await settle();
+ // Only one host job runs; the rest wait their turn instead of failing as busy.
+ assert.deepEqual(started,['one']);
+ assert.equal(kind('one'),'downloading');assert.equal(kind('two'),'queued');assert.equal(kind('three'),'queued');
+ assert.ok(card('two').querySelector('.card-download'));assert.equal(card('two').getAttribute('aria-label'),'Waiting to download');
+ assert.ok(storeTab.classList.contains('has-downloads'));
+ // The open preview of a waiting game says so: a clock, not a spinner, and no Retry.
+ assert.equal(host.querySelector('.download-game').dataset.glyph,'clock');assert.equal(host.querySelector('.download-game').disabled,true);
+ // A host poll that does not know about waiting games yet must not wipe them.
+ onState({one:{phase:'downloading',received:1,total:4}});await settle();
+ assert.equal(kind('one'),'downloading');assert.equal(kind('two'),'queued');
+ assert.equal(card('one').querySelector('.card-download-bar i').style.width,'25%');
+ // A second press on a waiting game does nothing extra.
+ card('two').click();host.querySelector('.download-game').click();await settle();assert.deepEqual(started,['one']);
+ owned=[three[0]];finish.one.resolve();await settle();await settle();
+ assert.deepEqual(started,['one','two']);assert.equal(kind('two'),'downloading');assert.equal(kind('three'),'queued');
+ assert.equal(hub.state.view,'store','finishing a game behind another preview keeps the child in the Store');
+ finish.two.reject(Error('offline'));await settle();await settle();
+ assert.deepEqual(started,['one','two','three']);assert.equal(kind('two'),'failed');assert.equal(kind('three'),'downloading');
+ owned=[three[0],three[2]];finish.three.resolve();await settle();await settle();
+ assert.equal(storeTab.classList.contains('has-downloads'),false);
+});

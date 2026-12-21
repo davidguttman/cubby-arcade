@@ -22,6 +22,8 @@ const cubbyFace='<svg class="avatar-art cubby-art" viewBox="0 0 100 100" aria-hi
 // Hosts own only the mechanics: downloading, verifying, and when a version may
 // switch (never under a running game). Failed or offline checks leave the current
 // release playable and retry on the next check.
+// A download the child asked for is busy from the press until it lands: queued waits its turn here.
+const installBusy=['queued','checking','downloading','verifying','pending'];
 async function sweepGameUpdates(platform,{signal}={}){
  const [games,offers]=await Promise.all([platform.library(),platform.catalog()]);
  const offered=new Set(offers.filter(offer=>offer.manifest_url).map(offer=>offer.id));
@@ -121,7 +123,7 @@ function mount(host){
  const starterOptions=win.HandheldPlatformOptions;
  const starterGames=[...new Set((Array.isArray(starterOptions?.starterGames)?starterOptions.starterGames:[starterOptions?.starterGame]).filter(Boolean))];
  const starterGame=starterGames[0];let starterPending=!!starterGame,starterRunning=false,starterFailed=false,starterCurrent=starterGame;
- let account=null,launchBusy=false,featured=null,initialViewPending=true,requested=null;
+ let account=null,launchBusy=false,featured=null,initialViewPending=true;const requested=new Set();
  const gameReturn='cubby:game-return';let returningGame=null;try{returningGame=win.sessionStorage.getItem(gameReturn);win.sessionStorage.removeItem(gameReturn);}catch{}
  let installStates={},library=[],catalog=[],loading={library:true,store:true},failed={library:false,store:false},adult=false,draft=null,cancelCapture=null,disposed=false;
  host.innerHTML='<header class="topbar"><div class="brand">'+brand+'</div><nav class="view-nav" aria-label="Views"><span class="nav-pill" aria-hidden="true"></span></nav><div class="hud"></div></header>'+
@@ -373,7 +375,7 @@ function mount(host){
  // already shows it, and where each game stands. Only games this Store offers can be asked for.
  function phoneStore(){
   if(loading.store||failed.store||!platform.install)return null;
-  const owned=new Set(library.map(game=>game.id)),busy=['checking','downloading','verifying','pending'];
+  const owned=new Set(library.map(game=>game.id)),busy=installBusy;
   return {store:{player:profile||null,games:catalog.slice(0,40).map(game=>({id:game.id,title:String(game.title||'').slice(0,120),
    ...(typeof game.artwork==='string'&&/^https:\/\//.test(game.artwork)&&game.artwork.length<=2048?{artwork:game.artwork}:{}),
    state:owned.has(game.id)?'installed':busy.includes(installStates[game.id]?.phase)?'installing':installStates[game.id]?.phase==='error'?'failed':'store'}))}};
@@ -387,7 +389,7 @@ function mount(host){
    if(body?.update&&typeof body.update==='object'){if(!disposed&&platform.updateNow)try{await platform.updateNow();await refreshNotice();}catch{}return;}
    const wanted=body?.install;
    if(wanted&&typeof wanted==='object'){
-    const id=wanted.id,busy=['checking','downloading','verifying','pending'];
+    const id=wanted.id,busy=installBusy;
     if(!disposed&&typeof id==='string'&&catalog.some(game=>game.id===id)&&!library.some(game=>game.id===id)&&!busy.includes(installStates[id]?.phase))
      installGame(id).finally(()=>{link?.announce?.();});
     return;
@@ -734,6 +736,8 @@ function mount(host){
  function selectedCard(){const card=cardsById.get(state.detail?.id);return card&&!card.disabled?card:selectableCards[0];}
  function focusView(){if(state.view==='store'&&!state.detail&&body.classList.contains('all-owned'))return;(state.view==='options'?options.querySelector('button:not(:disabled)'):selectedCard()||shelf.querySelector('.retry-starter'))?.focus();}
  function activateView(view,initial=false){if(adult)return;show(view,initial);tabs[view].focus();focusView();if(loading[view])pendingTabFocus=view;}
+ // The Store tab turns a small arrow while anything is still coming, so a child back in the Library knows.
+ function showDownloads(){const active=Object.entries(installStates).some(([id,s])=>installBusy.includes(s?.phase)&&!library.some(game=>game.id===id));tabs.store.classList.toggle('has-downloads',active);}
  function finishTabFocus(view){if(pendingTabFocus!==view)return;pendingTabFocus=null;if(state.view===view&&doc.activeElement===tabs[view])focusView();}
  function primaryAction(){return detail.querySelector('.play-game:not(:disabled),.download-game:not(:disabled)')||detail.querySelector('.favorite');}
  // Library: one press on a game plays it. Its preview already follows the selection.
@@ -754,7 +758,24 @@ function mount(host){
  function badgeFor(id){return ownedInStore(id)?icon('check'):state.isFavorite(id)?icon('star'):'';}
  function setBadge(badge,id){const kind=ownedInStore(id)?'installed':state.isFavorite(id)?'favorite':'';if(badge.dataset.kind===kind)return false;badge.innerHTML=badgeFor(id);badge.dataset.kind=kind;return true;}
  // A Store game already in the Library stays checked and dimmed. It can still be selected: the Store is where its Uninstall lives.
- function setOwned(card){const id=card.dataset.gameId,owned=ownedInStore(id),changed=card.classList.contains('is-owned')!==owned;card.disabled=false;card.classList.toggle('is-owned',owned);card.setAttribute('aria-label',owned?'In library':'Preview game');const badge=card.querySelector('.card-badge');return (badge&&setBadge(badge,id))||changed;}
+ function setOwned(card){const id=card.dataset.gameId,owned=ownedInStore(id),changed=card.classList.contains('is-owned')!==owned;card.disabled=false;card.classList.toggle('is-owned',owned);const download=setDownload(card,owned),kind=card.dataset.download;card.setAttribute('aria-label',owned?'In library':kind==='queued'?'Waiting to download':kind==='downloading'?'Downloading game':kind==='failed'?'Download failed; preview game':'Preview game');const badge=card.querySelector('.card-badge');return (badge&&setBadge(badge,id))||changed||download;}
+ // Every Store card carries its own download, so a child who moves on still sees each
+ // one: a clock while it waits its turn, a turning ring and filling bar while it comes.
+ function setDownload(card,owned){
+  const status=state.view==='store'&&!owned?installStates[card.dataset.gameId]:null,phase=status?.phase;
+  const kind=phase==='queued'?'queued':installBusy.includes(phase)?'downloading':phase==='error'?'failed':'';
+  const share=kind==='downloading'&&status.total>0?Math.max(0,Math.min(100,Math.round(100*(status.received||0)/status.total))):null;
+  const stamp=kind+':'+share;if((card.dataset.downloadStamp||':null')===stamp)return false;card.dataset.downloadStamp=stamp;
+  let box=card.querySelector('.card-download');
+  if(kind)card.dataset.download=kind;else delete card.dataset.download;
+  card.classList.toggle('is-downloading',!!kind&&kind!=='failed');
+  if(!kind){box?.remove();return true;}
+  if(!box){box=element(card,'span','card-download');box.setAttribute('aria-hidden','true');}
+  if(box.dataset.kind!==kind){box.dataset.kind=kind;box.replaceChildren();const glyph=element(box,'span','card-download-glyph'+(kind==='downloading'?' loading':''));glyph.innerHTML=icon(kind==='queued'?'clock':kind==='failed'?'retry':'loading');if(kind==='downloading')element(element(box,'span','card-download-bar'),'i');}
+  const bar=box.querySelector('.card-download-bar');
+  if(bar){bar.classList.toggle('is-unknown',share===null);const fill=bar.querySelector('i');if(fill)fill.style.width=share===null?'':share+'%';}
+  return true;
+ }
  function mediaURL(game,kind){return device&&typeof game?.media?.[kind]?.url==='string'?game.media[kind].url:game?.[kind==='attract'?'attract':'artwork']||'';}
  function artwork(image,game,kind='artwork'){
   const url=mediaURL(game,kind),original=game?.artwork||'';
@@ -941,26 +962,27 @@ function mount(host){
  const actions=previewShell?.actions,installed=library.find(x=>x.id===state.detail.id);if(!actions)return;
  const storeOwned=state.view==='store'&&!!installed;detail.classList.toggle('is-owned',storeOwned);
  // A Library game only plays; removing it is a grown-up job from the Store.
- if(storeOwned){for(const selector of ['.play-game','.download-game','.install-progress','.launch-error','.not-installed'])actions.querySelector(selector)?.remove();if(platform.capabilities?.uninstall&&!actions.querySelector('.uninstall-game'))button(actions,'trash','Uninstall game',()=>{const game=library.find(game=>game.id===state.detail?.id);if(game)openUninstall(game);},'uninstall-game');const remove=actions.querySelector('.uninstall-game'),phase=installStates[installed.id]?.phase;if(remove)remove.disabled=launchBusy||uninstallBusy||['checking','downloading','verifying','pending','uninstalling'].includes(phase);}
+ if(storeOwned){for(const selector of ['.play-game','.download-game','.install-progress','.launch-error','.not-installed'])actions.querySelector(selector)?.remove();if(platform.capabilities?.uninstall&&!actions.querySelector('.uninstall-game'))button(actions,'trash','Uninstall game',()=>{const game=library.find(game=>game.id===state.detail?.id);if(game)openUninstall(game);},'uninstall-game');const remove=actions.querySelector('.uninstall-game'),phase=installStates[installed.id]?.phase;if(remove)remove.disabled=launchBusy||uninstallBusy||[...installBusy,'uninstalling'].includes(phase);}
  else if(installed){actions.querySelector('.uninstall-game')?.remove();const previous=actions.querySelector('.download-game'),focused=previous===doc.activeElement;actions.querySelector('.not-installed')?.remove();previous?.remove();actions.querySelector('.install-progress')?.remove();if(!actions.querySelector('.play-game'))button(actions,'play','Play game',()=>launch(state.detail?.id),'play-game');if(focused)actions.querySelector('.play-game')?.focus();const play=actions.querySelector('.play-game');if(platform.capabilities?.tokens){play.disabled=launchBusy||!account?.available||account.balance<1;play.setAttribute('aria-label',account?.balance===0?'No tokens; adult refill needed':account?.launchFailed?'Retry game launch for one token':'Play game for one token');const glyph=account?.launchFailed?'retry':'play';if(play.dataset.glyph!==glyph){play.innerHTML=icon(glyph)+icon('token');play.dataset.glyph=glyph;}let failure=actions.querySelector('.launch-error');if(account?.launchFailed&&!failure){failure=element(actions,'span','launch-error');failure.setAttribute('aria-label','Launch failed; no token spent');failure.innerHTML=icon('alert');}else if(!account?.launchFailed)failure?.remove();}}
  else if(platform.capabilities?.install&&state.detail.manifest_url){
   actions.querySelector('.play-game')?.remove();actions.querySelector('.uninstall-game')?.remove();actions.querySelector('.launch-error')?.remove();
   actions.querySelector('.not-installed')?.remove();
   let download=actions.querySelector('.download-game');
   if(!download)download=button(actions,'down','Download game',()=>installGame(state.detail.id),'download-game');
-  const status=installStates[state.detail.id],busy=status&&['checking','downloading','verifying','pending'].includes(status.phase);
-  const glyph=status?.phase==='error'?'retry':busy?'loading':'down';
+  const status=installStates[state.detail.id],busy=status&&installBusy.includes(status.phase),waiting=status?.phase==='queued';
+  // Waiting behind another download shows a clock, not a spinner: nothing is moving yet.
+  const glyph=status?.phase==='error'?'retry':waiting?'clock':busy?'loading':'down';
   // Keep the same SVG through progress events so its rotation never restarts.
   if(download.dataset.glyph!==glyph){download.innerHTML=icon(glyph);download.dataset.glyph=glyph;}
-  download.disabled=!!busy;download.classList.toggle('loading',!!busy);download.setAttribute('aria-label',status?.phase==='error'?'Retry download':busy?'Downloading game':'Download game');
+  download.disabled=!!busy;download.classList.toggle('loading',!!busy&&!waiting);download.classList.toggle('waiting',waiting);download.setAttribute('aria-label',status?.phase==='error'?'Retry download':waiting?'Waiting to download':busy?'Downloading game':'Download game');
   let progress=actions.querySelector('.install-progress');if(!progress){progress=element(actions,'progress','install-progress');progress.setAttribute('aria-label','Download progress');}
-  progress.hidden=!busy;if(status?.total){progress.max=status.total;progress.value=status.received||0;}else progress.removeAttribute('value');
+  progress.hidden=!busy||waiting;if(status?.total){progress.max=status.total;progress.value=status.received||0;}else progress.removeAttribute('value');
  }
  else{for(const selector of ['.play-game','.uninstall-game','.download-game','.install-progress','.launch-error'])actions.querySelector(selector)?.remove();if(!actions.querySelector('.not-installed')){const status=element(actions,'span','not-installed');status.setAttribute('aria-label','Not installed; adult installation required');status.innerHTML=icon('down');}}
  }
  // Owned games can't stay selected in the Store. A download the child just finished
  // hands off to its Library card; otherwise the selection moves to the next offer.
- function settleStore(before=[]){if(!state.detail||!ownedInStore(state.detail.id))return;if(requested===state.detail.id){requested=null;activateView('library');}
+ function settleStore(before=[]){if(!state.detail||!ownedInStore(state.detail.id))return;if(requested.has(state.detail.id)){requested.delete(state.detail.id);activateView('library');}
  // An adult may pick an owned game to uninstall it; only a game that just turned out owned moves on.
  else if(!before.some(x=>x.id===state.detail.id)){const active=doc.activeElement,restore=active?.classList.contains('game-card')||!!active?.closest('.detail');hideDetail();renderGrid();if(restore)(selectedCard()||tabs.store).focus();}}
  async function refreshLibrary(){const generation=profileLoad;try{const entries=await platform.library();if(disposed||generation!==profileLoad)return;const changed=JSON.stringify(entries)!==JSON.stringify(library),withoutMedia=items=>JSON.stringify(items.map(({media,...game})=>game)),mediaOnly=withoutMedia(entries)===withoutMedia(library),before=library;library=entries;settleStore(before);if(changed&&state.view==='library'){
@@ -972,7 +994,7 @@ function mount(host){
   }else{const focusedId=doc.activeElement?.classList.contains('game-card')?doc.activeElement.dataset.gameId:null;renderGrid();if(focusedId)(selectedCard()||tabs.library).focus();}
  }refreshOwnership();}catch{/* Keep the installed library usable on a failed refresh. */}}
  function reloadPlayerGames(){
-  const generation=++profileLoad;library=[];catalog=[];starterPending=starterRunning;requested=null;returningGame=null;hideDetail();initialViewPending=false;loading.library=loading.store=true;failed.library=failed.store=false;catalogChecking=null;if(state.view!=='options')renderGrid();
+  const generation=++profileLoad;library=[];catalog=[];starterPending=starterRunning;requested.clear();returningGame=null;hideDetail();initialViewPending=false;loading.library=loading.store=true;failed.library=failed.store=false;catalogChecking=null;if(state.view!=='options')renderGrid();
   for(const [view,request] of [['library',platform.library()],['store',platform.catalog()]])request.then(entries=>{
    if(disposed||generation!==profileLoad)return;
    if(view==='library')library=entries;else catalog=entries;
@@ -1004,11 +1026,28 @@ function mount(host){
  const stopCatalog=startCatalogChecks(win,refreshCatalog);
  // A download waits its turn behind any update sweep, so the host may not know about it
  // for a while. Until it does, its polled states must not wipe the busy ring the press showed.
- const requestedInstalls=new Set();
- function withRequested(states){states={...states};for(const id of requestedInstalls)states[id]??={phase:'checking'};return states;}
- async function installGame(id){if(disposed)return;requested=id;requestedInstalls.add(id);installStates[id]={phase:'checking'};refreshOwnership();try{await gameUpdates.idle();await platform.install(id);requestedInstalls.delete(id);await refreshLibrary();}catch{requestedInstalls.delete(id);installStates[id]={phase:'error'};refreshOwnership();}}
- const unsubscribeInstall=platform.onInstallState?.(states=>{if(disposed)return;states=withRequested(states);const installedChanged=Object.entries(states).some(([id,s])=>s.phase==='installed'&&(installStates[id]?.phase!=='installed'||installStates[id]?.version!==s.version));installStates=states;refreshOwnership();if(starterPending&&state.view==='library')renderGrid();if(installedChanged&&!starterPending)refreshLibrary();});
- platform.installStatus?.().then(states=>{if(!disposed){installStates=withRequested(states);refreshOwnership();}}).catch(()=>{});
+ // Hosts run one package job at a time, so further downloads wait here in order, each
+ // showing a clock until its turn. A stale failed state from the host must not hide
+ // that a fresh request is waiting; once a job starts, the host's word is final.
+ const requestedInstalls=new Set(),installQueue=[];let installWorker=null;
+ function withRequested(states){states={...states};const waiting=new Set(installQueue.map(job=>job.id));for(const id of requestedInstalls){if(waiting.has(id))states[id]={phase:'queued'};else states[id]??={phase:'checking'};}return states;}
+ function installChanged(){refreshOwnership();showDownloads();}
+ function installGame(id){
+  if(disposed||requestedInstalls.has(id))return Promise.resolve();
+  requested.add(id);requestedInstalls.add(id);installStates={...installStates,[id]:{phase:'queued'}};
+  const done=new Promise(resolve=>installQueue.push({id,resolve}));installChanged();
+  installWorker??=runInstalls();return done;
+ }
+ async function runInstalls(){
+  try{while(installQueue.length&&!disposed){
+   const {id,resolve}=installQueue[0];
+   try{await gameUpdates.idle();installQueue.shift();if(disposed)break;installStates={...installStates,[id]:{phase:'checking'}};installChanged();await platform.install(id);requestedInstalls.delete(id);await refreshLibrary();showDownloads();}
+   catch{if(installQueue[0]?.id===id)installQueue.shift();requestedInstalls.delete(id);requested.delete(id);installStates={...installStates,[id]:{phase:'error'}};installChanged();}
+   resolve();
+  }}finally{installWorker=null;}
+ }
+ const unsubscribeInstall=platform.onInstallState?.(states=>{if(disposed)return;states=withRequested(states);const installedChanged=Object.entries(states).some(([id,s])=>s.phase==='installed'&&(installStates[id]?.phase!=='installed'||installStates[id]?.version!==s.version));installStates=states;installChanged();if(starterPending&&state.view==='library')renderGrid();if(installedChanged&&!starterPending)refreshLibrary();});
+ platform.installStatus?.().then(states=>{if(!disposed){installStates=withRequested(states);installChanged();}}).catch(()=>{});
  const gameUpdates=startGameUpdates(win,platform);
  function hideDetail(){retirePreview();detail.replaceChildren();previewShell=null;state.detail=null;detail.hidden=true;body.classList.remove('has-detail');markSelection();}
  // Back changes focus, not selection: a populated shelf always has usable actions.
