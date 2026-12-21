@@ -1,9 +1,12 @@
-# Lean RG34XXSP bench image
+# Lean RG34XXSP image
 
 Start with the [performance report and next experiments](sp-performance.md)
 for the production impact, the 15-second goal and what existing owners can get.
 
-This is an opt-in **bench derivative**, not a sale release. It keeps the pinned
+The **`2,000 MiB` `256 KiB` startup-sorted `SYSTEM` (`h700-lean-bench-v2-256k`)**
+with the unpacked pinned WPE runtime is the **standard image layout for RG34XXSP
+sale units** (the `1 MiB` layout and `--squashfs-runtime` remain opt-in
+variants). It keeps the pinned
 H700 kernel and memory-specific boot chain, Sway, PipeWire, Panfrost, USB,
 Wi-Fi, lid and first-boot resize. The shared read-only SYSTEM is rebuilt
 from a pinned input with an exact exclusion list in `rocknix/lean_system.py`.
@@ -27,7 +30,7 @@ cards still get distinct filesystem identifiers and build records.
 mkdir -p .cache/bench
 unshare --map-auto --map-root-user uv run --no-project --with pyfatfs==1.1.0 \
   --with setuptools==80.9.0 python -m rocknix.lean_system \
-  --rocknix "$DDR4" --memory ddr4 --output .cache/bench/SYSTEM
+  --rocknix "$DDR4" --memory ddr4 --layout 256k-sorted --output .cache/bench/SYSTEM
 uv run --no-project python scripts/sp_bench.py --serial "$SERIAL" --system .cache/bench/SYSTEM
 uv run --no-project python scripts/sp_bench.py --serial "$SERIAL" --system .cache/bench/SYSTEM --launcher-trial
 ```
@@ -78,8 +81,9 @@ The unprovisioned example above does not enable remote management. For a
 dedicated managed bench card, include the operator public key at build time
 and omit --public during verification. The normal verifier rejects this variant.
 
-Both memory variants use the fixed `h700-lean-bench-v2` layout: a 16 MiB boot
-prefix, 448 MiB FAT32 and 1,536 MiB ext4 seed total **2,000 MiB raw**. Omit
+Both memory variants use the fixed compact `2,000 MiB` layout (`h700-lean-bench-v2-256k`
+for the default `256 KiB` startup-sorted `SYSTEM`, or `h700-lean-bench-v2` for `1 MiB`):
+a 16 MiB boot prefix, 448 MiB FAT32 and 1,536 MiB ext4 seed total **2,000 MiB raw**. Omit
 `--storage-gib`; it is for stock images only. Build and verification require
 at least 64 MiB free on FAT32 and 256 MiB available on ext4. Verify earlier
 v1 artifacts with the verifier from their originating commit.

@@ -41,20 +41,28 @@ are pinned to audited ROCKNIX 20261101 inputs. DDR3 also requires the pinned
 `FDTOVERLAYS` configuration supplied in the official DDR3 image. Never change
 only the panel DTB or relabel a DDR4 image as DDR3.
 
-From clean committed source, with `VERSION` equal to the package version:
+From clean committed source, with `VERSION` equal to the package version, build
+the standard **`2,000 MiB` `256 KiB` startup-sorted `SYSTEM`** (`h700-lean-bench-v2-256k`)
+RG34XXSP sale image (unpacked pinned WPE runtime; omit `--squashfs-runtime`):
 
 ```sh
+unshare --map-auto --map-root-user uv run --no-project --with pyfatfs==1.1.0 \
+  --with setuptools==80.9.0 python -m rocknix.lean_system \
+  --rocknix /path/to/ROCKNIX-H700.aarch64-20261101-DDR3.img.gz --memory ddr3 \
+  --layout 256k-sorted --output /path/to/SYSTEM-256k-sorted
+
 unshare --map-auto --map-root-user uv run rocknix/production_image.py \
   --model rg34xxsp --memory ddr3 --panel standard \
   --stock-boot-prefix /private/path/working-stock-boot-prefix.bin \
   --rocknix /path/to/ROCKNIX-H700.aarch64-20261101-DDR3.img.gz \
   --rootfs /path/to/rootfs-gtk4-kiosk.tar.xz \
+  --lean-system /path/to/SYSTEM-256k-sorted \
   --expect-version "$VERSION" --output-directory /path/to/candidate
 ```
 
 This example is for boot0-confirmed LPDDR3; use `--memory ddr4` and the official
 DDR4 input only when boot0 confirms LPDDR4. The filename includes RG34XXSP,
-memory profile, panel, version and exact commit. It has a
+memory profile, panel, `LEAN-BENCH-256K`, version and exact commit. It has a
 matching `.img.gz.json` receipt and `.img.gz.sha256` checksum. The receipt is not
 a signature; select the trusted source commit independently. Verify both actual
 filesystems and compressed bytes before selecting a physical disk:
@@ -62,7 +70,7 @@ filesystems and compressed bytes before selecting a physical disk:
 ```sh
 uv run rocknix/production_image.py verify \
   --image /path/to/IMAGE.img.gz --manifest /path/to/IMAGE.img.gz.json \
-  --expect-version "$VERSION" --expect-commit "$COMMIT" --public
+  --expect-version "$VERSION" --expect-commit "$COMMIT" --public --lean-bench
 ```
 
 Images start without installed games, customer profiles/saves or Wi-Fi secrets.

@@ -57,3 +57,5 @@ class LeanSystemTests(unittest.TestCase):
                 lean.check_sort_file(bad)
             with self.assertRaisesRegex(ValueError, 'layout'):
                 lean.repack(Path(tmp) / 'SYSTEM', Path(tmp) / 'out', layout='unknown')
+        cli = Path(lean.__file__).read_text()
+        self.assertIn("default='256k-sorted'", cli)

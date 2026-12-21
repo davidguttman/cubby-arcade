@@ -68,6 +68,11 @@
   identical games/media. Desktop/browser/VM checks do not establish hardware
   performance; record negative results and restoration/cleanup evidence too.
 
+## RG34XXSP sale images
+
+- All RG34XXSP sale units use the **`2,000 MiB` `256 KiB` startup-sorted lean `SYSTEM`** (`h700-lean-bench-v2-256k`, built via `python -m rocknix.lean_system --layout 256k-sorted`, passed to `rocknix/production_image.py --lean-system`, verified with `--lean-bench`) paired with the **unpacked pinned WPE runtime** (do not pass `--squashfs-runtime` until a trimmed LLVM-free runtime is audited) and the latest published `main` release (`0.70.0+`).
+- Do **not** ask whether to use stock `8,208 MiB` `SYSTEM` vs `h700-lean-bench-v2-256k` or treat `h700-lean-bench-v2-256k` as a blocker for customer handoff — it is the approved standard for RG34XXSP sale cards. Still verify each unit's exact `DDR3`/`DDR4` (`--stock-boot-prefix`) and `--panel` (`standard`/`v2`) explicitly.
+
 ## Scope
 
 This repo owns the Linux/OS integration, launcher, development VM, and future

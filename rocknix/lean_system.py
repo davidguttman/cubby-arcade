@@ -1,4 +1,4 @@
-"""Bench-only H700 SYSTEM derivative. No changes to the stock firmware pins."""
+"""Compact H700 SYSTEM repacking for RG34XXSP images. Keeps stock firmware pins separate."""
 import hashlib
 import os
 from pathlib import Path
@@ -187,7 +187,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rocknix', type=Path, required=True)
     parser.add_argument('--memory', choices=('ddr3', 'ddr4'), required=True)
-    parser.add_argument('--layout', choices=tuple(LAYOUTS), default='1m')
+    parser.add_argument('--layout', choices=tuple(LAYOUTS), default='256k-sorted')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     extract_and_repack(args.rocknix, args.memory, args.output, layout=args.layout)
