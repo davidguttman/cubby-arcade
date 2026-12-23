@@ -26,9 +26,10 @@ class GameDependencyTests(unittest.TestCase):
 
 
 class RepositoryBoundaryTests(unittest.TestCase):
-    def test_this_repo_carries_no_games_or_packaging(self):
-        # Games live in their own repositories, print and store art in cubby-art.
-        for path in ('examples', 'output', 'packaging', 'hosting/releases', 'assets/steam'):
+    def test_this_repo_carries_no_games_packaging_or_marketing(self):
+        # Games live in their own repositories, print and store art in cubby-art,
+        # and the marketing site (cubbyarcade.com) in its own Ploy repository.
+        for path in ('examples', 'output', 'packaging', 'hosting/releases', 'assets/steam', 'website/index.html'):
             self.assertFalse((vm.HERE / path).exists(), path + ' does not belong in this repository')
 
 

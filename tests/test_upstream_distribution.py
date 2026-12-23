@@ -85,7 +85,7 @@ class UpstreamDistribution(unittest.TestCase):
             old.parent.mkdir(parents=True)
             old.write_bytes(b'old immutable bytes')
             (root / 'site').mkdir()
-            (root / 'site/index.html').write_bytes(b'landing')
+            (root / 'site/play.html').write_bytes(b'play page')
             (root / 'index.html').write_bytes(b'wordless native hub')
             (root / 'docs').mkdir()
             (root / 'docs/game-authoring.html').write_bytes(b'author guide')
@@ -103,15 +103,16 @@ class UpstreamDistribution(unittest.TestCase):
                     connection.close()
                     return result
                 for path in ['/', '/index.html']:
-                    self.assertEqual(request(path)[2], b'landing')
+                    self.assertEqual(request(path)[2], b'play page')
                     self.assertEqual(request(path)[1]['Vary'], 'Referer')
                     same = f'http://127.0.0.1:{host.server_port}/games/line-cutter/play.html'
                     status, headers, _ = request(path, headers={'Referer': same})
                     self.assertEqual(status, 302)
                     self.assertEqual(headers['Location'], '/play')
-                    self.assertEqual(request(path, headers={'Referer': 'https://foreign.example/games/test/'})[2], b'landing')
-                for path in ['/play', '/play/', '/native/index.html']:
-                    self.assertEqual(request(path)[2], b'wordless native hub')
+                    self.assertEqual(request(path, headers={'Referer': 'https://foreign.example/games/test/'})[2], b'play page')
+                for path in ['/play', '/play/']:
+                    self.assertEqual(request(path)[2], b'play page')
+                self.assertEqual(request('/native/index.html')[2], b'wordless native hub')
                 self.assertEqual(request('/docs/game-authoring.html')[2], b'author guide')
                 self.assertEqual(request('/tools/cubby_manifest.py')[2], b'generator')
                 self.assertEqual(request('/play/missing.js')[0], 404)

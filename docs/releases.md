@@ -28,8 +28,8 @@ pinned WPE runtime, and ROCKNIX retain their own independent versions.
    See [device updates](rg353v-updates.md).
 5. Independently of those release gates, Render's Static Site
    tracks `main` with auto-deploy **On Commit**, managed in the dashboard/API.
-   It builds with `python3 -m pip install -r requirements.txt && python3 hosting/build.py`
-   and publishes `.cache/web`, with no runtime start command. Each main commit
+   It builds with `python3 -m pip install -r requirements.txt && python3 hosting/build.py --surface play`
+   and publishes `.cache/play`, with no runtime start command. Each main commit
    deploys the website, including `/play` and the cloud launcher used by
    Windows/Linux apps, without waiting for checks. No second push, manual web
    deploy, or tag push is needed. This does not bypass platform-release or

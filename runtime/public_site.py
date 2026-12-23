@@ -81,7 +81,7 @@ def _markdown(text):
     return '\n'.join(blocks)
 
 
-# Same smiling cubby-house mark as the launcher and landing page.
+# Same smiling cubby-house mark as the launcher.
 LOGO = ('<svg class="logo" viewBox="0 0 48 48" aria-hidden="true">'
         '<path class="logo-roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/>'
         '<rect class="logo-door" x="11" y="20" width="26" height="18" rx="6"/>'

@@ -38,7 +38,7 @@ application source and not a branch to merge into `main`. Preserve it unchanged.
 Production uses a dashboard/API-managed Render **Static Site**,
 tracking `main` with auto-deploy **On Commit**. There is no repository Blueprint.
 Build with `python3 -m pip install -r requirements.txt && python3 hosting/build.py`
-and publish `.cache/web`; there is no runtime start command. A Python Web Service
+and publish `.cache/play`; there is no runtime start command. A Python Web Service
 running `hosting/serve.py` is not the production deployment type. The Static
 Site's routes and headers are configured outside the repository; see the [hosting settings](README.md#source-hosted-cloud-deployment-and-independent-game-updates).
 This does not replace native executables or change their release gates.

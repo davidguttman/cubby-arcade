@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from runtime import catalog
 
-PUBLIC = ROOT / '.cache/web'
+PUBLIC = ROOT / '.cache/play'
 IMMUTABLE = re.compile(r'^/store/[a-z0-9-]+/[0-9]+\.[0-9]+\.[0-9]+/[^/]+$')
 
 
@@ -33,7 +33,7 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         # Exact aliases only: never rewrite missing assets into HTML.
         parsed = urlsplit(path)
-        aliases = {'/': '/site/index.html', '/index.html': '/site/index.html',
+        aliases = {'/': '/site/play.html', '/index.html': '/site/play.html',
                    '/play': '/index.html', '/play/': '/index.html',
                    '/native/index.html': '/index.html'}
         # Static production exports keep the native hub at its physical path;

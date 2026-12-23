@@ -890,18 +890,15 @@ The desktop and adult catalog CLI accept schema-2 per-file manifests while
 retaining compatibility with existing ZIP releases.
 
 
-### Separate marketing and interactive sites
+### The play site
 
 `https://play.cubbyarcade.com/` is a **Render Static Site** built from this repository.
-`https://cubbyarcade.com/` is not: it is the separate Ploy site (its own repository,
-published with the `ploy` tool), and `website/` here no longer serves it.
+It opens the wordless Cubby Buddy browser demo. Technical documentation lives under
+`/docs/`, the standalone manifest generator at `/tools/cubby_manifest.py`, and the
+native launcher, catalogs, packages and phone companion (`/parents/`) are there too.
+The marketing site, `https://cubbyarcade.com/`, is a separate Ploy site in its own
+repository; nothing here builds or serves it.
 
-- `https://cubbyarcade.com/` and `https://www.cubbyarcade.com/` contain marketing,
-  waitlist signup and download links only.
-- `https://play.cubbyarcade.com/` opens the wordless Cubby Buddy browser demo.
-  All technical documentation lives under `/docs/` there, with the standalone
-  manifest generator at `/tools/cubby_manifest.py`. The native launcher,
-  catalogs, retained packages, and phone companion (`/parents/`) also live there.
 - Keep legacy `cubby.david.app` attached to the interactive service, with its
   CNAME targeting that service. Existing installed clients fetch feeds from
   that origin and **reject redirected feeds**; a redirect is not compatibility.
@@ -912,19 +909,14 @@ published with the `ploy` tool), and `website/` here no longer serves it.
 Build/publish settings (Python runs only at build time):
 
 ```sh
-# Marketing service: publish .cache/marketing
-python3 -m pip install -r requirements.txt && python3 hosting/build.py --surface marketing
-# Interactive service: publish .cache/play
+# Publish .cache/play
 python3 -m pip install -r requirements.txt && python3 hosting/build.py --surface play
-# Local equivalents:
-uv run python hosting/build.py --surface marketing
-uv run python hosting/build.py --surface play
+# Local equivalent:
+uv run python hosting/build.py
 ```
 
-The marketing build does not fetch games or export the native runtime, catalogs,
-technical docs, tools, phone companion, or play page. The interactive export
-contains no waitlist page/scripts or marketing SDK; its root is the same photo
-wrapper as `/site/play.html`, embedding `/native/index.html` on the same origin.
+Its root is the same photo wrapper as `/site/play.html`, embedding
+`/native/index.html` on the same origin.
 The native inventory still hashes the native shell as `/index.html`; never
 replace those inventory bytes with the root wrapper. The browser worker caches
 both root aliases and `/play` aliases for offline use on the interactive origin.
@@ -940,40 +932,12 @@ Configure the play service with these **rewrites**, before any catch-all:
   `/tools/*`, `/runtime/*`, `/store/*`, `/catalog`, `/beta/catalog`, `/library`,
   `/version.json`, `/hub-manifest.json`, and `/cubby-worker.js` serve directly.
 
-On the marketing service, use **301 redirects** to `https://play.cubbyarcade.com`
-for the following exact routes/prefixes. Preserve query strings and wildcard
-suffixes, and verify those properties on the deployed provider:
-
-- Before `/parents/*`, serve `/parents/worker.js` directly from the marketing
-  export (an exact rewrite to `/cubby-worker.js` exempts it from the wildcard
-  redirect; both files contain the same retirement script).
-  This retirement script and `/cubby-worker.js` require `Cache-Control: no-cache`;
-  neither may redirect cross-origin.
-- `/play` and `/play/` → `https://play.cubbyarcade.com/`.
-- `/site/play.html` → `https://play.cubbyarcade.com/`.
-- `/docs/*`, `/tools/*`, `/native/*`, `/runtime/*`, `/parents/*`, `/store/*`,
-  `/beta/*`, and `/games/*` → the same path on the play origin.
-- `/catalog`, `/library`, `/version.json`, `/hub-manifest.json` → the same path
-  on the play origin.
-
-Do not retain an old `/play` rewrite or a broad SPA fallback on marketing.
-The marketing export includes minimal retirement scripts at `/cubby-worker.js`
-and `/parents/worker.js`. Serve them directly, never redirect them cross-origin,
-with `Cache-Control: no-cache`. Each unregisters its old worker and refreshes
-scoped windows onto the network routes,
-and leaves caches, installed games and saved data untouched. Cutover verification
-must include an existing browser profile as well as a fresh profile. An offline
-profile cannot receive retirement until it reconnects.
-
-Both services track `main` with auto-deploy **On Commit** after integration.
-During rollout the default `python3 hosting/build.py` remains the legacy combined
-export at `.cache/web`, so an existing service is not silently cut over before
-its domains and redirects are configured. The repository is not a Render
-Blueprint; manage the service settings through the Render API/dashboard.
+The service tracks `main` with auto-deploy **On Commit**. The repository is not a
+Render Blueprint; manage the service settings through the Render API/dashboard.
 Website deployments do not require a platform version bump; platform release
 gates remain in [Cubby releases](docs/releases.md).
 
-On the interactive service, preserve existing CORS, JSON and cache headers:
+Preserve existing CORS, JSON and cache headers:
 
 - On `/*`, `Access-Control-Allow-Origin: *` and
   `X-Content-Type-Options: nosniff`.

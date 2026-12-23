@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory() as tmp:
             inventory = json.loads((output / 'hub-manifest.json').read_text())['files']
             self.assertFalse(any(name.startswith('/site/boot') for name in inventory))
 
-    def test_browser_play_alias_resolves_cubby_buddy_page_not_site_landing(self):
+    def test_browser_play_alias_resolves_cubby_buddy_page(self):
         # /play is the Cubby Buddy page; it frames the hub at /native/index.html.
         handler = object.__new__(web.PreviewHandler)
         handler.directory = '/tmp/cubby-preview'
@@ -192,8 +192,7 @@ with tempfile.TemporaryDirectory() as tmp:
             for name, metadata in cloud['files'].items():
                 content = (output / name.lstrip('/')).read_bytes()
                 self.assertEqual(metadata, {'size':len(content), 'sha256':hashlib.sha256(content).hexdigest()})
-            self.assertIn('Cubby<br>Buddy.', (output / 'site/index.html').read_text())   # the waitlist landing page
-            self.assertIn('/docs/game-authoring.html', (output / 'site/index.html').read_text())
+            self.assertFalse((output / 'site/index.html').exists())   # cubbyarcade.com is a separate site and repository
             self.assertIn('schema_version', (output / 'docs/game-release-manifest.html').read_text())
             self.assertEqual((output / 'docs/game-release-manifest.md').read_bytes(), (web.HERE / 'docs/game-release-manifest.md').read_bytes())
             self.assertEqual((output / 'tools/cubby_manifest.py').read_bytes(), (web.HERE / 'runtime/file_manifest.py').read_bytes())
