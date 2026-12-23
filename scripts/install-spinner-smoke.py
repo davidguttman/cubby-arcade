@@ -59,9 +59,9 @@ async def main():
    await page.get_by_role('button',name='Retry download',exact=True).click(force=True)
    assert await page.locator('.download-game.loading').count()==1
    await page.evaluate('spinnerTest.complete()')
-   await page.wait_for_selector('.play-game')
+   await page.wait_for_selector('.detail.is-plain:not([hidden])')
    assert await page.locator('.install-progress').count()==0
-   assert await page.locator('.download-game').count()==0
+   assert await page.locator('.detail-actions:not([hidden]) .download-game').count()==0
    await page.emulate_media(reduced_motion='reduce')
    await page.reload()
    await page.get_by_role('button',name='store',exact=True).click()

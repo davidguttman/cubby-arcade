@@ -188,11 +188,11 @@ app.whenReady().then(async()=>{
       const hub=await require('./hub-smoke.cjs').checkHub(win,output);
       const library=await win.webContents.executeJavaScript('fetch("/library").then(r=>r.json())');
       if(!library.length)throw Error('Empty smoke library');
-      await win.webContents.executeJavaScript(`document.querySelector('[aria-label=library]').click();document.querySelector('.game-card').click();`);
+      await win.webContents.executeJavaScript(`document.querySelector('[aria-label=library]').click();document.querySelector('.game-card').focus();`);
       await new Promise(resolve=>setTimeout(resolve,3000));
       const trailer=await win.webContents.executeJavaScript('[...document.querySelectorAll("video")].map(v=>({time:v.currentTime,error:v.error?.message,paused:v.paused}))');
       if(output){await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'title.png'),(await win.webContents.capturePage()).toPNG());}
-      await win.webContents.executeJavaScript(`document.querySelector('.play-game').click();`);
+      await win.webContents.executeJavaScript(`document.querySelector('.game-card.is-selected').click();`);
       await new Promise(resolve=>setTimeout(resolve,1000));
       const report=await win.webContents.executeJavaScript(`(()=>{const p=HandheldPlatform.createPlatform(window.HandheldPlatformOptions);const s=p.saves('line-cutter');s.set('desktop-smoke',{ok:true});return {kind:p.kind,save:s.get('desktop-smoke'),node:typeof require,url:location.href,canvas:!!document.getElementById('screen'),video:[...document.querySelectorAll('video')].map(v=>({time:v.currentTime,error:v.error?.message,paused:v.paused}))};})()`);
       if(output){await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'desktop.png'),(await win.webContents.capturePage()).toPNG());await fs.writeFile(path.join(output,'report.json'),JSON.stringify({shell,hub,library,trailer,report},null,2));}

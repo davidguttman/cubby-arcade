@@ -56,9 +56,9 @@ async function run(win,installer,library,registry,options={}){
  win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await capture('mobile-download-progress');await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');win.webContents.debugger.detach();
  releaseDownload();releaseDownload=false;
  await wait(()=>library.entries().some(e=>e.id==='demo'),'installed');
- await wait(()=>evaluate('!!document.querySelector(".play-game")'),'play control');
+ await wait(()=>evaluate('!!document.querySelector(".detail.is-plain:not([hidden])")'),'library card');
  await capture('download-installed');
- await evaluate('document.querySelector(".play-game").click()');
+ await evaluate('document.querySelector(".game-card.is-selected").click()');
  await wait(()=>win.webContents.getURL().includes('/games/demo/'),'launch');
  if(!await evaluate('!!document.querySelector("canvas")'))throw Error('Installed game not playable');
  if(!await evaluate('HandheldPlatformOptions.bridge.install("demo").then(()=>false,()=>true)'))throw Error('Game allowed install IPC');

@@ -12,11 +12,11 @@ async function run(win,launcher,installer,feeds,userData,options={}){
  const evaluate=script=>win.webContents.executeJavaScript(script);
  async function wait(check,label){const until=Date.now()+12000;while(Date.now()<until){if(await check())return;await new Promise(r=>setTimeout(r,25));}throw Error('Free-play smoke timeout: '+label);}
  async function capture(name){if(options.output){await fs.mkdir(options.output,{recursive:true});await new Promise(r=>setTimeout(r,300));await fs.writeFile(path.join(options.output,name+'.png'),(await win.webContents.capturePage()).toPNG());}}
- async function home(){await win.loadURL('hub://app/');await wait(()=>evaluate('!!document.querySelector(".game-card")'),'hub');await evaluate('document.querySelector("[aria-label=library]").click()');await wait(()=>evaluate('!!document.querySelector(".play-game")'),'library play');}
- async function play(){await evaluate('document.querySelector(".play-game").click();document.querySelector(".play-game")?.click()');await wait(()=>!launcher.pending&&win.webContents.getURL().includes('/games/')&&!win.webContents.isLoading(),'game');}
+ async function home(){await win.loadURL('hub://app/');await wait(()=>evaluate('!!document.querySelector(".game-card")'),'hub');await evaluate('document.querySelector("[aria-label=library]").click()');await wait(()=>evaluate('!!document.querySelector(".detail.is-plain:not([hidden])")'),'library');}
+ async function play(){await evaluate('document.querySelector(".game-card.is-selected").click();document.querySelector(".game-card.is-selected")?.click()');await wait(()=>!launcher.pending&&win.webContents.getURL().includes('/games/')&&!win.webContents.isLoading(),'game');}
  async function direct(url){await evaluate(`location.href=${JSON.stringify(url)}`);await wait(()=>!launcher.pending&&win.webContents.getURL().includes('/games/')&&!win.webContents.isLoading(),'direct game');await wait(()=>evaluate('!!window.HandheldGameShell'),'direct shell');}
  assert.equal(await fs.stat(account).then(()=>true,()=>false),false,'Fresh desktop created token account');
- await home();assert(await evaluate('document.querySelector(".token-budget").hidden&&!document.querySelector(".refill-tokens")&&!document.querySelector(".play-game").disabled&&document.querySelector(".play-game").getAttribute("aria-label")==="Play game"'),'Token UI present');
+ await home();assert(await evaluate('!document.querySelector(".token-budget,.refill-tokens")'),'Token UI present');
  assert(await evaluate('!("account" in HandheldPlatformOptions.bridge)&&!("refillTokens" in HandheldPlatformOptions.bridge)&&!("onAccountState" in HandheldPlatformOptions.bridge)'),'Token bridge exposed');
  await capture('free-play-desktop');
  await evaluate(`document.querySelector('[aria-label=options]').click();(${passGate})(document)`);assert(await evaluate('!document.querySelector(".refill-tokens")'),'Refill still offered');await capture('free-play-settings');

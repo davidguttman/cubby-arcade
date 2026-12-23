@@ -1,15 +1,12 @@
 /* Shared, wordless discovery UI. Adult keyboard setup is deliberately separate. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.HandheldHub=api;})(globalThis,function(){
 'use strict';
-const favoriteKey='handheld:favorites:v1';
-function createState(storage){
- let favorites=[];
- function load(next){storage=next;favorites=[];try{const value=JSON.parse(storage?.getItem(favoriteKey)||'[]');if(Array.isArray(value))favorites=value.filter(x=>typeof x==='string');}catch{}}
- load(storage);
- // Favorites belong to a player: switching player loads theirs.
- return {view:'library',detail:null,load,show(view){if(!['library','store','options'].includes(view))throw Error('Unknown view');this.view=view;this.detail=null;},select(game){this.detail=game;},isFavorite:id=>favorites.includes(id),favorite(id){favorites=favorites.includes(id)?favorites.filter(x=>x!==id):[...favorites,id];try{storage?.setItem(favoriteKey,JSON.stringify(favorites));}catch{}return favorites.includes(id);}};
+// Stars are gone from the hub; a removed player's old ones still go with the rest of their data.
+const oldFavorites='handheld:favorites:v1';
+function createState(){
+ return {view:'library',detail:null,show(view){if(!['library','store','options'].includes(view))throw Error('Unknown view');this.view=view;this.detail=null;},select(game){this.detail=game;}};
 }
-const paths={controller:'M7 7h10q4 0 5 11l-2 2-5-4H9l-5 4-2-2Q3 7 7 7ZM6 10v5M3.5 12.5h5M16 11h.01M19 14h.01',trash:'M3 6h18M9 6V3h6v3M6 6l1 16h10l1-16M10 10v7M14 10v7',token:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 6.6l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5Z',library:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v7H3zM14 15h7v7h-7z',store:'M4 8h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',options:'M10.2 4.51 10.07 1.58h3.86L13.8 4.51l2.22.92 1.98-2.17L20.74 6l-2.17 1.98.92 2.22 2.93-.13v3.86l-2.93-.13-.92 2.22L20.74 18 18 20.74l-1.98-2.17-2.22.92.13 2.93h-3.86l.13-2.93-2.22-.92L6 20.74 3.26 18l2.17-1.98-.92-2.22-2.93.13v-3.86l2.93.13.92-2.22L3.26 6 6 3.26l1.98 2.17ZM12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z',wifi:'M2 9.5a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01',update:'M3 11 12 3l9 8v10H3ZM12 18v-7M8.5 14.5 12 11l3.5 3.5',retry:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',play:'m8 4 13 8-13 8Z',back:'m14 4-8 8 8 8M6 12h16',phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18.5h2',star:'m12 2 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z',check:'m4 12 5 5L21 5',pencil:'M15.5 4.5l4 4L8 20H4v-4ZM13 7l4 4',swap:'M4 9a8 8 0 0 1 14-4l2 2M20 3v4h-4M20 15a8 8 0 0 1-14 4l-2-2M4 21v-4h4',plus:'M12 5v14M5 12h14',players:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21M16 4.3a3.5 3.5 0 0 1 0 6.4M19 14.4a5.5 5.5 0 0 1 3 4.9V21',keyboard:'M2 5h20v14H2ZM5 9h2m2 0h2m2 0h2m2 0h2M5 13h2m2 0h2m2 0h2m2 0h2M7 16h10',adult:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 23v-5a7 7 0 0 1 14 0v5',empty:'M3 9h18v12H3ZM3 9l3-5h12l3 5M9 13h6',error:'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9ZM9.5 12.5h.01M14.5 12.5h.01M9.5 16.2q2.5-2 5 0',quit:'M12 2v10M6 5a9 9 0 1 0 12 0',cancel:'m5 5 14 14M19 5 5 19',loading:'M12 3a9 9 0 1 1-9 9',down:'M12 2v13m-5-5 5 5 5-5M3 18v4h18v-4',pick:'m6 9 6 6 6-6',alert:'m12 2 11 20H1ZM12 8v6m0 3v1',backspace:'M9 5h12v14H9l-6-7ZM12 9.5l5 5M17 9.5l-5 5',raise:'m6 15 6-6 6 6',lower:'m6 9 6 6 6-6',tag:'M3 3h8l10 10-8 8L3 11ZM7.5 7.5h.01',link:'M10 14a4.2 4.2 0 0 0 6 0l3.5-3.5a4.2 4.2 0 0 0-6-6L12 6M14 10a4.2 4.2 0 0 0-6 0l-3.5 3.5a4.2 4.2 0 0 0 6 6L12 18',unlink:'M13.5 6.5 15 5a4.2 4.2 0 0 1 6 6l-1.5 1.5M10.5 17.5 9 19a4.2 4.2 0 0 1-6-6l1.5-1.5M8 2v3M2 8h3M16 22v-3M22 16h-3',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2'};
+const paths={controller:'M7 7h10q4 0 5 11l-2 2-5-4H9l-5 4-2-2Q3 7 7 7ZM6 10v5M3.5 12.5h5M16 11h.01M19 14h.01',trash:'M3 6h18M9 6V3h6v3M6 6l1 16h10l1-16M10 10v7M14 10v7',library:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v7H3zM14 15h7v7h-7z',store:'M4 8h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',options:'M10.2 4.51 10.07 1.58h3.86L13.8 4.51l2.22.92 1.98-2.17L20.74 6l-2.17 1.98.92 2.22 2.93-.13v3.86l-2.93-.13-.92 2.22L20.74 18 18 20.74l-1.98-2.17-2.22.92.13 2.93h-3.86l.13-2.93-2.22-.92L6 20.74 3.26 18l2.17-1.98-.92-2.22-2.93.13v-3.86l2.93.13.92-2.22L3.26 6 6 3.26l1.98 2.17ZM12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z',wifi:'M2 9.5a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01',update:'M3 11 12 3l9 8v10H3ZM12 18v-7M8.5 14.5 12 11l3.5 3.5',retry:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',play:'m8 4 13 8-13 8Z',back:'m14 4-8 8 8 8M6 12h16',phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18.5h2',check:'m4 12 5 5L21 5',pencil:'M15.5 4.5l4 4L8 20H4v-4ZM13 7l4 4',swap:'M4 9a8 8 0 0 1 14-4l2 2M20 3v4h-4M20 15a8 8 0 0 1-14 4l-2-2M4 21v-4h4',plus:'M12 5v14M5 12h14',players:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21M16 4.3a3.5 3.5 0 0 1 0 6.4M19 14.4a5.5 5.5 0 0 1 3 4.9V21',keyboard:'M2 5h20v14H2ZM5 9h2m2 0h2m2 0h2m2 0h2M5 13h2m2 0h2m2 0h2m2 0h2M7 16h10',adult:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 23v-5a7 7 0 0 1 14 0v5',empty:'M3 9h18v12H3ZM3 9l3-5h12l3 5M9 13h6',error:'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9ZM9.5 12.5h.01M14.5 12.5h.01M9.5 16.2q2.5-2 5 0',quit:'M12 2v10M6 5a9 9 0 1 0 12 0',cancel:'m5 5 14 14M19 5 5 19',loading:'M12 3a9 9 0 1 1-9 9',down:'M12 2v13m-5-5 5 5 5-5M3 18v4h18v-4',pick:'m6 9 6 6 6-6',alert:'m12 2 11 20H1ZM12 8v6m0 3v1',backspace:'M9 5h12v14H9l-6-7ZM12 9.5l5 5M17 9.5l-5 5',raise:'m6 15 6-6 6 6',lower:'m6 9 6 6 6-6',tag:'M3 3h8l10 10-8 8L3 11ZM7.5 7.5h.01',link:'M10 14a4.2 4.2 0 0 0 6 0l3.5-3.5a4.2 4.2 0 0 0-6-6L12 6M14 10a4.2 4.2 0 0 0-6 0l-3.5 3.5a4.2 4.2 0 0 0 6 6L12 18',unlink:'M13.5 6.5 15 5a4.2 4.2 0 0 1 6 6l-1.5 1.5M10.5 17.5 9 19a4.2 4.2 0 0 1-6-6l1.5-1.5M8 2v3M2 8h3M16 22v-3M22 16h-3',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2'};
 function faceArt(avatar,Avatars){return avatar==='cubby'?cubbyFace:Avatars.svg(avatar);}
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';}
 // Picture-only brand mark: a smiling cubby house.
@@ -119,11 +116,11 @@ function mount(host){
  const Avatars=win.HandheldAvatars,profiles=platform.capabilities?.profiles&&win.HandheldProfiles&&Avatars?win.HandheldProfiles.createProfiles({storage,session,platform}):null;
  let profile=profiles?.current(),profileLoad=0;
  if(profile)platform.setFeedProfile?.(profile);
- const state=createState(profiles?profiles.storageFor(profile):storage);
+ const state=createState();
  const starterOptions=win.HandheldPlatformOptions;
  const starterGames=[...new Set((Array.isArray(starterOptions?.starterGames)?starterOptions.starterGames:[starterOptions?.starterGame]).filter(Boolean))];
  const starterGame=starterGames[0];let starterPending=!!starterGame,starterRunning=false,starterFailed=false,starterCurrent=starterGame;
- let account=null,launchBusy=false,featured=null,initialViewPending=true;const requested=new Set();
+ let launchBusy=false,featured=null,initialViewPending=true;const requested=new Set();
  const gameReturn='cubby:game-return';let returningGame=null;try{returningGame=win.sessionStorage.getItem(gameReturn);win.sessionStorage.removeItem(gameReturn);}catch{}
  let installStates={},library=[],catalog=[],loading={library:true,store:true},failed={library:false,store:false},adult=false,draft=null,cancelCapture=null,disposed=false;
  host.innerHTML='<header class="topbar"><div class="brand">'+brand+'</div><nav class="view-nav" aria-label="Views"><span class="nav-pill" aria-hidden="true"></span></nav><div class="hud"></div></header>'+
@@ -135,10 +132,6 @@ function mount(host){
  function element(parent,tag,cls){const e=doc.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e;}
  const battery=element(host.querySelector('.hud'),'div','battery-indicator');
  const stopBattery=startBattery(battery,win);
- const budget=element(host.querySelector('.hud'),'div','token-budget');budget.hidden=!platform.capabilities?.tokens;budget.setAttribute('role','status');
- function renderAccount(){if(!platform.capabilities?.tokens)return;budget.replaceChildren();budget.classList.toggle('empty-budget',account?.balance===0);budget.classList.toggle('no-budget',!account?.available);budget.setAttribute('aria-label',account?.available?account.balance+' tokens':'Tokens unavailable');
-  if(account?.available&&account.balance>0){budget.style.setProperty('--coins',account.balance);for(let i=0;i<account.balance;i++){const coin=element(budget,'span','coin');coin.innerHTML=icon('token');}}else{budget.style.removeProperty('--coins');budget.innerHTML=icon(account?.available?'token':'alert');}refreshOwnership();}
- async function readAccount(){try{account=await platform.account();}catch{account={available:false};}if(!disposed)renderAccount();}
  // A game runs as the player chosen here: the host has to agree before it starts.
  // Launch splash: the game's store cover fills the screen the moment it is chosen, so there is never a black screen while
  // its page loads; the game page shows the same cover (runtime/game_shell.py) until the game is drawing.
@@ -150,9 +143,7 @@ function mount(host){
  function splashArt(game){const img=previewShell?.poster,same=state.detail?.id===game.id&&!detail.hidden;if(device){const src=same&&(img?.getAttribute?.('src')||img?.src),ready=same&&!img?.artTimer&&(img?.dataset?.art==='ready'||img?.dataset?.art==='shown'||(img?.complete&&img?.naturalWidth));if(ready&&/^\/media\//.test(src))return src;if(ready&&img?.complete&&img.naturalWidth&&doc.createElement){try{const c=doc.createElement('canvas');c.width=480;c.height=320;const r=Math.max(480/img.naturalWidth,320/img.naturalHeight),w=img.naturalWidth*r,h=img.naturalHeight*r;c.getContext('2d').drawImage(img,(480-w)/2,(320-h)/2,w,h);return c.toDataURL('image/jpeg',0.82);}catch{}}return game.artwork;}if(!doc.createElement)return game.artwork;if(img?.complete&&img.naturalWidth&&same){try{const c=doc.createElement('canvas');c.width=720;c.height=480;const r=Math.max(720/img.naturalWidth,480/img.naturalHeight),w=img.naturalWidth*r,h=img.naturalHeight*r;c.getContext('2d').drawImage(img,(720-w)/2,(480-h)/2,w,h);return c.toDataURL('image/jpeg',0.85);}catch{}}return game.artwork;}
  function splash(game){hideSplash();const art=game&&splashArt(game);if(!art)return;try{win.sessionStorage.setItem(splashKey,art);}catch{}if(!doc.body)return;try{splashNode=element(doc.body,'div','launch-splash');splashNode.style.backgroundImage='url("'+String(art).replace(/["\\]/g,'')+'")';}catch{splashNode=null;}}
  function hideSplash(){try{win.sessionStorage.removeItem(splashKey);}catch{}if(splashNode){try{splashNode.remove();}catch{}splashNode=null;}}
- async function launch(id){if(launchBusy)return;const latest=library.find(game=>game.id===id);if(!latest)return;pausePreview();try{win.sessionStorage.setItem(gameReturn,id);}catch{}splash(latest);if(!platform.launch){if(profiles){launchBusy=true;try{await profiles.enter(profile);}catch{hideSplash();queuePreview();return;}finally{launchBusy=false;}}win.location.href=latest.entrypoint;return;}const opener=doc.activeElement;let launched=false;launchBusy=true;refreshOwnership();try{if(profiles)await profiles.enter(profile);await platform.launch(id);launched=true;}catch{hideSplash();if(platform.capabilities?.tokens)await readAccount();}finally{launchBusy=false;if(!disposed){refreshOwnership();if(!launched&&!detail.hidden&&state.detail?.id===id)queuePreview();if(launched&&doc.activeElement===opener&&state.view==='library'&&state.detail?.id===id)focusView();}}}
- const unsubscribeAccount=platform.onAccountState?.(value=>{account=value;if(!disposed)renderAccount();});
- if(platform.capabilities?.tokens)readAccount();
+ async function launch(id){if(launchBusy)return;const latest=library.find(game=>game.id===id);if(!latest)return;pausePreview();try{win.sessionStorage.setItem(gameReturn,id);}catch{}splash(latest);if(!platform.launch){if(profiles){launchBusy=true;try{await profiles.enter(profile);}catch{hideSplash();queuePreview();return;}finally{launchBusy=false;}}win.location.href=latest.entrypoint;return;}const opener=doc.activeElement;let launched=false;launchBusy=true;refreshOwnership();try{if(profiles)await profiles.enter(profile);await platform.launch(id);launched=true;}catch{hideSplash();}finally{launchBusy=false;if(!disposed){refreshOwnership();if(!launched&&!detail.hidden&&state.detail?.id===id)queuePreview();if(launched&&doc.activeElement===opener&&state.view==='library'&&state.detail?.id===id)focusView();}}}
  const controllerDialog=element(host,'dialog','controller-setup');controllerDialog.setAttribute('aria-label','Adult controller setup');controllerDialog.tabIndex=-1;
  const calibration=win.HandheldOSD?.calibration;let calibrationTimer=null,rejectTimer=null;
  function closeController(){win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);calibrationTimer=rejectTimer=null;calibration?.cancel();if(controllerDialog.open)controllerDialog.close();options.querySelector('.controller-settings')?.focus();}
@@ -613,7 +604,7 @@ function mount(host){
   try{await profiles.select(id);}catch{return;}finally{choosing=false;}
   if(disposed)return;usePlayer(id);closePicker();
  }
- function usePlayer(id){const changed=profile!==id;profile=id;platform.setFeedProfile?.(id);state.load(profiles.storageFor(id));renderPlayer();if(changed)reloadPlayerGames();refreshOwnership();const star=detail.querySelector('.favorite');if(star&&state.detail)star.setAttribute('aria-pressed',String(state.isFavorite(state.detail.id)));}
+ function usePlayer(id){const changed=profile!==id;profile=id;platform.setFeedProfile?.(id);renderPlayer();if(changed)reloadPlayerGames();refreshOwnership();}
  // Spatial focus among a few buttons: the nearest one in the pressed direction.
  function nearest(nodes,active,a){
   if(!nodes.includes(active))return null;const from=active.getBoundingClientRect(),x=from.left+from.width/2,y=from.top+from.height/2,horizontal=a==='left'||a==='right',sign=a==='right'||a==='down'?1:-1;let best=active,score=Infinity;
@@ -667,7 +658,7 @@ function mount(host){
   const cancel=iconButton(actions,'cancel','Cancel',()=>renderPlayers(),'cancel-player');
   const confirm=iconButton(actions,'trash','Remove '+p.name,async()=>{
    if(playerBusy)return;playerBusy=true;for(const b of playerDialog.querySelectorAll('button'))b.disabled=true;
-   try{await profiles.remove(p.id);try{profiles.storageFor(p.id).removeItem(favoriteKey);}catch{}}
+   try{await profiles.remove(p.id);try{profiles.storageFor(p.id).removeItem(oldFavorites);}catch{}}
    catch{playerBusy=false;if(disposed)return;for(const b of playerDialog.querySelectorAll('button'))b.disabled=false;refuse(confirm);cancel.focus();return;}
    playerBusy=false;if(disposed)return;
    if(profiles.list().some(x=>x.id===profile))renderPlayer();else usePlayer(profiles.current());
@@ -739,9 +730,9 @@ function mount(host){
  // The Store tab turns a small arrow while anything is still coming, so a child back in the Library knows.
  function showDownloads(){const active=Object.entries(installStates).some(([id,s])=>installBusy.includes(s?.phase)&&!library.some(game=>game.id===id));tabs.store.classList.toggle('has-downloads',active);}
  function finishTabFocus(view){if(pendingTabFocus!==view)return;pendingTabFocus=null;if(state.view===view&&doc.activeElement===tabs[view])focusView();}
- function primaryAction(){return detail.querySelector('.play-game:not(:disabled),.download-game:not(:disabled)')||detail.querySelector('.favorite');}
+ function primaryAction(){return detail.querySelector('.download-game:not(:disabled)');}
  // Library: one press on a game plays it. Its preview already follows the selection.
- function playCard(card){const game=gamesById.get(card.dataset.gameId);if(!game)return;preview(game);const play=detail.querySelector('.play-game');if(play){if(!play.disabled)play.click();}else primaryAction()?.focus();}
+ function playCard(card){const game=gamesById.get(card.dataset.gameId);if(!game)return;preview(game);launch(game.id);}
  let previewTimer=null,startPreview=null,releasePreview=null;
  function pausePreview(){win.clearTimeout(previewTimer);previewTimer=null;detail.querySelector('video')?.pause();}
  function retirePreview(){pausePreview();startPreview=null;releasePreview?.();releasePreview=null;}
@@ -755,8 +746,8 @@ function mount(host){
  }
  function entries(){return state.view==='store'?catalog:library;}
  function ownedInStore(id){return state.view==='store'&&library.some(x=>x.id===id);}
- function badgeFor(id){return ownedInStore(id)?icon('check'):state.isFavorite(id)?icon('star'):'';}
- function setBadge(badge,id){const kind=ownedInStore(id)?'installed':state.isFavorite(id)?'favorite':'';if(badge.dataset.kind===kind)return false;badge.innerHTML=badgeFor(id);badge.dataset.kind=kind;return true;}
+ function badgeFor(id){return ownedInStore(id)?icon('check'):'';}
+ function setBadge(badge,id){const kind=ownedInStore(id)?'installed':'';if(badge.dataset.kind===kind)return false;badge.innerHTML=badgeFor(id);badge.dataset.kind=kind;return true;}
  // A Store game already in the Library stays checked and dimmed. It can still be selected: the Store is where its Uninstall lives.
  function setOwned(card){const id=card.dataset.gameId,owned=ownedInStore(id),changed=card.classList.contains('is-owned')!==owned;card.disabled=false;card.classList.toggle('is-owned',owned);const download=setDownload(card,owned),kind=card.dataset.download;card.setAttribute('aria-label',owned?'In library':kind==='queued'?'Waiting to download':kind==='downloading'?'Downloading game':kind==='failed'?'Download failed; preview game':'Preview game');const badge=card.querySelector('.card-badge');return (badge&&setBadge(badge,id))||changed||download;}
  // Every Store card carries its own download, so a child who moves on still sees each
@@ -798,7 +789,7 @@ function mount(host){
   selectableCards=cards.filter(card=>!card.disabled);cardIndexes=new Map(selectableCards.map((card,index)=>[card,index]));
  }
  function copyClass(card){return card.className.replace('game-card','shelf-copy').replace('is-selected','is-copy-selected');}
- // Content only changes on a rebuild, picture refresh, favorite or ownership
+ // Content only changes on a rebuild, picture refresh or ownership
  // update. Selection changes classes on the old/new nodes, never their markup.
  function syncShelfCopies(changed=cards){
   for(const card of changed)for(const copy of copiesById.get(card.dataset.gameId)||[]){
@@ -900,17 +891,18 @@ function mount(host){
  let previewShell=null;
  function ensurePreviewShell(){
   if(previewShell)return previewShell;
-  const stage=element(detail,'div','stage');button(stage,'back','Return to games',()=>returnToGames(),'detail-close');
+  const stage=element(detail,'div','stage');const close=button(stage,'back','Return to games',()=>returnToGames(),'detail-close');
   const poster=element(stage,'img');poster.alt='';artwork(poster,null);
   // The image is reused; an error must update only today's video, never one
   // retained by an earlier selection's closure.
   poster.addEventListener('error',()=>{const video=stage.querySelector('video');if(video)video.poster=poster.src;});
   const actions=element(detail,'div','detail-actions');
-  const star=button(actions,'star','Favorite',()=>{const id=state.detail?.id;if(!id||detail.hidden)return;state.favorite(id);star.setAttribute('aria-pressed',String(state.isFavorite(id)));const card=cardsById.get(id),badge=card?.querySelector('.card-badge');if(badge&&setBadge(badge,id))syncShelfCopies([card]);},'favorite');
-  return previewShell={stage,poster,actions,star};
+  return previewShell={stage,poster,actions,close};
  }
  function preview(game){if(!game||state.detail?.id===game.id&&!detail.hidden)return;retirePreview();state.select(game);detail.hidden=false;body.classList.add('has-detail');
- const {stage,poster,star}=ensurePreviewShell();stage.querySelector('video')?.remove();
+ const {stage,poster,actions,close}=ensurePreviewShell();
+ // In the Library the picture is all there is: A or a tap on the cover plays, so there is nothing to press here.
+ const plain=state.view==='library';detail.classList.toggle('is-plain',plain);actions.hidden=close.hidden=plain;stage.querySelector('video')?.remove();
  poster.className=game.attract?'preview-poster':'preview-media';artwork(poster,game);
  if(game.attract){
   // Device browsing only prepares this closure. Even an unloaded video/poster
@@ -950,22 +942,21 @@ function mount(host){
   };
   queuePreview();
  }
- star.setAttribute('aria-pressed',String(state.isFavorite(game.id)));
  feature(game);
  refreshOwnership(false);
  }
  // Update ownership in place: asynchronous Library discovery must not restart the
- // Store trailer or steal focus from its favorite/back controls.
+ // Store trailer or steal focus from its back control.
  function refreshOwnership(shelfChanged=true){
  if(shelfChanged){const changed=cards.filter(card=>setOwned(card));if(changed.length){indexShelf();syncShelfCopies(changed);}}
  if(detail.hidden||!state.detail)return;
  const actions=previewShell?.actions,installed=library.find(x=>x.id===state.detail.id);if(!actions)return;
  const storeOwned=state.view==='store'&&!!installed;detail.classList.toggle('is-owned',storeOwned);
- // A Library game only plays; removing it is a grown-up job from the Store.
- if(storeOwned){for(const selector of ['.play-game','.download-game','.install-progress','.launch-error','.not-installed'])actions.querySelector(selector)?.remove();if(platform.capabilities?.uninstall&&!actions.querySelector('.uninstall-game'))button(actions,'trash','Uninstall game',()=>{const game=library.find(game=>game.id===state.detail?.id);if(game)openUninstall(game);},'uninstall-game');const remove=actions.querySelector('.uninstall-game'),phase=installStates[installed.id]?.phase;if(remove)remove.disabled=launchBusy||uninstallBusy||[...installBusy,'uninstalling'].includes(phase);}
- else if(installed){actions.querySelector('.uninstall-game')?.remove();const previous=actions.querySelector('.download-game'),focused=previous===doc.activeElement;actions.querySelector('.not-installed')?.remove();previous?.remove();actions.querySelector('.install-progress')?.remove();if(!actions.querySelector('.play-game'))button(actions,'play','Play game',()=>launch(state.detail?.id),'play-game');if(focused)actions.querySelector('.play-game')?.focus();const play=actions.querySelector('.play-game');if(platform.capabilities?.tokens){play.disabled=launchBusy||!account?.available||account.balance<1;play.setAttribute('aria-label',account?.balance===0?'No tokens; adult refill needed':account?.launchFailed?'Retry game launch for one token':'Play game for one token');const glyph=account?.launchFailed?'retry':'play';if(play.dataset.glyph!==glyph){play.innerHTML=icon(glyph)+icon('token');play.dataset.glyph=glyph;}let failure=actions.querySelector('.launch-error');if(account?.launchFailed&&!failure){failure=element(actions,'span','launch-error');failure.setAttribute('aria-label','Launch failed; no token spent');failure.innerHTML=icon('alert');}else if(!account?.launchFailed)failure?.remove();}}
+ // A Library game only plays, from its cover; removing it is a grown-up job from the Store.
+ if(state.view==='library')return;
+ if(storeOwned){for(const selector of ['.download-game','.install-progress','.not-installed'])actions.querySelector(selector)?.remove();if(platform.capabilities?.uninstall&&!actions.querySelector('.uninstall-game'))button(actions,'trash','Uninstall game',()=>{const game=library.find(game=>game.id===state.detail?.id);if(game)openUninstall(game);},'uninstall-game');const remove=actions.querySelector('.uninstall-game'),phase=installStates[installed.id]?.phase;if(remove)remove.disabled=launchBusy||uninstallBusy||[...installBusy,'uninstalling'].includes(phase);}
  else if(platform.capabilities?.install&&state.detail.manifest_url){
-  actions.querySelector('.play-game')?.remove();actions.querySelector('.uninstall-game')?.remove();actions.querySelector('.launch-error')?.remove();
+  actions.querySelector('.uninstall-game')?.remove();
   actions.querySelector('.not-installed')?.remove();
   let download=actions.querySelector('.download-game');
   if(!download)download=button(actions,'down','Download game',()=>installGame(state.detail.id),'download-game');
@@ -978,7 +969,7 @@ function mount(host){
   let progress=actions.querySelector('.install-progress');if(!progress){progress=element(actions,'progress','install-progress');progress.setAttribute('aria-label','Download progress');}
   progress.hidden=!busy||waiting;if(status?.total){progress.max=status.total;progress.value=status.received||0;}else progress.removeAttribute('value');
  }
- else{for(const selector of ['.play-game','.uninstall-game','.download-game','.install-progress','.launch-error'])actions.querySelector(selector)?.remove();if(!actions.querySelector('.not-installed')){const status=element(actions,'span','not-installed');status.setAttribute('aria-label','Not installed; adult installation required');status.innerHTML=icon('down');}}
+ else{for(const selector of ['.uninstall-game','.download-game','.install-progress'])actions.querySelector(selector)?.remove();if(!actions.querySelector('.not-installed')){const status=element(actions,'span','not-installed');status.setAttribute('aria-label','Not installed; adult installation required');status.innerHTML=icon('down');}}
  }
  // Owned games can't stay selected in the Store. A download the child just finished
  // hands off to its Library card; otherwise the selection moves to the next offer.
@@ -1084,7 +1075,6 @@ function mount(host){
  function openAdult(){if(adult)return;adult=true;draft=prefs.editKeyboard();dialog.replaceChildren();const heading=element(dialog,'h1');heading.textContent='Adult setup';const instruction=element(dialog,'p','adult-lead');instruction.textContent='Choose a control, then press a key. Changes apply only when saved.';
  const rows=element(dialog,'div','key-rows');const feedback=element(dialog,'p','key-feedback');feedback.setAttribute('role','status');
  function renderRows(){rows.replaceChildren();for(const name of win.HandheldPreferences.BUTTONS){const b=doc.createElement('button');b.type='button';b.dataset.binding=name;const keys=draft.get()[name].join(' / ');element(b,'span','key-name').textContent=name;element(b,'span','key-codes').textContent=keys;b.setAttribute('aria-label',name+' · '+keys);b.addEventListener('click',()=>{stopCapture();feedback.textContent='Press a key for '+name+'. Use Cancel capture to stop.';b.classList.add('capturing');cancelCapture=input.captureKeyboard(code=>{try{draft.setBinding(name,[code]);stopCapture();feedback.textContent='';renderRows();rows.querySelector('[data-binding="'+name+'"]').focus();}catch{feedback.textContent='That key is already assigned. Choose another key or cancel capture.';}});});rows.appendChild(b);}}
- if(platform.capabilities?.tokens){const refill=element(dialog,'button','refill-tokens');refill.type='button';refill.textContent='Add 10 test tokens';refill.addEventListener('click',async()=>{refill.disabled=true;try{account=await platform.refillTokens();renderAccount();feedback.textContent='Test tokens added.';}catch{feedback.textContent='Token account unavailable.';}finally{refill.disabled=false;}});}
  renderRows();const actions=element(dialog,'div','adult-actions');
  for(const [label,fn,cls] of [['Cancel capture',()=>{stopCapture();feedback.textContent='';renderRows();}],['Reset keys',()=>{stopCapture();draft.reset();feedback.textContent='';renderRows();}],['Cancel',()=>closeAdult(false)],['Save',()=>closeAdult(true),'primary']]){const b=element(actions,'button',cls);b.type='button';b.textContent=label;b.addEventListener('click',fn);}
  dialog.showModal();dialog.querySelector('button').focus();}
@@ -1113,13 +1103,13 @@ function mount(host){
   const i=cardIndexes.get(active);if(i!==undefined){const next=i+(a==='right'?1:-1),index=shelfCycle?(next+selectableCards.length)%selectableCards.length:next;selectableCards[index]?.focus({preventScroll:true});return;}
  }
  if((a==='confirm'||a==='pause')&&cardIndexes.has(active)&&state.view==='library'){playCard(active);return;}
- if((a==='confirm'||a==='pause')&&cardIndexes.has(active)){preview(gamesById.get(active.dataset.gameId));detail.querySelector('.play-game:not(:disabled),.download-game:not(:disabled)')?.focus();return;}
+ if((a==='confirm'||a==='pause')&&cardIndexes.has(active)){preview(gamesById.get(active.dataset.gameId));detail.querySelector('.download-game:not(:disabled)')?.focus();return;}
  const nodes=Array.from(host.querySelectorAll('button')).filter(b=>!b.closest('[hidden]')&&!b.closest('dialog')&&!b.disabled);if(!nodes.length)return;
  const index=nodes.indexOf(active);
- if(a==='confirm'||a==='pause'){if(index<0){const first=shelf.querySelector('.game-card:not(:disabled)')||nodes[0];first.focus();}else if(active.classList.contains('game-card')&&state.view==='library')playCard(active);else if(active.classList.contains('game-card')){preview(entries().find(g=>g.id===active.dataset.gameId));detail.querySelector('.play-game:not(:disabled),.download-game:not(:disabled)')?.focus();}else active.click();return;}
- if(['left','right','up','down'].includes(a)){const origin=active?.getBoundingClientRect(),horizontal=a==='left'||a==='right',positive=a==='right'||a==='down';let next;if(origin&&index>=0){const x=origin.left+origin.width/2,y=origin.top+origin.height/2;const inShelf=active.classList.contains('game-card');const candidates=nodes.filter(n=>n!==active&&(!horizontal||!inShelf||n.classList.contains('game-card'))).map(n=>{const r=n.getBoundingClientRect(),dx=r.left+r.width/2-x,dy=r.top+r.height/2-y,primary=horizontal?dx:dy,secondary=horizontal?dy:dx;return {n,primary,score:Math.abs(primary)+Math.abs(secondary)*2};}).filter(c=>positive?c.primary>4:c.primary < -4).sort((a,b)=>a.score-b.score);next=candidates[0]?.n;}if(state.view==='library'&&active?.classList.contains('game-card')&&a==='up')next=tabs.library;else if(state.view!=='options'&&(state.view==='library'||!state.detail)&&a==='down'&&(active?.classList.contains('view-tab')||active===playerButton))next=selectedCard()||next;else if(!detail.hidden){if(a==='up'&&active?.classList.contains('game-card')&&!next?.classList.contains('game-card'))next=primaryAction()||next;else if(a==='right'&&active?.classList.contains('detail-close'))next=primaryAction()||next;else if(active?.closest('.detail-actions')){if(a==='down'&&!next?.closest('.detail-actions'))next=shelf.querySelector('.game-card.is-selected')||next;else if(a==='left'&&!next?.closest('.detail-actions'))next=detail.querySelector('.detail-close')||next;}}if(!next&&(active?.classList.contains('game-card')||!horizontal&&active?.classList.contains('view-tab')))return;if(a==='up'&&next?.classList.contains('view-tab')&&!active?.classList.contains('view-tab'))next=tabs[state.view];if(!next){const delta=positive?1:-1;next=nodes[(index+delta+nodes.length)%nodes.length];}next.focus();}
+ if(a==='confirm'||a==='pause'){if(index<0){const first=shelf.querySelector('.game-card:not(:disabled)')||nodes[0];first.focus();}else if(active.classList.contains('game-card')&&state.view==='library')playCard(active);else if(active.classList.contains('game-card')){preview(entries().find(g=>g.id===active.dataset.gameId));detail.querySelector('.download-game:not(:disabled)')?.focus();}else active.click();return;}
+ if(['left','right','up','down'].includes(a)){const origin=active?.getBoundingClientRect(),horizontal=a==='left'||a==='right',positive=a==='right'||a==='down';let next;if(origin&&index>=0){const x=origin.left+origin.width/2,y=origin.top+origin.height/2;const inShelf=active.classList.contains('game-card');const candidates=nodes.filter(n=>n!==active&&(!horizontal||!inShelf||n.classList.contains('game-card'))).map(n=>{const r=n.getBoundingClientRect(),dx=r.left+r.width/2-x,dy=r.top+r.height/2-y,primary=horizontal?dx:dy,secondary=horizontal?dy:dx;return {n,primary,score:Math.abs(primary)+Math.abs(secondary)*2};}).filter(c=>positive?c.primary>4:c.primary < -4).sort((a,b)=>a.score-b.score);next=candidates[0]?.n;}if(state.view==='library'&&active?.classList.contains('game-card')&&a==='up')next=tabs.library;else if(state.view!=='options'&&(state.view==='library'||!state.detail)&&a==='down'&&(active?.classList.contains('view-tab')||active===playerButton))next=selectedCard()||next;else if(!detail.hidden){if(a==='up'&&active?.classList.contains('game-card')&&!next?.classList.contains('game-card'))next=primaryAction()||detail.querySelector('.uninstall-game:not(:disabled)')||next;else if(a==='right'&&active?.classList.contains('detail-close'))next=primaryAction()||next;else if(active?.closest('.detail-actions')){if(a==='down'&&!next?.closest('.detail-actions'))next=shelf.querySelector('.game-card.is-selected')||next;else if(a==='left'&&!next?.closest('.detail-actions'))next=detail.querySelector('.detail-close')||next;}}if(!next&&(active?.classList.contains('game-card')||!horizontal&&active?.classList.contains('view-tab')))return;if(a==='up'&&next?.classList.contains('view-tab')&&!active?.classList.contains('view-tab'))next=tabs[state.view];if(!next){const delta=positive?1:-1;next=nodes[(index+delta+nodes.length)%nodes.length];}next.focus();}
  }});
- function dispose(){if(disposed)return;disposed=true;win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();unsubscribeAccount?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
+ function dispose(){if(disposed)return;disposed=true;win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
  function resumePreview(){if(doc.activeElement===doc.body){focusView();win.requestAnimationFrame?.(()=>{if(!disposed&&doc.activeElement===doc.body)focusView();});}if(!detail.hidden&&!uninstallDialog.open)queuePreview();}
  win.addEventListener('pagehide',dispose);
  win.addEventListener('blur',pausePreview);win.addEventListener('focus',resumePreview);

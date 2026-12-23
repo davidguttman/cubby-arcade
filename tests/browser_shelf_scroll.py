@@ -61,8 +61,8 @@ async def exercise(cdp, screenshots):
                     assert report['scroll'] > 0 and report['max'] > 0, report
                     if view == 'library':
                         old_selected = await page.locator('.is-selected').element_handle()
-                        play = await page.locator('.play-game').element_handle()
-                        await play.focus()
+                        tab = await page.locator('.view-tab').first.element_handle()
+                        await tab.focus()
                         await page.evaluate('refreshLibrary()')
                         await page.wait_for_function('(card)=>!card.isConnected', arg=old_selected)
                         await page.wait_for_timeout(300)
@@ -71,7 +71,7 @@ async def exercise(cdp, screenshots):
                         restored = await page.locator('.is-selected').bounding_box()
                         shelf = await page.locator('.shelf').bounding_box()
                         assert restored['x'] >= shelf['x'] and restored['x'] + restored['width'] <= shelf['x'] + shelf['width'], restored
-                        assert await play.evaluate('(el)=>el.isConnected&&document.activeElement===el')
+                        assert await tab.evaluate('(el)=>el.isConnected&&document.activeElement===el')
                         await page.locator('.game-card').nth(14).focus()
                     screenshots.mkdir(parents=True, exist_ok=True)
                     await page.screenshot(path=str(screenshots / f'{view}-{width}x{height}.png'))

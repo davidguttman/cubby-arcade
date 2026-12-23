@@ -31,10 +31,10 @@ async function checkStartup(win){
       catalog.resolve([game]);await tick();assert(host.querySelector('.game-card'),'Late catalog did not populate Store');
       assert(!host.querySelector('.detail').hidden,'Late catalog must open its first game');
       host.querySelector('.game-card').click();host.querySelector('.download-game').click();await tick();selected('library');
-      assert(document.activeElement===host.querySelector('.play-game'),'Finished download must hand off to Library Play');
+      assert(document.activeElement===host.querySelector('.game-card.is-selected'),'Finished download must hand off to its Library card');
       host.querySelector('[aria-label="store"]').click();selected('store');
-      assert(host.querySelector('.game-card').classList.contains('is-owned')&&host.querySelector('.detail').hidden&&!host.querySelector('.play-game'),'Owned Store game must rest checked, with nothing open');
-      host.querySelector('.game-card').click();assert(host.querySelector('.uninstall-game')&&!host.querySelector('.play-game'),'Owned Store game must offer only Uninstall');
+      assert(host.querySelector('.game-card').classList.contains('is-owned')&&host.querySelector('.detail').hidden,'Owned Store game must rest checked, with nothing open');
+      host.querySelector('.game-card').click();assert(host.querySelector('.uninstall-game')&&!host.querySelector('.download-game'),'Owned Store game must offer only Uninstall');
       host.querySelector('.uninstall-game').click();host.querySelector('.confirm-uninstall').click();await tick();host.querySelector('[aria-label="library"]').click();selected('library');
       assert(host.querySelector('.shelf-status.empty'),'Last uninstall did not leave empty Library in place');
     });
@@ -45,14 +45,14 @@ async function checkStartup(win){
     await fixture(async({host,hub,selected,assert,library,catalog})=>{
       const first={...game,id:'catalog-first'},second={...game,id:'catalog-second'};
       library.resolve([game]);catalog.resolve([first,second]);await tick();selected('library');
-      assert(hub.state.detail?.id===game.id&&!host.querySelector('.detail').hidden&&host.querySelector('.play-game'),'Library must select its first game and show Play');
+      assert(hub.state.detail?.id===game.id&&!host.querySelector('.detail').hidden&&host.querySelector('.detail-actions').hidden,'Library must select its first game and show only its picture');
       assert(host.querySelector('.game-card.is-selected')?.dataset.gameId===game.id,'First Library card must be visibly selected');
       host.querySelector('[aria-label="store"]').click();selected('store');
       assert(hub.state.detail?.id===first.id&&!host.querySelector('.detail').hidden,'Store must select the first catalog game');
       assert(host.querySelector('.game-card.is-selected')?.dataset.gameId===first.id,'First Store card must be visibly selected');
       host.querySelector('[data-game-id="'+second.id+'"]').click();
-      const media=host.querySelector('.preview-media'),favorite=host.querySelector('.favorite');favorite.focus();
-      await tick();assert(hub.state.detail?.id===second.id&&host.querySelector('.preview-media')===media&&document.activeElement===favorite,'Explicit second-game preview/focus was replaced');
+      const media=host.querySelector('.preview-media'),close=host.querySelector('.detail-close');close.focus();
+      await tick();assert(hub.state.detail?.id===second.id&&host.querySelector('.preview-media')===media&&document.activeElement===close,'Explicit second-game preview/focus was replaced');
       host.querySelector('[aria-label="options"]').click();host.querySelector('[aria-label="store"]').click();
       assert(hub.state.detail?.id===first.id,'Entering Store must default to its first game, not the prior featured cover');
     });
@@ -64,9 +64,9 @@ async function checkStartup(win){
     });
     await fixture(async({host,selected,assert,library,catalog})=>{
       catalog.resolve([game]);await tick();host.querySelector('[aria-label="store"]').click();host.querySelector('.game-card').click();
-      const media=host.querySelector('.preview-media'),favorite=host.querySelector('.favorite');favorite.focus();
+      const media=host.querySelector('.preview-media'),close=host.querySelector('.detail-close');close.focus();
       library.resolve([]);await tick();selected('store');
-      assert(host.querySelector('.preview-media')===media&&document.activeElement===favorite,'Empty discovery interrupted explicit Store preview/focus');
+      assert(host.querySelector('.preview-media')===media&&document.activeElement===close,'Empty discovery interrupted explicit Store preview/focus');
     });
     await fixture(async({host,selected,library,catalog,notify,setEntries})=>{
       host.querySelector('[aria-label="store"]').click();host.querySelector('[aria-label="library"]').click();
@@ -128,9 +128,9 @@ async function checkHub(win,output){
     try{
       hub=HandheldHub.mount(host);hub.show('store');await new Promise(resolve=>setTimeout(resolve,0));
       host.querySelector('.game-card').click();
-      if(host.querySelector('.play-game'))throw Error('Unresolved library must not claim ownership');
+      if(host.querySelector('.game-card.is-owned'))throw Error('Unresolved library must not claim ownership');
       resolveLibrary([game]);await new Promise(resolve=>setTimeout(resolve,0));
-      if(host.querySelector('.play-game')||!host.querySelector('.detail').hidden)throw Error('Delayed library left an owned game open in Store');
+      if(!host.querySelector('.detail').hidden)throw Error('Delayed library left an owned game open in Store');
       if(!host.querySelector('.card-badge svg')||!host.querySelector('.game-card').classList.contains('is-owned'))throw Error('Delayed library did not refresh Store ownership');
     }finally{hub?.dispose();host.remove();HandheldPlatform.createPlatform=original;}
   })()`);
@@ -147,10 +147,10 @@ async function checkHub(win,output){
     const scopedHost=new Proxy(host,{set(target,key,value){return Reflect.set(target,key,value,target);},get(target,key){if(key==='ownerDocument')return owner;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
     try{
       hub=HandheldHub.mount(scopedHost);await new Promise(r=>setTimeout(r,0));host.querySelector('.game-card').focus();
-      const media=host.querySelector('.preview-media'),play=host.querySelector('.play-game');play.focus();
+      const media=host.querySelector('.preview-media');
       entries=[{...entries[0],version:'2',entrypoint:'/games/live-update/new.html'}];notify({'live-update':{phase:'installed',version:'2'}});await new Promise(r=>setTimeout(r,0));
-      if(host.querySelector('.preview-media')!==media||host.querySelector('.play-game')!==play||document.activeElement!==play)throw Error('Live update disrupted preview/focus');
-      play.click();if(location.href!=='/games/live-update/new.html')throw Error('Live update Play used stale entrypoint: '+location.href);
+      if(host.querySelector('.preview-media')!==media||document.activeElement?.dataset.gameId!=='live-update')throw Error('Live update disrupted preview/focus');
+      host.querySelector('.game-card.is-selected').click();if(location.href!=='/games/live-update/new.html')throw Error('Live update Play used stale entrypoint: '+location.href);
     }finally{hub?.dispose();host.remove();if([...listeners.values()].some(set=>set.size))throw Error('Disposed live-update fixture retained window listeners');}
   })()`);
   // Exercise pictorial Quit without closing the verification window.
@@ -178,17 +178,16 @@ async function checkHub(win,output){
   })()`);
   const report=await win.webContents.executeJavaScript(`(async()=>{
     const assert=(ok,message)=>{if(!ok)throw Error(message);};
-    const prefs=HandheldPreferences.preferences,previous=prefs.get(),previousFavorites=localStorage.getItem('handheld:favorites:v1');const passGate=${passGate};
+    const prefs=HandheldPreferences.preferences,previous=prefs.get();const passGate=${passGate};
     try{
       const card=document.querySelector('.game-card');assert(card,'Grid card missing');
-      assert(!document.querySelector('.detail').hidden&&document.querySelector('.play-game'),'Default Library selection must show preview and Play');
+      assert(!document.querySelector('.detail').hidden&&document.querySelector('.detail-actions').hidden,'Default Library selection must show only its preview');
       assert(card.classList.contains('is-selected'),'Default Library card must be visibly selected');
       card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
       assert(!document.querySelector('.detail').hidden,'Hover preview missing');
       const video=document.querySelector('.detail video');assert(video,'Actual trailer missing');
       await new Promise(resolve=>setTimeout(resolve,1500));assert(video.currentTime>0&&!video.error,'Detail trailer is not playing');
-      document.querySelector('.favorite').click();assert(document.querySelector('.favorite').getAttribute('aria-pressed')==='true','Favorite did not toggle');
-      document.querySelector('.detail-close').click();assert(!document.querySelector('.detail').hidden&&document.querySelector('.play-game'),'Back hid Library actions');assert(document.querySelector('.detail video')===video&&document.activeElement===card,'Back replaced trailer or lost shelf focus');card.click();assert(document.querySelector('.favorite').getAttribute('aria-pressed')==='true','Favorite lost on returning to shelf');
+      card.focus();assert(document.querySelector('.detail video')===video,'Returning to the shelf replaced the trailer');
       document.querySelector('[aria-label="store"]').click();assert(document.querySelector('[aria-current]').getAttribute('aria-label')==='store','Store not selected');assert(document.querySelector('.game-card'),'Catalog missing');
       document.querySelector('[aria-label="options"]').click();assert(document.querySelector('.settings-gate')&&!document.querySelector('.adult-entry'),'Settings shown before the adult question');passGate(document);assert(!document.querySelector('.touch-settings,[data-mode]'),'Manual touch options must not exist');
       prefs.set({touchOverlay:'on'});assert(!prefs.showTouchControls({navigator:{maxTouchPoints:0}}),'Legacy on override forced desktop controls');
@@ -199,10 +198,10 @@ async function checkHub(win,output){
       Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Save').click();assert(prefs.get().keyboard.a[0]==='KeyV','Remap not applied');
       document.querySelector('[aria-label="Adult keyboard setup"]').click();Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Reset keys').click();Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Cancel').click();assert(prefs.get().keyboard.a[0]==='KeyV','Cancel applied draft');
       document.querySelector('[aria-label="library"]').click();
-      document.querySelector('.game-card').focus();window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV',bubbles:true}));window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyV',bubbles:true}));assert(document.activeElement.classList.contains('play-game'),'Remapped key did not control library');
-      document.querySelector('.detail-close').click();assert(!document.querySelector('.detail').hidden&&document.querySelector('.play-game'),'Back must keep Library actionable');
-      return {grid:true,hoverPreview:true,favorite:true,store:true,automaticTouch:true,keyboardCapture:true,draftCancel:true,shoulderNavigation:true,quitConfirmation:true};
-    }finally{prefs.set(previous);if(previousFavorites===null)localStorage.removeItem('handheld:favorites:v1');else localStorage.setItem('handheld:favorites:v1',previousFavorites);}
+      document.querySelector('[aria-label="store"]').focus();window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV',bubbles:true}));window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyV',bubbles:true}));assert(document.querySelector('[aria-current]').getAttribute('aria-label')==='store','Remapped key did not control the hub');
+      document.querySelector('[aria-label="library"]').click();assert(!document.querySelector('.detail').hidden,'Library must show its preview');
+      return {grid:true,hoverPreview:true,store:true,automaticTouch:true,keyboardCapture:true,draftCancel:true,shoulderNavigation:true,quitConfirmation:true};
+    }finally{prefs.set(previous);}
   })()`);
   if(output){const fs=require('node:fs/promises'),path=require('node:path');await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'library.png'),(await win.webContents.capturePage()).toPNG());
     const capture=async(name,script)=>{await win.webContents.executeJavaScript(script);await new Promise(resolve=>setTimeout(resolve,500));await fs.writeFile(path.join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());};

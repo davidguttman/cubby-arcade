@@ -1,11 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const Hub=require('../runtime/core/hub.js');
 test('library is the initial view and state tracks explicit selections',()=>{
- const store=new Map(),s=Hub.createState({getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)});
+ const s=Hub.createState();
  assert.equal(s.view,'library');assert.equal(s.detail,null);
  s.show('store');s.select({id:'demo'});assert.equal(s.detail.id,'demo');
- s.favorite('demo');assert.equal(s.isFavorite('demo'),true);
- assert.equal(Hub.createState({getItem:k=>store.get(k)||null}).isFavorite('demo'),true);
  s.show('options');assert.equal(s.detail,null);assert.throws(()=>s.show('unknown'));
 });
 
@@ -121,7 +119,6 @@ test('Library refresh preserves a selection and falls back when it disappears',a
 });
 for(const view of ['library','store'])test(view+' Back preserves actionable selection and returns focus through shelf to tab',async()=>{
  const offers=games.map(game=>({...game,attract:game.id+'.webm',manifest_url:'/manifest'}));
- const control=view==='store'?'.download-game':'.play-game';
  const {host,hub,action}=mountedHub(view==='store'?[]:offers,offers,{install:true});await settle();hub.show(view);
  const card=host.querySelector('[data-game-id="two"]');card.click();
  const media=host.querySelector('.preview-media'),actions=host.querySelector('.detail-actions');
@@ -130,13 +127,13 @@ for(const view of ['library','store'])test(view+' Back preserves actionable sele
   assert.equal(hub.state.view,view);assert.equal(hub.state.detail?.id,'two');
   assert.equal(host.querySelector('.detail').hidden,false);
   assert.equal(host.querySelector('.preview-media'),media);assert.equal(host.querySelector('.detail-actions'),actions);
-  assert.ok(host.querySelector(control));assert.equal(host.querySelector('.is-selected'),card);
+  if(view==='store')assert.ok(host.querySelector('.download-game'));assert.equal(host.querySelector('.is-selected'),card);
   assert.equal(media.pauseCount||0,pauseCount);assert.equal(media.playCount,playCount);
  };
- host.querySelector('.detail-close').click();assertSelection();assert.equal(host.ownerDocument.activeElement,card);
+ if(view==='store')host.querySelector('.detail-close').click();else card.focus();assertSelection();assert.equal(host.ownerDocument.activeElement,card);
  action('back');assertSelection();assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),view);
  action('back');assertSelection();assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),view);
- host.querySelector('.favorite').focus();action('exit');assertSelection();assert.equal(host.ownerDocument.activeElement,card);
+ if(view==='store'){host.querySelector('.download-game').focus();action('exit');assertSelection();}else card.focus();assert.equal(host.ownerDocument.activeElement,card);
  action('exit');assertSelection();assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),view);
 });
 test('uninstalled Store selection keeps its download action after Back',async()=>{
@@ -182,16 +179,25 @@ function devicePreviewClock(){
  function advance(ms){const until=now+ms;for(;;){const due=[...jobs].filter(([,job])=>job.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;const [id,job]=due;jobs.delete(id);now=job.at;job.fn();}now=until;}
  return {jobs,advance,window:{CubbyDeviceProfile:'rg353v',AbortController,fetch:()=>new Promise(()=>{}),setTimeout(fn,delay){const id=++next;jobs.set(id,{fn,delay,at:now+delay});return id;},clearTimeout(id){jobs.delete(id);}},run(){advance(280);}};
 }
-test('selection reuses preview shell, poster and Library actions without stale targets',async()=>{
+test('selection reuses preview shell and poster without stale targets',async()=>{
  const {host,hub}=mountedHub(games,[],{uninstall:true});await settle();
- const stage=host.querySelector('.stage'),close=host.querySelector('.detail-close'),poster=host.querySelector('.preview-media'),actions=host.querySelector('.detail-actions'),star=host.querySelector('.favorite'),play=host.querySelector('.play-game');
+ const stage=host.querySelector('.stage'),close=host.querySelector('.detail-close'),poster=host.querySelector('.preview-media'),actions=host.querySelector('.detail-actions');
  assert.equal(host.querySelector('.uninstall-game'),null,'Library games only play; Uninstall lives in the Store');
  host.querySelector('[data-game-id="two"]').focus();
  assert.equal(host.querySelector('.stage'),stage);assert.equal(host.querySelector('.detail-close'),close);assert.equal(host.querySelector('.preview-media'),poster);assert.equal(poster.src,'two.svg');
- assert.equal(host.querySelector('.detail-actions'),actions);assert.equal(host.querySelector('.favorite'),star);assert.equal(host.querySelector('.play-game'),play);assert.equal(host.querySelector('.uninstall-game'),null);
- star.click();assert.equal(hub.state.isFavorite('two'),true);assert.equal(hub.state.isFavorite('one'),false);
- play.click();assert.equal(host.ownerDocument.defaultView.location.href,'/two');
- host.querySelector('[data-game-id="one"]').focus();assert.equal(star.getAttribute('aria-pressed'),'false');star.click();assert.equal(hub.state.isFavorite('one'),true);
+ assert.equal(host.querySelector('.detail-actions'),actions);assert.equal(host.querySelector('.uninstall-game'),null);
+ host.querySelector('.is-selected').click();assert.equal(host.ownerDocument.defaultView.location.href,'/two');
+});
+test('the Library is only the picture and the shelf: no star, Play, Back or tokens, and nothing to land on between',async()=>{
+ const {host,hub,action}=mountedHub(games,offers.map(g=>({...g,id:'offer-'+g.id})),{install:true,uninstall:true});await settle();
+ const doc=host.ownerDocument,card=host.querySelector('.is-selected');card.focus();
+ assert.equal(host.querySelector('.detail').hidden,false);assert.ok(host.querySelector('.detail').classList.contains('is-plain'));
+ assert.equal(host.querySelector('.detail-actions').hidden,true);assert.equal(host.querySelector('.detail-close').hidden,true);
+ for(const gone of ['.favorite','.play-game','.token-budget'])assert.equal(host.querySelector(gone),null,gone);
+ action('up');assert.equal(doc.activeElement.getAttribute('aria-label'),'library');action('down');assert.equal(doc.activeElement,card);
+ hub.show('store');assert.ok(!host.querySelector('.detail').classList.contains('is-plain'));assert.equal(host.querySelector('.detail-actions').hidden,false);assert.equal(host.querySelector('.detail-close').hidden,false);
+ assert.ok(host.querySelector('.download-game'));assert.equal(host.querySelector('.favorite'),null);
+ hub.show('library');assert.equal(host.querySelector('.detail-actions').hidden,true);hub.dispose();
 });
 test('device reuses its poster across video and image selections while retiring each video',async()=>{
  const clock=devicePreviewClock(),entries=[{...games[0],attract:'one.webm'},games[1],{id:'three',artwork:'three.svg',entrypoint:'/three',attract:'three.webm'}];
@@ -232,7 +238,7 @@ for(const view of ['library','store'])test('device '+view+' selects immediately 
  const clock=devicePreviewClock(),offers=games.map(game=>({...game,attract:game.id+'.webm',manifest_url:'/manifest'}));
  const {host,hub,work}=mountedHub(view==='library'?offers:[],offers,{install:true}, {},clock.window);await settle();
  assert.equal(host.querySelector('video'),null);assert.equal(work.videoCreates,0);
- assert.ok(host.querySelector(view==='library'?'.play-game':'.download-game'));assert.ok(!host.querySelector(view==='library'?'.play-game':'.download-game').disabled);
+ if(view==='store')assert.ok(!host.querySelector('.download-game').disabled);
  host.querySelector('[data-game-id="two"]').focus();
  assert.equal(hub.state.detail.id,'two');assert.equal(host.querySelector('.preview-poster').src,'two.svg');
  assert.equal(host.querySelector('video'),null);assert.equal(work.videoCreates,0);clock.run();
@@ -265,13 +271,13 @@ test('leaving device discovery cancels an unloaded trailer and desktop remains i
 });
 test('launching a device game before settling never constructs its trailer',async()=>{
  const clock=devicePreviewClock(),{host,hub,work}=mountedHub([{...games[0],attract:'one.webm'}],[],{},{},clock.window);await settle();
- host.querySelector('.play-game').click();assert.equal(host.ownerDocument.defaultView.location.href,'/one');clock.run();
+ host.querySelector('.is-selected').click();assert.equal(host.ownerDocument.defaultView.location.href,'/one');clock.run();
  assert.equal(work.videoCreates,0);assert.equal(host.querySelector('video'),null);hub.dispose();
 });
-test('failed token launch resumes the selected device trailer only after settling',async()=>{
+test('failed launch resumes the selected device trailer only after settling',async()=>{
  const clock=devicePreviewClock();let rejectLaunch;
- const {host,hub,work}=mountedHub([{...games[0],attract:'one.webm'}],[],{tokens:true},{account:async()=>({available:true,balance:2}),launch:()=>new Promise((resolve,reject)=>{rejectLaunch=reject;})},clock.window);await settle();
- host.querySelector('.play-game').click();clock.run();assert.equal(work.videoCreates,0);
+ const {host,hub,work}=mountedHub([{...games[0],attract:'one.webm'}],[],{},{launch:()=>new Promise((resolve,reject)=>{rejectLaunch=reject;})},clock.window);await settle();
+ host.querySelector('.is-selected').click();clock.run();assert.equal(work.videoCreates,0);
  rejectLaunch(Error('offline'));await settle();clock.advance(279);assert.equal(work.videoCreates,0);clock.advance(1);assert.equal(work.videoCreates,1);hub.dispose();
 });
 test('discarding a started preview releases its source when switching views and disposing',async()=>{
@@ -377,13 +383,11 @@ test('updated device artwork reaches circular copies and their pointer/click con
  const shelf=host.querySelector('.shelf'),scroll=shelf.scrollLeft;second.dispatchEvent({type:'pointermove',pointerType:'mouse'});assert.equal(hub.state.detail.id,'game-1');assert.equal(shelf.scrollLeft,scroll,'hover does not recenter native scrolling');
  assert.equal(host.querySelector('.preview-media').src,'hero.jpg');second.click();assert.equal(host.ownerDocument.activeElement,host.querySelectorAll('.game-card')[1]);hub.dispose();
 });
-test('favorites and ownership update circular copies without replacing unrelated contents',async()=>{
+test('ownership updates circular copies without replacing unrelated contents',async()=>{
  const {host,hub,action,refresh,entries}=loopShelf(8,[]);await settle();
  const cards=host.querySelectorAll('.game-card'),copies=host.querySelectorAll('.shelf-copy'),unrelated=copies.find(copy=>copy.dataset.gameId==='game-2').querySelector('img');
- host.querySelector('.favorite').click();
- for(const copy of copies.filter(copy=>copy.dataset.gameId==='game-0'))assert.equal(copy.querySelector('.card-badge').dataset.kind,'favorite');
- assert.equal(copies.find(copy=>copy.dataset.gameId==='game-2').querySelector('img'),unrelated);
  cards[1].focus();refresh([entries[0]]);await settle();
+ assert.equal(copies.find(copy=>copy.dataset.gameId==='game-2').querySelector('img'),unrelated);
  for(const copy of host.querySelectorAll('.shelf-copy').filter(copy=>copy.dataset.gameId==='game-0')){assert.ok(copy.classList.contains('is-owned'));assert.equal(copy.querySelector('.card-badge').dataset.kind,'installed');assert.equal(copy.getAttribute('aria-hidden'),'true');}
  assert.equal(cards[0].getAttribute('aria-label'),'In library');assert.equal(hub.state.detail.id,'game-1');action('left');assert.equal(hub.state.detail.id,'game-0','an owned Store game stays selectable for its Uninstall');hub.dispose();
 });
@@ -393,7 +397,7 @@ for(const view of ['library','store'])for(const control of ['click','confirm','p
  let installed;const {host,hub,action}=mountedHub(games,offers.map(g=>({...g,id:'offer-'+g.id})),{install:true},{install:async id=>{installed=id;}});await settle();
  const tab=host.querySelectorAll('.view-tab').find(t=>t.getAttribute('aria-label')===view);tab.focus();
  if(control==='click')tab.click();else action(control);
- const primary=host.querySelector(view==='library'?'.play-game':'.download-game');
+ const primary=host.querySelector('.download-game');
  assert.equal(host.ownerDocument.activeElement,host.querySelector('.is-selected'));
  // Library plays on one press of A; the Store still asks for a second press to download.
  if(view==='store'){action('confirm');assert.equal(host.ownerDocument.activeElement,primary);}
@@ -489,12 +493,6 @@ test('hosts without power control show no power tile',async()=>{
  const {host,hub}=mountedHub(games,[],{},{settings:[{icon:'trash',label:'Game saves',href:'#adult-saves'}]});await settle();hub.show('options');passGate(host);
  assert.equal(host.querySelector('.power-menu'),null);
 });
-test('tab activation never focuses a disabled Play action',async()=>{
- const {host}=mountedHub(games,[],{tokens:true},{account:async()=>({available:true,balance:0})});await settle();
- const tab=host.querySelectorAll('.view-tab')[0];tab.focus();tab.click();
- assert.equal(host.querySelector('.play-game').disabled,true);
- assert.equal(host.ownerDocument.activeElement,host.querySelector('.is-selected'));
-});
 test('activating a loading tab transfers focus only if the user stayed on that tab',async()=>{
  for(const moveAway of [false,true]){
   let resolve;const {host}=mountedHub(games,new Promise(r=>{resolve=r;}),{install:true});await settle();
@@ -510,20 +508,21 @@ test('empty, failed and all-owned tab activation keeps a usable tab focused',asy
  }
 });
 test('Store shows Library games checked and dimmed after its offers, carrying only Uninstall',async()=>{
- const {host,hub}=mountedHub([games[0]],[games[0],games[1]],{install:true,uninstall:true});await settle();
- hub.show('library');host.querySelector('.favorite').click();hub.show('store');
+ const {host,hub,action}=mountedHub([games[0]],[games[0],games[1]],{install:true,uninstall:true});await settle();
+ hub.show('store');
  assert.deepEqual(shelfIds(host),['two','one']);assert.equal(hub.state.detail.id,'two');
  const owned=host.querySelector('[data-game-id="one"]'),offer=host.querySelector('[data-game-id="two"]');
  assert.equal(owned.disabled,false);assert.ok(owned.classList.contains('is-owned'));assert.equal(owned.getAttribute('aria-label'),'In library');
  assert.equal(owned.querySelector('.card-badge').dataset.kind,'installed');
  assert.equal(offer.disabled,false);assert.ok(!offer.classList.contains('is-owned'));
  owned.focus();assert.equal(hub.state.detail.id,'one');assert.ok(host.querySelector('.detail').classList.contains('is-owned'));
- assert.equal(host.querySelector('.play-game'),null);assert.equal(host.querySelector('.download-game'),null);
+ assert.equal(host.querySelector('.download-game'),null);
+ action('up');assert.equal(host.ownerDocument.activeElement,host.querySelector('.uninstall-game'),'Up from an owned game must reach Uninstall, not skip to the tabs');
  host.querySelector('.uninstall-game').click();assert.equal(host.querySelector('.uninstall-picture img').src,'one.svg');host.querySelector('.cancel-uninstall').click();
  assert.equal(host.ownerDocument.activeElement,host.querySelector('.uninstall-game'));
  offer.focus();assert.ok(!host.querySelector('.detail').classList.contains('is-owned'));assert.equal(host.querySelector('.uninstall-game'),null);
  hub.show('library');const card=host.querySelector('[data-game-id="one"]');
- assert.equal(card.disabled,false);assert.equal(card.querySelector('.card-badge').dataset.kind,'favorite');
+ assert.equal(card.disabled,false);assert.equal(card.querySelector('.card-badge').dataset.kind,'');
 });
 test('Store with every game owned rests on its tab until an adult goes down to Uninstall',async()=>{
  const {host,hub,action}=mountedHub(games,games,{install:true,uninstall:true});await settle();
@@ -531,9 +530,9 @@ test('Store with every game owned rests on its tab until an adult goes down to U
  assert.equal(doc.activeElement,tab);
  assert.equal(hub.state.detail,null);assert.equal(host.querySelector('.detail').hidden,true);
  assert.ok(host.querySelector('.view-body').classList.contains('all-owned'));
- for(const name of ['.play-game','.uninstall-game','.favorite','.download-game'])assert.equal(host.querySelector(name),null);
- action('down');assert.ok(doc.activeElement.classList.contains('game-card'));assert.ok(host.querySelector('.uninstall-game'));assert.equal(host.querySelector('.play-game'),null);
- hub.show('library');assert.ok(!host.querySelector('.view-body').classList.contains('all-owned'));assert.ok(host.querySelector('.play-game'));
+ for(const name of ['.uninstall-game','.download-game'])assert.equal(host.querySelector(name),null);
+ action('down');assert.ok(doc.activeElement.classList.contains('game-card'));assert.ok(host.querySelector('.uninstall-game'));
+ hub.show('library');assert.ok(!host.querySelector('.view-body').classList.contains('all-owned'));assert.ok(host.querySelector('.is-selected'));
 });
 test('finished Store download hands off to Library game row',async()=>{
  const {host,hub,refresh}=mountedHub([],offers,{install:true});await settle();
@@ -655,17 +654,17 @@ for(const library of [games,[]])test('initial discovery focuses the enabled bott
 test('launch and fresh hub return restore the launched game on the bottom row',async()=>{
  const values=new Map(),sessionStorage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
  const first=mountedHub(games,[],{},{},{sessionStorage});await settle();
- first.host.querySelector('[data-game-id="two"]').focus();first.host.querySelector('.play-game').click();
+ first.host.querySelector('[data-game-id="two"]').focus();first.host.querySelector('.is-selected').click();
  assert.equal(first.host.ownerDocument.defaultView.location.href,'/two');first.hub.dispose();
  const second=mountedHub(games,[],{},{},{sessionStorage});await settle();
  assert.equal(second.hub.state.detail.id,'two');assert.equal(second.host.ownerDocument.activeElement,second.host.querySelector('[data-game-id="two"]'));
 });
 test('same-document native launch settles on the shelf without stealing later deliberate focus',async()=>{
  for(const moveAway of [false,true]){
-  let complete;const {host}=mountedHub(games,[],{tokens:true},{account:async()=>({available:true,balance:2}),launch:()=>new Promise(resolve=>{complete=resolve;})});await settle();
-  const play=host.querySelector('.play-game');play.focus();play.click();
-  if(moveAway)host.querySelector('.favorite').focus();complete();await settle();
-  assert.equal(host.ownerDocument.activeElement,host.querySelector(moveAway?'.favorite':'.is-selected'));
+  let complete;const {host}=mountedHub(games,[],{},{launch:()=>new Promise(resolve=>{complete=resolve;})});await settle();
+  const card=host.querySelector('.is-selected'),tab=host.querySelectorAll('.view-tab')[1];card.focus();card.click();
+  if(moveAway)tab.focus();complete();await settle();
+  assert.equal(host.ownerDocument.activeElement,moveAway?tab:card);
  }
 });
 test('initial discovery does not steal deliberate focus while loading',async()=>{
@@ -750,7 +749,7 @@ test('a hub prepared while hidden focuses its Library card when the host activat
  let focus;const {host}=mountedHub(games,[],{},{},{addEventListener:(name,listener)=>{if(name==='focus')focus=listener;}});await settle();const doc=host.ownerDocument;doc.body={};doc.activeElement=doc.body;focus();assert.equal(doc.activeElement,host.querySelector('.is-selected'));
 });
 test('failed starter leaves existing installed games usable and exposes a retry',async()=>{
- const {host,hub}=mountedHub(games,[],{install:true},{install:async()=>{throw Error('offline');}},{HandheldPlatformOptions:{starterGame:'line-cutter'},localStorage:{getItem:()=>null,setItem(){}}});await settle();assert.equal(hub.state.detail.id,'one');assert.ok(host.querySelector('.play-game'));assert.ok(host.querySelector('.retry-starter'));
+ const {host,hub}=mountedHub(games,[],{install:true},{install:async()=>{throw Error('offline');}},{HandheldPlatformOptions:{starterGame:'line-cutter'},localStorage:{getItem:()=>null,setItem(){}}});await settle();assert.equal(hub.state.detail.id,'one');assert.ok(host.querySelector('.is-selected'));assert.ok(host.querySelector('.retry-starter'));
 });
 test('host activation retries an unfocused hidden-prepared hub after the visible frame',async()=>{
  let focus,afterFrame;const {host}=mountedHub(games,[],{},{},{addEventListener:(name,listener)=>{if(name==='focus')focus=listener;},requestAnimationFrame:fn=>afterFrame=fn});await settle();const doc=host.ownerDocument,card=host.querySelector('.is-selected');doc.body={};doc.activeElement=doc.body;const original=card.focus;card.focus=()=>{};focus();card.focus=original;assert.equal(doc.activeElement,doc.body);assert.equal(typeof afterFrame,'function');afterFrame();assert.equal(doc.activeElement,card);
@@ -813,12 +812,12 @@ test('startup resumes the last player; the picture opens switching and Back keep
  assert.equal(picker(restarted.host).hidden,true);assert.equal(restarted.host.querySelector('.player-button').dataset.avatar,'frog');
  restarted.hub.dispose();
 });
-test('a resumed player supplies favorites, feeds and the host identity before launch',async()=>{
+test('a resumed player supplies feeds and the host identity before launch',async()=>{
  const order=[];
- const {host,hub}=playersHub({list:three,active:'p_fixture1',entries:[['handheld:favorites:v1','["one"]'],['cubby:profile:p_fixture1:handheld:favorites:v1','["two"]']],
+ const {host,hub}=playersHub({list:three,active:'p_fixture1',
   overrides:{setFeedProfile:id=>order.push('feed '+id),useProfile:async id=>order.push('use '+id),launch:async id=>order.push('launch '+id)}});await settle();
- assert.equal(picker(host).hidden,true);assert.equal(hub.state.isFavorite('two'),true);assert.equal(hub.state.isFavorite('one'),false);
- assert.deepEqual(order,['feed p_fixture1']);host.querySelector('.play-game').click();await settle();
+ assert.equal(picker(host).hidden,true);
+ assert.deepEqual(order,['feed p_fixture1']);host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(order,['feed p_fixture1','use p_fixture1','launch one']);hub.dispose();
 });
 test('a missing remembered player falls back to the first player without a startup picker',async()=>{
@@ -833,18 +832,16 @@ test('coming back to the hub keeps the player; the picture reopens the picker an
  assert.equal(host.ownerDocument.activeElement.dataset.profile,'p_fixture2');
  action('back');assert.equal(picker(host).hidden,true);assert.equal(hub.state.view,'library');
 });
-test('switching player switches favorites, and a game launches only once the host plays as that player',async()=>{
+test('after switching player a game launches only once the host plays as that player',async()=>{
  const order=[];
- const {host,hub}=playersHub({list:three,pin:Profiles.FIRST,capabilities:{tokens:true},entries:[['handheld:favorites:v1','["one"]'],['cubby:profile:p_fixture1:handheld:favorites:v1','["two"]']],
-  overrides:{account:async()=>({available:true,balance:5}),useProfile:async id=>order.push('use '+id),launch:async id=>order.push('launch '+id)}});await settle();
- assert.equal(hub.state.isFavorite('one'),true);assert.equal(hub.state.isFavorite('two'),false);
+ const {host,hub}=playersHub({list:three,pin:Profiles.FIRST,
+  overrides:{useProfile:async id=>order.push('use '+id),launch:async id=>order.push('launch '+id)}});await settle();
  host.querySelector('.player-button').click();host.querySelectorAll('.picker-face')[1].click();await settle();
- assert.equal(hub.state.isFavorite('one'),false);assert.equal(hub.state.isFavorite('two'),true);
- order.length=0;host.querySelector('.play-game').click();await settle();assert.deepEqual(order,['use p_fixture1','launch one']);
+ order.length=0;host.querySelector('.is-selected').click();await settle();assert.deepEqual(order,['use p_fixture1','launch one']);
 });
 test('a host that cannot switch player does not start the game',async()=>{
  const launched=[];const {host}=playersHub({list:three,pin:Profiles.FIRST,windowOverrides:{location:{}},overrides:{useProfile:async()=>{throw Error('ipc');}}});await settle();
- const location=host.ownerDocument.defaultView.location;host.querySelector('.play-game').click();await settle();assert.equal(location.href,undefined);
+ const location=host.ownerDocument.defaultView.location;host.querySelector('.is-selected').click();await settle();assert.equal(location.href,undefined);
 });
 test('with players, the adult save page asks whose saves and resets only that player’s',async()=>{
  const {host,hub,calls,action}=playersHub({list:three,pin:Profiles.FIRST});await settle();hub.show('options');passGate(host);
@@ -902,7 +899,7 @@ test('a fresh Cubby is one player, Cubby, wearing the logo in the logo’s place
  assert.equal(picker(host).hidden,true,'One player goes straight to the hub');
  const chip=host.querySelector('.player-button');assert.equal(chip.hidden,false);assert.equal(chip.dataset.avatar,'cubby');assert.equal(host.querySelector('.player-label').textContent,'Cubby');
  assert.ok(host.querySelector('.brand').classList.contains('has-player'),'The chip takes the logo’s spot');
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.equal(localStorage.length,0,'Playing as Cubby never writes player storage');assert.equal(sessionStorage.getItem(Profiles.PIN_KEY),Profiles.FIRST);
 });
 test('a child’s first + names Cubby in place, with no adult question; ✕ changes nothing',async()=>{
@@ -1120,7 +1117,7 @@ test('starter progress keeps its loading animation mounted through events and ca
  }
  await hub.refreshCatalog();assert.equal(host.querySelector('.shelf-status'),loading,'catalog completion must not restart the same loading animation');
  onInstall({'line-cutter':{phase:'verifying'}});assert.equal(host.querySelector('.shelf-status'),loading);assert.equal(progress.getAttribute('value'),null);
- finish();await settle();assert.equal(host.querySelector('.shelf-status'),null);assert.ok(host.querySelector('.play-game'));hub.dispose();
+ finish();await settle();assert.equal(host.querySelector('.shelf-status'),null);assert.ok(host.querySelector('.is-selected'));hub.dispose();
 });
 function starterPackHub({present=[],marked=[],fail=null}={}){
  const values=new Map(marked.map(id=>['cubby:starter:v1:'+id,'1'])),calls=[];let installed=present.map(id=>({id,artwork:'/cover',entrypoint:'/'+id})),failed=false;
@@ -1147,7 +1144,7 @@ test('starter pack adds games to an existing profile without reinstalling a pres
  const e=starterPackHub({present:['line-cutter'],marked:['fox-barrister']});await settle();assert.deepEqual(e.calls,['owl-the-way-home','spell-castle']);assert.deepEqual(e.ids(),['line-cutter','owl-the-way-home','spell-castle']);
 });
 test('starter pack continues after partial failure; retry skips prepared games and preserves selection',async()=>{
- const e=starterPackHub({fail:'fox-barrister'});await settle();assert.deepEqual(e.calls,starterPack);assert.deepEqual(e.ids(),['line-cutter','owl-the-way-home','spell-castle']);assert.ok(e.host.querySelector('.play-game'));assert.ok(e.host.querySelector('.retry-starter'));assert.equal(e.values.has('cubby:starter:v1:fox-barrister'),false);
+ const e=starterPackHub({fail:'fox-barrister'});await settle();assert.deepEqual(e.calls,starterPack);assert.deepEqual(e.ids(),['line-cutter','owl-the-way-home','spell-castle']);assert.ok(e.host.querySelector('.is-selected'));assert.ok(e.host.querySelector('.retry-starter'));assert.equal(e.values.has('cubby:starter:v1:fox-barrister'),false);
  e.host.querySelector('[data-game-id="owl-the-way-home"]').focus();e.host.querySelector('.retry-starter').click();await settle();assert.deepEqual(e.calls,[...starterPack,'fox-barrister']);assert.equal(e.hub.state.detail.id,'owl-the-way-home');assert.equal(e.host.querySelector('.retry-starter'),null);
 });
 test('starter pack progress after a failure cannot expose or start an overlapping retry',async()=>{
@@ -1192,13 +1189,13 @@ test('starter pack resumes serially for the current player after switching durin
  host.querySelector('.player-button').click();host.querySelectorAll('.picker-face')[2].click();await settle();
  assert.equal(host.querySelector('.player-button').dataset.avatar,'frog');assert.deepEqual(installs,starterPack.slice(0,3));
  finishOwl();await settle();assert.deepEqual(installs,starterPack);assert.deepEqual(installed.map(game=>game.id),starterPack);
- assert.equal(host.querySelectorAll('.game-card').length,4);assert.ok(host.querySelector('.play-game'));assert.equal(host.querySelector('.retry-starter'),null);
+ assert.equal(host.querySelectorAll('.game-card').length,4);assert.ok(host.querySelector('.is-selected'));assert.equal(host.querySelector('.retry-starter'),null);
  for(const id of starterPack)assert.equal(localStorage.getItem('cubby:starter:v1:'+id),'1');hub.dispose();
 });
 
-test('tokenless native launch uses the bridge without token UI or account calls',async()=>{
- let launched=0,accounts=0;const {host}=mountedHub(games,[],{tokens:false},{launch:async()=>{if(++launched===1)throw Error('temporary launch failure');},account:async()=>{accounts++;throw Error('must not read account');}});await settle();
- assert(host.querySelector('.token-budget').hidden);const play=host.querySelector('.play-game');assert(!play.disabled);assert.equal(play.getAttribute('aria-label'),'Play game');play.click();play.click();await settle();assert.equal(launched,1);play.click();await settle();assert.equal(launched,2);assert.equal(accounts,0);assert.equal(host.ownerDocument.defaultView.location.href,undefined);
+test('native launch uses the bridge, once per press, and never asks for an account',async()=>{
+ let launched=0,accounts=0;const {host}=mountedHub(games,[],{},{launch:async()=>{if(++launched===1)throw Error('temporary launch failure');},account:async()=>{accounts++;throw Error('must not read account');}});await settle();
+ const play=host.querySelector('.is-selected');play.click();play.click();await settle();assert.equal(launched,1);play.click();await settle();assert.equal(launched,2);assert.equal(accounts,0);assert.equal(host.ownerDocument.defaultView.location.href,undefined);
 });
 
 test('a paired phone is told this Store and can have a game from it installed, and nothing else',async()=>{
@@ -1322,17 +1319,17 @@ test('handheld launch splash reuses a loaded /media/ cover without canvas encodi
   return origCreate(tag);
  };
  // 1. Before /media/a1 finishes loading, immediate launch falls back to guaranteed local package cover with zero canvas work.
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(launched.pop(),['owl','/games/owl/cover.png']);
  assert.equal(canvases,0);
  // 2. Once /media/a1 loads on stage, launch hands /media/a1 directly to #cubby-splash with zero canvas encoding.
  poster.dispatchEvent({type:'load'});
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(launched.pop(),['owl','/media/a1']);
  assert.equal(canvases,0);
  // 3. Selecting a game whose /media/a2 misses offline: within the 160ms artTimer hold (before fallback loads), fall back to /games/trail/cover.png.
  host.querySelector('[data-game-id="trail"]').focus();
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
  assert.equal(canvases,0);
  // 4. After /media/a2 errors and /games/trail/cover.png finishes decoding on stage, encode a compact 480x320 JPEG data URL
@@ -1340,14 +1337,14 @@ test('handheld launch splash reuses a loaded /media/ cover without canvas encodi
  poster.dispatchEvent({type:'error'});assert.equal(poster.src,'/games/trail/cover.png');
  poster.complete=true;poster.naturalWidth=1536;poster.naturalHeight=1024;
  poster.dispatchEvent({type:'load'});
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(launched.pop(),['trail','data:image/jpeg;q=0.82;w=480x320;base64,AA==']);
  assert.equal(canvases,1);
  // 5. If canvas encoding is unavailable or fails (e.g. tainted external URL), fall back cleanly to local /games/ cover.
  poster.src='https://cdn.example/trail.jpg';
  host.ownerDocument.createElement=tag=>{if(String(tag).toLowerCase()==='canvas')throw Error('tainted');return origCreate(tag);};
  poster.dispatchEvent({type:'load'});
- host.querySelector('.play-game').click();await settle();
+ host.querySelector('.is-selected').click();await settle();
  assert.deepEqual(launched.pop(),['trail','/games/trail/cover.png']);
  hub.dispose();
 });

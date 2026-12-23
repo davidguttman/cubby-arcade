@@ -342,7 +342,7 @@ first asks whose saves, and deletes only that player's.
 
 ## Players
 
-Each player has their own name, game saves and favorites. A fresh Cubby has one
+Each player has their own name and game saves. A fresh Cubby has one
 player, Cubby, wearing the Cubby house in the logo's spot on the hub. Pressing
 that chip opens the picker: every player's face and name, and a + while an
 animal is free. A child's + picks an animal and types a name (✓ stays dim until
@@ -350,7 +350,7 @@ the name is valid; a taken or bad name shakes red). The first + turns Cubby into
 that child in place, same saves; later ones add a player and switch to them.
 With two or more players Cubby starts on the picker; with one it goes straight
 to the hub. Behind the gear tab's adult check, the people tile renames,
-re-pictures or removes players (removing deletes their saves and favorites;
+re-pictures or removes players (removing deletes their saves;
 removing the last one returns a fresh Cubby). Names are trimmed, up to 12
 letters, and unique; on the handheld, and in a child's +, they are typed on
 Cubby's one on-screen keyboard (`runtime/core/keyboard.js`, also the Wi-Fi
@@ -689,9 +689,10 @@ installation themselves are free.
 
 The shared hub starts on a **cover grid**, not a detail screen. Pointer hover,
 keyboard/controller focus, or tapping a cover opens the actual packaged trailer,
-a persistent favorite star, and a play control. In the Library one press of A (or
+and in the Store a download or uninstall control. The Library shows only the
+picture and the shelf. There one press of A (or
 one tap) on a cover plays it; Up leaves the shelf for the top row (player, Library,
-shopping bag, gear). Favorites are a binary preference, not a rating. The library,
+shopping bag, gear). The library,
 shopping-bag discovery tab, and gear options tab use pictures only, and the top row
 is the only way between them: shoulders and Select never switch views. Library
 games are uninstalled from the Store, where they stay checked and dimmed but selectable.
@@ -714,7 +715,7 @@ physical keys for all nine logical controls, rejects duplicate bindings, and has
 explicit Save, Cancel, Reset keys, and Cancel capture actions. Draft edits never
 change live controls until saved. Adult text is confined to that dialog.
 
-`--smoke` also exercises the actual rendered hub (grid/hover/favorites,
+`--smoke` also exercises the actual rendered hub (grid/hover,
 discovery/options, key capture and draft cancellation). It briefly shows and
 focuses its window because key capture intentionally cannot run in a hidden,
 unfocused window.
@@ -856,7 +857,8 @@ Install a newly built desktop executable to remove the native token requirement;
 a cloud hub refresh alone cannot change an older executable's native budget.
 Existing `account.json` files are ignored and left untouched, including empty or
 corrupt accounts. No profile reset, balance migration, or token refill is needed.
-Browser and handheld behavior is unchanged.
+The shared hub no longer knows about tokens at all, so an executable that old can
+still refuse a launch but the hub cannot show or refill its budget.
 
 Run native launcher tests with `node --test tests/desktop_launch.cjs`. The isolated
 `--free-play-smoke` mode uses the checked-in historical Line Cutter ZIP through

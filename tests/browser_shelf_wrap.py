@@ -68,13 +68,9 @@ async def exercise(cdp, screenshots):
                     assert await original.evaluate('(el)=>el===document.activeElement')
                     await copy.dispatch_event('click')
                     assert await page.locator('.game-card.is-selected').get_attribute('data-game-id') == game_id, 'copy click must reselect its already-focused original'
-                    # Favorites update the authoritative card and both visual copies.
+                    # The card's badge is on the authoritative card and both visual copies.
                     badges = page.locator(f'[data-game-id="{game_id}"] .card-badge')
                     assert await badges.count() == 3
-                    for expected in ('favorite', ''):
-                        await page.locator('.favorite').click()
-                        kinds = await badges.evaluate_all('(badges)=>badges.map(badge=>badge.dataset.kind)')
-                        assert kinds == [expected] * 3, f'favorite badge must sync on original and copies: {kinds}'
                     await page.wait_for_timeout(250)
                     screenshots.mkdir(parents=True, exist_ok=True)
                     await page.screenshot(path=str(screenshots / f'wrap-{view}-{width}x{height}.png'))

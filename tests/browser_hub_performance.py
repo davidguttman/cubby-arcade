@@ -51,7 +51,7 @@ async def inspect(page):
         cards:[...shelf.children].map((el,i)=>({...style(el),label:el.className+' '+i,
           copy:el.classList.contains('shelf-copy'),
           selected:el.matches('.is-selected,.is-copy-selected,:focus,:focus-visible')})),
-        decorations:[...document.querySelectorAll('.detail .stage,.detail-actions,.play-game svg,.brand-face circle,.rest-hint svg,.shelf-status.empty svg,.shelf-status.error svg')]
+        decorations:[...document.querySelectorAll('.detail .stage,.detail-actions,.brand-face circle,.rest-hint svg,.shelf-status.empty svg,.shelf-status.error svg')]
           .map(el=>({...style(el),label:el.className.baseVal||el.className||el.tagName}))};
     }''')
 
@@ -72,8 +72,9 @@ async def exercise(executable=None, verify_guards=False):
                     await page.locator('.game-card').nth(index).focus()
                     check(await inspect(page))
                 # Focus can select an original independently of the controller's selected class.
-                await page.locator('.play-game,.download-game,.not-installed').first.focus()
-                check(await inspect(page))
+                if view == 'store':
+                    await page.locator('.download-game,.not-installed').first.focus()
+                    check(await inspect(page))
                 print(f'{view}: original/copy gold rings, idle shadows, transitions, backdrop and decorations passed')
             if verify_guards:
                 regressions = {

@@ -230,7 +230,7 @@
       settings: options.settings || [],
       // Native saves need a host that knows which player is playing.
       capabilities: Object.freeze({saves:!!storage || nativeSaves, profiles:!!Profiles && !!storage && (!nativeSaves || typeof native.useProfile === 'function' && typeof native.removeProfile === 'function'), fullscreen:!!(doc && doc.documentElement && doc.documentElement.requestFullscreen),
-        tokens:typeof native.account==='function'&&typeof native.launch==='function', quit:typeof native.quit === 'function', power:typeof native.power === 'function', install:typeof native.install === 'function', uninstall:typeof native.uninstall === 'function', volume:typeof native.setVolume === 'function', sleep:typeof native.sleep === 'function'}),
+        quit:typeof native.quit === 'function', power:typeof native.power === 'function', install:typeof native.install === 'function', uninstall:typeof native.uninstall === 'function', volume:typeof native.setVolume === 'function', sleep:typeof native.sleep === 'function'}),
       saves,
       library,
       // Physical inventory, before per-player feed visibility. Used by the paired companion.
@@ -276,10 +276,7 @@
         if (!doc || !doc.documentElement || !doc.documentElement.requestFullscreen) return false;
         await doc.documentElement.requestFullscreen(); return true;
       },
-      account:native.account&&native.account.bind(native),
       launch:native.launch&&native.launch.bind(native),
-      refillTokens:native.refillTokens&&native.refillTokens.bind(native),
-      onAccountState:native.onAccountState&&native.onAccountState.bind(native),
       quit: typeof native.quit === 'function' ? native.quit.bind(native) : undefined,
       power: typeof native.power === 'function' ? native.power.bind(native) : undefined,
       install: native.install && install,

@@ -20,7 +20,7 @@ async def main():
   await page.get_by_role('button',name='store',exact=True).click()
   await page.locator('[data-game-id="trail-mix"]').click()
   await page.get_by_role('button',name='Download game',exact=True).click()
-  await page.wait_for_selector('.play-game',timeout=120000)
+  await page.wait_for_selector('.detail.is-plain:not([hidden])',timeout=120000)
   # A synthetic quota failure exercises rollback using real IDB and caches.
   assert await page.evaluate("""async()=>{
    const bridge=HandheldPlatformOptions.bridge,before=JSON.stringify(await bridge.library()),original=caches.open.bind(caches);
