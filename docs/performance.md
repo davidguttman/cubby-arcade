@@ -103,6 +103,18 @@ RG353V, not physical button-to-pixel instrumentation:
   zero disk mutation during trials, all 99 `current` signed release entries,
   durable `localStorage` SHA-256, `ondemand`/`simple_ondemand` governors,
   read-only `/flash`, zero coredumps, and `/tmp` cleanup verified.
+- `san/simpler-hub` (`6149812` vs exact `3d87e8b`, 0.71.1; Library without star, Play and Back):
+  16 counterbalanced runs (8 A + 8 B in two `ABBABAAB` batches, 768 selections) on a
+  physical RG353V, same 7-game Library, cached Store and media, starting at
+  42.5–56.11°C. Library >50ms stalls fell **4.85/s → 1.49/s** median with no
+  overlap between variants; frame interval p95 57ms → 44ms. Library handler median
+  (15ms), input-to-rAF median (18ms → 17ms) and worst frame (median 125.0ms → 118.0ms,
+  max 145ms → 136ms) did not materially change. Store stalls did not improve
+  (9.32/s → 9.43/s). Startup 5.78s → 5.68s; Trail Mix splash removal 3687.0ms → 3843.0ms,
+  within noise (launch cover decode was late in 2 of 8 A runs and 3 of 8 B runs).
+  No Library media errors or burst `<video>` allocations. The normal launcher, release files and
+  durable `localStorage` were verified unchanged afterwards; the only file touched
+  during trials was SQLite's `-shm` index.
 
 Functional guards do **not** prove frame rate, latency, decoder support or thermal
 behavior. For changes to selection work, media lifecycle/sizing, shelf effects or
