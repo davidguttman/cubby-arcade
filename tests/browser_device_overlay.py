@@ -15,15 +15,16 @@ import threading
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rocknix.server import State, make_server
 from runtime import packages
+from tests import sample_game
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 async def exercise(cdp, screenshots):
     from playwright.async_api import async_playwright
-    package = ROOT / 'hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip'
-    digest = hashlib.sha256(package.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory() as directory:
+        package = sample_game.build(Path(directory) / 'sample.game.zip')
+        digest = hashlib.sha256(package.read_bytes()).hexdigest()
         state = State(ROOT, directory)
         packages.install(package, state.games)
         server = make_server(state, 0)
@@ -47,7 +48,7 @@ async def exercise(cdp, screenshots):
                             await page.evaluate("HandheldPreferences.preferences.set({touchOverlay:'on'})")
                         mode = await page.evaluate('HandheldPreferences.preferences.get().touchOverlay')
                         assert mode == {'device-default':'off', 'device-explicit-on':'on', 'browser-auto':'auto'}[case]
-                        await page.goto(origin + '/games/line-cutter/play.html')
+                        await page.goto(origin + '/games/sample-game/play.html')
                         await page.wait_for_function('window.HandheldOSD !== undefined')
                         await page.wait_for_timeout(150)
                         report = await page.evaluate('''() => ({

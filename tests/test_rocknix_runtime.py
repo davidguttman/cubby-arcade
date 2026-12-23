@@ -16,11 +16,11 @@ from unittest.mock import patch
 from rocknix.network import NetworkError, Onboarding, Simulation
 from rocknix.updates import app_path
 from runtime import server as assets
+from tests import sample_game
 from rocknix.server import State, app_version, check_for_update, make_server, relay_system_events, start_update, update_attention, update_summary
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / 'hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip'
 
 
 class SessionTests(unittest.TestCase):
@@ -317,9 +317,10 @@ class RuntimeTests(unittest.TestCase):
         model=Path(self.tmp.name)/'model'
         model.write_bytes(b'Anbernic RG353V\0')
         self.state = State(ROOT, Path(self.tmp.name), model_path=model)
-        payload = PACKAGE.read_bytes()
-        self.state.catalog = [{'id': 'line-cutter', 'title': 'Fixture', 'version': '0.2.1',
-                               'url': PACKAGE.as_uri(), 'size': len(payload),
+        package = sample_game.build(Path(self.tmp.name) / 'sample.game.zip')
+        payload = package.read_bytes()
+        self.state.catalog = [{'id': 'sample-game', 'title': 'Fixture', 'version': sample_game.VERSION,
+                               'url': package.as_uri(), 'size': len(payload),
                                'sha256': hashlib.sha256(payload).hexdigest()}]
         self.state.developer = True
         logger = patch('rocknix.server.Handler.log_message')
@@ -449,7 +450,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/power', {'mode': 'reboot'})[0], 503)
         self.state.network = Host()
         for headers in ({'X-Cubby-Session': 'wrong'}, {'Origin': 'http://evil.test'},
-                        {'Referer': self.origin + '/games/line-cutter/play.html'},
+                        {'Referer': self.origin + '/games/sample-game/play.html'},
                         {'X-Cubby-Session': self.state.adult_token}):
             self.assertEqual(self.request('POST', '/api/power', {'mode': 'reboot'}, headers)[0], 403, headers)
         for body in ({'mode': 'halt'}, {'mode': 'reboot', 'force': True}, {}, ['reboot']):
@@ -458,9 +459,9 @@ class RuntimeTests(unittest.TestCase):
             setattr(self.state, flag, True)
             self.assertEqual(self.request('POST', '/api/power', {'mode': 'poweroff'})[0], 409, flag)
             setattr(self.state, flag, False if flag != 'active_game' else None)
-        self.state.status['line-cutter'] = {'phase': 'downloading'}
+        self.state.status['sample-game'] = {'phase': 'downloading'}
         self.assertEqual(self.request('POST', '/api/power', {'mode': 'poweroff'})[0], 409)
-        self.state.status['line-cutter'] = {'phase': 'installed', 'version': '1'}
+        self.state.status['sample-game'] = {'phase': 'installed', 'version': '1'}
         self.assertEqual(calls, [])
         # A failed update apply keeps busy set until restart, so restart has to work.
         self.state.busy = True
@@ -477,9 +478,9 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/power', {'mode': 'reboot'})[0], 503)
 
     def install(self):
-        self.assertEqual(self.request('POST', '/api/install', {'id': 'line-cutter'})[0], 202)
+        self.assertEqual(self.request('POST', '/api/install', {'id': 'sample-game'})[0], 202)
         for _ in range(100):
-            status = json.loads(self.request('GET', '/api/status')[1]).get('line-cutter', {})
+            status = json.loads(self.request('GET', '/api/status')[1]).get('sample-game', {})
             if status.get('phase') not in {'checking', 'downloading', 'verifying'}:
                 return status
             time.sleep(.01)
@@ -537,7 +538,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(len(json.loads(self.request('GET', '/catalog')[1])), 1)
         self.assertEqual(self.install()['phase'], 'installed')
         library = json.loads(self.request('GET', '/library')[1])
-        self.assertEqual(library[0]['id'], 'line-cutter')
+        self.assertEqual(library[0]['id'], 'sample-game')
         game = self.request('GET', library[0]['entrypoint'])
         self.assertEqual(game[0], 200)
         self.assertIn(b'data-handheld-system', game[1])
@@ -551,12 +552,12 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual((served[0], served[1]), (200, (ROOT / 'runtime/core' / name).read_bytes()))
         self.assertLess(page.index(b'/runtime/core/profiles.js'), page.index(b'/runtime/core/platform.js'))
         self.assertLess(page.index(b'/runtime/core/game-feeds.js'), page.index(b'/runtime/core/platform.js'))
-        self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'line-cutter'})[0], 409)
+        self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'sample-game'})[0], 409)
         self.request('GET', '/')
         save = self.state.data / 'profile' / 'save'
         save.parent.mkdir()
         save.write_text('keep')
-        self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'line-cutter'})[0], 200)
+        self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'sample-game'})[0], 200)
         self.assertEqual(json.loads(self.request('GET', '/library')[1]), [])
         self.assertEqual(save.read_text(), 'keep')
 
@@ -575,13 +576,13 @@ class RuntimeTests(unittest.TestCase):
 
     def test_mutations_require_same_origin_hub_and_token_and_reviewed_id(self):
         for headers in [{'Origin': 'https://evil.invalid'}, {'Host': 'evil.invalid'},
-                        {'Referer': self.origin + '/games/line-cutter/index.html'},
+                        {'Referer': self.origin + '/games/sample-game/index.html'},
                         {'X-Cubby-Session': 'wrong'}, {'Content-Type': 'text/plain'}]:
-            self.assertEqual(self.request('POST', '/api/install', {'id': 'line-cutter'}, headers)[0], 403)
+            self.assertEqual(self.request('POST', '/api/install', {'id': 'sample-game'}, headers)[0], 403)
             for route in ['read', 'write', 'fetch']:
                 self.assertEqual(self.request('POST', '/api/feeds/' + route, {}, headers)[0], 403)
         for body in [{'id': '../oops'}, {'id': 'not-reviewed'},
-                     {'id': 'line-cutter', 'url': 'https://evil.invalid'}]:
+                     {'id': 'sample-game', 'url': 'https://evil.invalid'}]:
             self.assertEqual(self.request('POST', '/api/install', body)[0], 400)
         self.assertEqual(self.request('GET', '/rocknix/server.py')[0], 404)
         self.assertEqual(self.request('GET', '/runtime/../server.py')[0], 404)
@@ -602,11 +603,11 @@ class RuntimeTests(unittest.TestCase):
             release.wait(5)
             return original(*args, **kwargs)
         with patch.object(server.catalog, 'install_entry', slow):
-            self.request('POST', '/api/install', {'id': 'line-cutter'})
+            self.request('POST', '/api/install', {'id': 'sample-game'})
             self.assertTrue(entered.wait(2))
             try:
-                self.assertEqual(self.request('GET', '/games/line-cutter/play.html')[0], 409)
-                self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'line-cutter'})[0], 409)
+                self.assertEqual(self.request('GET', '/games/sample-game/play.html')[0], 409)
+                self.assertEqual(self.request('POST', '/api/uninstall', {'id': 'sample-game'})[0], 409)
             finally:
                 release.set()
 
@@ -659,7 +660,7 @@ class RuntimeTests(unittest.TestCase):
         self.state.developer = False
         with patch.object(server.network.subprocess, 'check_output', side_effect=FileNotFoundError()), \
                 patch.object(server.network, 'proc_local_addresses_only', return_value=True):
-            status, body = self.request('POST', '/api/install', {'id': 'line-cutter', 'update': True})
+            status, body = self.request('POST', '/api/install', {'id': 'sample-game', 'update': True})
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body), {'skipped': True})
             fetch_status, _ = self.request('POST', '/api/feeds/fetch', {'url': 'https://play.cubbyarcade.com/catalog'})
@@ -690,15 +691,15 @@ class RuntimeTests(unittest.TestCase):
         def record_advise(fd, offset, size, advice):
             self.assertEqual(advice, os.POSIX_FADV_WILLNEED)
             hinted.append((os.fstat(fd).st_ino, offset, size))
-        self.state.active_game = 'line-cutter'
+        self.state.active_game = 'sample-game'
         with patch.object(server.os, 'posix_fadvise', side_effect=record_advise):
-            self.state.warm_game('line-cutter')
+            self.state.warm_game('sample-game')
             self.assertTrue(hinted)
             self.assertLessEqual(sum(size for _, _, size in hinted), 16 * 1024 * 1024)
             # Switching away or passing an unknown game id performs no further work.
             hinted.clear()
             self.state.active_game = 'other-game'
-            self.state.warm_game('line-cutter')
+            self.state.warm_game('sample-game')
             self.assertEqual(hinted, [])
             self.state.active_game = 'missing-game'
             self.state.warm_game('missing-game')

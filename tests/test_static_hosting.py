@@ -41,8 +41,7 @@ class StaticHosting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             temporary = Path(tmp)
             game = archive(temporary, 'line-cutter')
-            with patch.object(hosting_build, 'retained_archives', return_value=[]), \
-                 patch.object(hosting_build.vm, 'fetch_games'), \
+            with patch.object(hosting_build.vm, 'fetch_games'), \
                  patch.object(hosting_build.vm, 'build_example', return_value=game), \
                  patch.object(hosting_build, 'legacy_manifests', return_value={}):
                 root = hosting_build.build(temporary / 'play', surface='play')
@@ -89,10 +88,7 @@ class StaticHosting(unittest.TestCase):
 
     def check_export(self, temporary):
         game = archive(temporary, 'line-cutter')
-        historical = archive(temporary, 'little-camp')
-        with \
-             patch.object(hosting_build, 'retained_archives', return_value=[historical]), \
-             patch.object(hosting_build.vm, 'fetch_games'), \
+        with patch.object(hosting_build.vm, 'fetch_games'), \
              patch.object(hosting_build.vm, 'build_example', return_value=game), \
              patch.object(hosting_build, 'legacy_manifests', return_value={}):
             root = hosting_build.build(temporary / 'site')
@@ -108,11 +104,10 @@ class StaticHosting(unittest.TestCase):
             self.assertEqual(json.loads((root / 'library').read_text()), [])
             self.assertFalse((root / '.manifest-proxies.json').exists())
             self.assertFalse((root / 'games').exists())
-            legacy = json.loads((root / 'store/little-camp/manifest.json').read_text())
+            legacy = json.loads((root / 'store/line-cutter/manifest.json').read_text())
             self.assertEqual(legacy['package']['url'],
-                             'https://play.cubbyarcade.com/store/little-camp/1/little-camp-1.game.zip')
-            self.assertEqual((root / 'store/little-camp/1/little-camp-1.game.zip').read_bytes(),
-                             historical.read_bytes())
+                             'https://play.cubbyarcade.com/store/line-cutter/1/line-cutter-1.game.zip')
+            self.assertEqual((root / 'store/line-cutter/1/line-cutter-1.game.zip').read_bytes(), game.read_bytes())
 
     def test_legacy_snapshot_resolves_at_publisher_final_url_and_fails_closed(self):
         body = dict(schema_version=2, id='line-cutter', version='1.0.0', runtime='web',

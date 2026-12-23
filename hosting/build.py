@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build the cloud launcher from source plus verified, independent game releases."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -54,20 +53,6 @@ def marketing_build(output):
     return output
 
 
-def retained_archives():
-    archives = []
-    directory = ROOT / 'hosting'
-    for item in json.loads((directory / 'releases.json').read_text()):
-        archive = (directory / item['path']).resolve()
-        if not archive.is_relative_to(directory.resolve()) or not archive.is_file():
-            raise ValueError('Invalid retained release path')
-        data = archive.read_bytes()
-        if len(data) != item['size'] or hashlib.sha256(data).hexdigest() != item['sha256']:
-            raise ValueError('Retained release checksum/size mismatch: ' + item['path'])
-        archives.append(archive)
-    return archives
-
-
 def legacy_manifests(urls):
     """Freeze only compatibility endpoints; current catalogs use publisher URLs.
 
@@ -97,7 +82,7 @@ def build(output=None, *, surface='combined'):
     current = vm.build_example(ROOT / '.cache/packages')
     urls = web.default_manifest_urls()
     snapshots = legacy_manifests(urls)
-    result = web.build(output, [*retained_archives(), current],
+    result = web.build(output, [current],
                        base_url=PLAY_ORIGIN,
                        manifest_urls=urls, registry=web.default_registry(),
                        browser_root=surface == 'play')

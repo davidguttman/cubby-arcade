@@ -30,7 +30,7 @@ async function check(file,held,expected){
     localStorage:{getItem:()=>null,setItem:noop},
     fetch:()=>Promise.resolve({ok:true,json:()=>Promise.resolve([
       {entrypoint:'/games/example/index.html',artwork:'cover.svg'}])}),
-    LineCutter:{create:()=>({wake:noop,stop:noop,release:noop,press:k=>presses.push(k),
+    SampleGame:{create:()=>({wake:noop,stop:noop,release:noop,press:k=>presses.push(k),
       _debug:()=>false,width:240,height:160,state:'title'})}};
   sandbox.window=sandbox;
   vm.createContext(sandbox);
@@ -38,7 +38,7 @@ async function check(file,held,expected){
   for(const match of fs.readFileSync(file,'utf8').matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))
     vm.runInContext(match[1],sandbox);
   await new Promise(resolve=>setImmediate(resolve));
-  if(file==='examples/line-cutter/index.html'){
+  if(file==='tests/fixtures/sample-game/index.html'){
     assert.ok(mediaEvents.ended,'trailer needs replay after completion');
     mediaEvents.ended();
     assert.deepEqual(mediaCalls,['load','play']);
@@ -53,10 +53,10 @@ async function check(file,held,expected){
   else assert.equal(sandbox.location.href,expected,file+' rejected fresh input');
 }
 (async()=>{
-  await check('examples/line-cutter/index.html',[0],'play.html');
-  await check('examples/line-cutter/index.html',[4,5],'/');
-  await check('examples/line-cutter/play.html',[0],'press');
-  await check('examples/line-cutter/play.html',[4,5],'/');
+  await check('tests/fixtures/sample-game/index.html',[0],'play.html');
+  await check('tests/fixtures/sample-game/index.html',[4,5],'/');
+  await check('tests/fixtures/sample-game/play.html',[0],'press');
+  await check('tests/fixtures/sample-game/play.html',[4,5],'/');
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', harness], cwd=ROOT, text=True,

@@ -4,7 +4,8 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 state=$(mktemp -d "${RUNNER_TEMP:-/tmp}/cubby-linux-smoke-XXXXXX")
 uv run python "$root/desktop/smoke-fixture.py" "$state/fixture"
 export CUBBY_ARCADE_SMOKE_INSTALL_DIR="$state/fixture"
-export CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE="$root/hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip"
+export CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE="$state/sample-game.game.zip"
+uv run python "$root/tests/sample_game.py" "$CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE"
 export CUBBY_ARCADE_SMOKE_OFFLINE=1
 for mode in install uninstall free-play; do
     export CUBBY_ARCADE_USER_DATA="$state/$mode-profile"

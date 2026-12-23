@@ -90,15 +90,16 @@ From this repo, with the development VM prepared (see below):
 from `davidguttman/line-cutter`, including its full source commit, public immutable
 HTTPS archive URL, byte size and SHA-256. The game, adapter, pinned SDK, audio,
 cover and trailer are maintained/released by that repository, not rebuilt from
-this repo's legacy example wrapper.
+this repository.
 
 `fetch-games` needs only public HTTPS access using Python's standard library; no
 GitHub credential, FFmpeg or Node is needed for the current package. Verified
 bytes stay in ignored `.cache/games`. `build-example` rechecks package integrity
 and identity, then copies the exact archive to the VM state directory. It works
 offline from a verified cache and cannot silently repackage different game bytes.
-The older individual-asset lock format and `examples/line-cutter/` remain only for
-legacy developer/test compatibility, not as the current game's release source.
+This repository carries no games: its own checks package the tiny
+`tests/fixtures/sample-game` with `tests/sample_game.py`. Box wraps, stickers and
+Steam artwork are kept outside it, in `cubby-art`.
 
 `sync` updates **only OS runtime/services**, not packages or saves. Fresh bootstrap
 starts with an empty pictorial library; install is explicit. New games supply the
@@ -720,10 +721,6 @@ discovery/options, key capture and draft cancellation). It briefly shows and
 focuses its window because key capture intentionally cannot run in a hidden,
 unfocused window.
 
-The Line Cutter cover is pixel-art key art based on the gameplay trailer's
-palette and archery theme, with the LINE CUTTER title; it is not a gameplay
-screenshot. The earlier wordless version is preserved as `cover-wordless.png`.
-
 
 ### System-owned game menu
 
@@ -861,7 +858,7 @@ The shared hub no longer knows about tokens at all, so an executable that old ca
 still refuse a launch but the hub cannot show or refill its budget.
 
 Run native launcher tests with `node --test tests/desktop_launch.cjs`. The isolated
-`--free-play-smoke` mode uses the checked-in historical Line Cutter ZIP through
+`--free-play-smoke` mode uses a generated sample game through
 the verified installer, without a server or network access. It checks the real
 hub UI, more than ten launches with both zero and corrupt legacy accounts,
 duplicate activation, missing games, resume/reload, encoded direct navigation,
@@ -999,7 +996,7 @@ integrity fields, resolves relative paths against the final publisher URL, and
 fails if that metadata cannot be safely exported. This legacy endpoint refreshes
 only when Cubby is deployed; it is not a live proxy. Current catalogs point at the
 game-owned stable URLs directly, so normal game updates still need no Cubby build.
-Former versioned ZIP/media URLs stay byte-identical. Little Camp is unlisted.
+Little Camp and the 2026-11-02 Line Cutter ZIPs are no longer published.
 No private forwarding map is generated or required.
 
 Line Cutter 0.3.0 is retained as a historical hosted ZIP, not
@@ -1023,7 +1020,6 @@ The Store follows its stable `/arcade/manifest.json` pointer and uses
 `/discovery/cover.png` and `/discovery/trailer.webm` for discovery media.
 The publisher manifest selects immutable versioned files; Cubby neither embeds
 nor pins a Trail Mix payload. Future game releases need no launcher release.
-`hosting/releases.json` retains only previously published historical archives.
 Never rebuild or edit game bytes inside the launcher repository.
 
 Build dependencies are pinned in `pyproject.toml` / `uv.lock`. Regenerate Render’s
@@ -1056,6 +1052,6 @@ Never run smoke modes against a real player profile. The smoke captures desktop 
 narrow confirmation screenshots plus a JSON report in `CUBBY_ARCADE_SMOKE_DIR`.
 
 For a packaged `--uninstall-smoke` run, set
-`CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE` to the absolute path of the historical
-`hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip` fixture. The desktop
+`CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE` to the absolute path of a package written by
+`uv run python tests/sample_game.py /tmp/sample-game.game.zip`. The desktop
 distribution does not contain that game archive.

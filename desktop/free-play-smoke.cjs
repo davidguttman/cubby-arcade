@@ -2,10 +2,10 @@
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {passGate}=require('./hub-smoke.cjs');
 async function run(win,launcher,installer,feeds,userData,options={}){
- const id='line-cutter',origin='https://free-play-smoke.invalid',library=installer.library;
- const bytes=await fs.readFile(options.package||path.join(__dirname,'../hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip'));
- const manifest={schema_version:1,id,version:'0.2.1',runtime:'web',entrypoint:'play.html',package:{url:origin+'/game.zip',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')}};
- await require('./install-smoke.cjs').setCatalog(feeds,installer,[{id,title:'Line Cutter',manifest_url:origin+'/manifest.json',artwork:origin+'/cover.png'}]);
+ const id='sample-game',origin='https://free-play-smoke.invalid',library=installer.library;
+ const bytes=await fs.readFile(options.package);
+ const manifest={schema_version:1,id,version:'1.0.0',runtime:'web',entrypoint:'play.html',package:{url:origin+'/game.zip',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')}};
+ await require('./install-smoke.cjs').setCatalog(feeds,installer,[{id,title:'Sample Game',manifest_url:origin+'/manifest.json',artwork:origin+'/cover.png'}]);
  installer.fetch=async url=>new Response(String(url)===origin+'/manifest.json'?JSON.stringify(manifest):bytes);
  await installer.install(id);
  const game=library.entries()[0],account=path.join(userData,'account.json');

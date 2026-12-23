@@ -5,7 +5,9 @@ $fixture = Join-Path $env:RUNNER_TEMP 'cubby-smoke-fixture'
 uv run python (Join-Path $PSScriptRoot 'smoke-fixture.py') $fixture
 if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed' }
 $env:CUBBY_ARCADE_SMOKE_INSTALL_DIR = $fixture
-$env:CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE = Join-Path $root 'hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip'
+$env:CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE = Join-Path $env:RUNNER_TEMP 'sample-game.game.zip'
+uv run python (Join-Path $root 'tests/sample_game.py') $env:CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE
+if ($LASTEXITCODE -ne 0) { throw 'Sample game generation failed' }
 $env:CUBBY_ARCADE_SMOKE_OFFLINE = '1'
 $exe = Join-Path $root 'dist/CubbyArcade-win32-x64/CubbyArcade.exe'
 foreach ($mode in @('install', 'uninstall', 'free-play')) {

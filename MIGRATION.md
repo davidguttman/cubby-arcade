@@ -45,10 +45,9 @@ This does not replace native executables or change their release gates.
 
 The CDN serves the generated browser preview, registry, stable manifests and
 immutable archives. `hosting/serve.py` is only a local development/test adapter.
-Legacy Line Cutter 0.2.0/0.2.1 and Little Camp 0.1.0 distribution archives are
-retained exactly under `hosting/releases/` with checksum/source inventory. Every
-source build reproduces their old package/media URLs, keeping existing installs
-and old catalog previews usable. The token implementation was released separately
+Line Cutter 0.2.0/0.2.1 and Little Camp 0.1.0 archives were served from here until
+0.72.0. No catalog or manifest offers them any more, so they are no longer kept or
+published; copies already installed keep working. The token implementation was released separately
 in desktop 0.2.0; this migration changes no budget/session behavior.
 
 Line Cutter source now belongs to `davidguttman/line-cutter`; its published complete

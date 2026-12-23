@@ -101,13 +101,11 @@ class StoreDistribution(unittest.TestCase):
         offered = {e['id'] for e in web.default_registry() + web.default_beta_registry()}
         self.assertLessEqual(starters, offered)
 
-    def test_host_retains_historical_archives_without_listing_or_preinstalling_them(self):
+    def test_host_publishes_the_pinned_package_without_listing_or_preinstalling_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            old = archive(root, 'little-camp')
             line = archive(root, 'line-cutter')
-            with patch.object(hosting_build, 'retained_archives', return_value=[old]), \
-                 patch.object(hosting_build.vm, 'fetch_games'), \
+            with patch.object(hosting_build.vm, 'fetch_games'), \
                  patch.object(hosting_build.vm, 'build_example', return_value=line), \
                  patch.object(hosting_build, 'legacy_manifests', return_value={}):
                 site = hosting_build.build(root / 'site')
@@ -117,17 +115,9 @@ class StoreDistribution(unittest.TestCase):
                              ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
             self.assertEqual([e['id'] for e in json.loads((site / 'beta/catalog').read_text())],
                              ['line-cutter', 'good-bribes-only', 'ruby-june-museum'])
-            self.assertEqual((site / 'store/little-camp/1/little-camp-1.game.zip').read_bytes(), old.read_bytes())
+            self.assertFalse((site / 'store/little-camp').exists())
             self.assertFalse((site / 'store/trail-mix').exists())
             self.assertTrue((site / 'store/line-cutter/1/line-cutter-1.game.zip').is_file())
             cloud = json.loads((site / 'hub-manifest.json').read_text())
             data = (site / 'catalog').read_bytes()
             self.assertEqual(cloud['files']['/catalog']['sha256'], hashlib.sha256(data).hexdigest())
-
-    def test_only_published_historical_archives_are_retained(self):
-        retained = hosting_build.retained_archives()
-        self.assertEqual({p.name for p in retained}, {
-            'line-cutter-0.2.0.game.zip', 'line-cutter-0.2.1.game.zip',
-            'little-camp-0.1.0.game.zip',
-        })
-        self.assertFalse((hosting_build.ROOT / 'hosting/releases/trail-mix').exists())

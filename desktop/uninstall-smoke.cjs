@@ -1,11 +1,11 @@
 /* Offline, isolated, self-terminating smoke using a checked-in historical ZIP. */
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 async function run(win,installer,library,registry,store,options={}){
- const id='line-cutter',origin='https://uninstall-smoke.invalid';
+ const id='sample-game',origin='https://uninstall-smoke.invalid';
  win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
- const bytes=await fs.readFile(options.package||path.join(__dirname,'../hosting/releases/line-cutter/0.2.1/line-cutter-0.2.1.game.zip'));
- const manifest={schema_version:1,id,version:'0.2.1',runtime:'web',entrypoint:'play.html',package:{url:origin+'/game.zip',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')}};
- await require('./install-smoke.cjs').setCatalog(options.feeds,installer,[{id,title:'Line Cutter',manifest_url:origin+'/manifest.json',artwork:origin+'/cover.png'}]);
+ const bytes=await fs.readFile(options.package);
+ const manifest={schema_version:1,id,version:'1.0.0',runtime:'web',entrypoint:'play.html',package:{url:origin+'/game.zip',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')}};
+ await require('./install-smoke.cjs').setCatalog(options.feeds,installer,[{id,title:'Sample Game',manifest_url:origin+'/manifest.json',artwork:origin+'/cover.png'}]);
  installer.fetch=async url=>new Response(String(url)===origin+'/manifest.json'?JSON.stringify(manifest):bytes);
  const evaluate=script=>win.webContents.executeJavaScript(script);
  async function wait(check,label){const until=Date.now()+12000;while(Date.now()<until){if(await check())return;await new Promise(r=>setTimeout(r,30));}throw Error('Uninstall smoke timed out: '+label);}
@@ -17,8 +17,8 @@ async function run(win,installer,library,registry,store,options={}){
  async function key(code,repeat=false){await evaluate("window.dispatchEvent(new Event('focus'))");await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:${JSON.stringify(code)},repeat:${repeat}}));`);if(!repeat)await evaluate(`window.dispatchEvent(new KeyboardEvent('keyup',{code:${JSON.stringify(code)}}));`);}
  await installer.install(id);store.set(id,'uninstall-test',{level:9});await home();
  // Stars older versions saved are left alone.
- const favorites='["line-cutter"]';await evaluate(`localStorage.setItem("handheld:favorites:v1",${JSON.stringify(favorites)})`);
- await capture('uninstall-detail-desktop');await open();assert(await evaluate('document.querySelector(".uninstall-picture img").getAttribute("src").includes("/games/line-cutter/")'));
+ const favorites='["sample-game"]';await evaluate(`localStorage.setItem("handheld:favorites:v1",${JSON.stringify(favorites)})`);
+ await capture('uninstall-detail-desktop');await open();assert(await evaluate('document.querySelector(".uninstall-picture img").getAttribute("src").includes("/games/sample-game/")'));
  await capture('uninstall-confirm-desktop');
  await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await capture('uninstall-confirm-mobile');await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
  // Held confirm cannot jump to destruction: focus is Cancel and input latches repeats.
@@ -34,8 +34,8 @@ async function run(win,installer,library,registry,store,options={}){
  await evaluate('document.querySelector("[aria-label=library]").click()');assert(!await evaluate('!!document.querySelector(".game-card")'));await capture('uninstall-empty-library');
  await evaluate('document.querySelector("[aria-label=store]").click();document.querySelector(".game-card").click()');assert(await evaluate('!!document.querySelector(".download-game")'));assert(!await evaluate('!!document.querySelector(".uninstall-game")'));assert(!await evaluate('document.querySelector(".preview-media").getAttribute("src").startsWith("/games/")'));
  await evaluate('document.querySelector(".download-game").click()');await wait(()=>evaluate('!!document.querySelector(".detail.is-plain:not([hidden])")'),'reinstalled');assert.deepEqual(store.get(id,'uninstall-test'),{level:9});
- await evaluate('document.querySelector(".game-card.is-selected").click()');await wait(()=>win.webContents.getURL().includes('/games/line-cutter/'),'game');
- assert(await evaluate('HandheldPlatformOptions.bridge.uninstall("line-cutter").then(()=>false,()=>true)'));assert.equal(library.entries().length,1);
+ await evaluate('document.querySelector(".game-card.is-selected").click()');await wait(()=>win.webContents.getURL().includes('/games/sample-game/'),'game');
+ assert(await evaluate('HandheldPlatformOptions.bridge.uninstall("sample-game").then(()=>false,()=>true)'));assert.equal(library.entries().length,1);
  const report={uninstall:true,cancelDefault:true,repeatSafe:true,backCancels:true,retry:true,reopenAfterFailure:true,libraryRefresh:true,storeRefresh:true,bytesRemoved:true,savesPreserved:true,favoritesPreserved:true,reinstall:true,gameIPCRejected:true};
  if(options.output)await fs.writeFile(path.join(options.output,'uninstall-report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
 }

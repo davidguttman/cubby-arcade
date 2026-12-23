@@ -2,7 +2,7 @@
 
 The source composition reuses Cubby's Steam handheld/orbit/sunset art.
 `source.png` is the 4:3 composition; `preview.png` is the exact 640×480 display
-sampling. `assets/steam/` retains the original Steam art. The **Cubby** wordmark
+sampling. The original Steam art is kept in `cubby-art`. The **Cubby** wordmark
 is a branding exception to the usual wordless child-facing UI; the boot screen
 has no instructions or reading requirement.
 

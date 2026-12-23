@@ -77,6 +77,9 @@
 
 This repo owns the Linux/OS integration, launcher, development VM, and future
 catalog/download/install infrastructure. Games are separate dependencies.
+This repository is public and holds only Cubby itself: never add games, box wraps,
+stickers, or store artwork. Each game has its own repository; print and store art
+goes in the private `cubby-art`. Checks that need a game use `tests/sample_game.py`.
 The product name is **Cubby Arcade**; use `cubby-arcade` for project slugs.
 Existing package/storage/guest compatibility identifiers are documented in
 `MIGRATION.md`; do not break them just to remove an old internal prefix.
