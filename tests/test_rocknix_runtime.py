@@ -504,6 +504,15 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(json.loads(self.request('GET', '/api/battery')[1]), {'available': False})
         self.assertNotEqual(self.request('POST', '/api/battery', {})[0], 200)
 
+    def test_wifi_endpoint_is_device_host_read_only_and_never_asks_the_helper(self):
+        value = {'available': True, 'connected': False}
+        with patch('rocknix.server.wifi.read_wifi', return_value=value) as reader:
+            status, body = self.request('GET', '/api/wifi')[:2]
+            self.assertEqual((status, json.loads(body)), (200, value))
+            reader.assert_called_once_with()
+            self.assertEqual(self.request('GET', '/api/wifi', headers={'Host': 'evil.example'})[0], 403)
+        self.assertNotEqual(self.request('POST', '/api/wifi', {})[0], 200)
+
     def test_host_profile_uses_actual_model_and_unknown_is_not_rg353v(self):
         from rocknix.device_profile import host_profile
         model=Path(self.tmp.name)/'test-model'

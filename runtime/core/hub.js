@@ -61,33 +61,49 @@ async function prepareStarter(platform,{id,storage}={}){
  }
  storage.setItem(key,'1');return present?'present':'installed';
 }
-// This sensor belongs to the device host, not browser games or their packages.
-function startBattery(indicator,win){
+// These sensors belong to the device host, not browser games or their packages.
+// `draw` returns the picture for a reading, or throws to hide one it can't trust.
+function startSensor(indicator,win,path,every,draw){
  indicator.hidden=true;
  if(!['rg353v','rg34xxsp'].includes(win.CubbyDeviceProfile))return ()=>{};
- let stopped=false,timer=null,controller=null,deadline=null;
+ let stopped=false,timer=null,controller=null,deadline=null,shown='';
  async function refresh(){
   controller=new win.AbortController();
   deadline=win.setTimeout(()=>controller?.abort(),5000);
   try{
-   const response=await win.fetch('/api/battery',{cache:'no-store',signal:controller.signal});
-   if(!response.ok)throw Error('Battery unavailable');
+   const response=await win.fetch(path,{cache:'no-store',signal:controller.signal});
+   if(!response.ok)throw Error('Sensor unavailable');
    const value=await response.json();
    if(stopped)return;
-   if(value?.available!==true||!Number.isInteger(value.level)||value.level<0||value.level>100||typeof value.charging!=='boolean')throw Error('Battery unavailable');
-   indicator.dataset.low=String(value.level<=20);
+   const picture=draw(value);
    indicator.setAttribute('role','img');
-   indicator.setAttribute('aria-label',(value.charging?'Charging, ':'Battery, ')+value.level+'%');
-   indicator.innerHTML='<svg viewBox="0 0 32 24" aria-hidden="true"><rect class="battery-case" x="2" y="5" width="25" height="14" rx="3"/><path class="battery-tip" d="M29 10v4"/><rect class="battery-fill" x="5" y="8" width="'+(18*value.level/100)+'" height="8" rx="1"/>'+(value.charging?'<path class="battery-bolt" d="m17 2-7 11h5l-1 9 8-12h-6Z"/>':'')+'</svg>';
+   if(picture!==shown){indicator.innerHTML=picture;shown=picture;}
    indicator.hidden=false;
   }catch{if(!stopped)indicator.hidden=true;}
   finally{
    win.clearTimeout(deadline);controller=null;
-   if(!stopped)timer=win.setTimeout(refresh,30000);
+   if(!stopped)timer=win.setTimeout(refresh,every);
   }
  }
  refresh();
  return ()=>{stopped=true;win.clearTimeout(timer);win.clearTimeout(deadline);controller?.abort();};
+}
+function startBattery(indicator,win){
+ return startSensor(indicator,win,'/api/battery',30000,value=>{
+  if(value?.available!==true||!Number.isInteger(value.level)||value.level<0||value.level>100||typeof value.charging!=='boolean')throw Error('Battery unavailable');
+  indicator.dataset.low=String(value.level<=20);
+  indicator.setAttribute('aria-label',(value.charging?'Charging, ':'Battery, ')+value.level+'%');
+  return '<svg viewBox="0 0 32 24" aria-hidden="true"><rect class="battery-case" x="2" y="5" width="25" height="14" rx="3"/><path class="battery-tip" d="M29 10v4"/><rect class="battery-fill" x="5" y="8" width="'+(18*value.level/100)+'" height="8" rx="1"/>'+(value.charging?'<path class="battery-bolt" d="m17 2-7 11h5l-1 9 8-12h-6Z"/>':'')+'</svg>';
+ });
+}
+// Joined to Wi-Fi or not. The slash says it without relying on color.
+function startWifi(indicator,win){
+ return startSensor(indicator,win,'/api/wifi',10000,value=>{
+  if(value?.available!==true||typeof value.connected!=='boolean')throw Error('Wi-Fi unavailable');
+  indicator.dataset.connected=String(value.connected);
+  indicator.setAttribute('aria-label',value.connected?'Wi-Fi connected':'Wi-Fi not connected');
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths.wifi+'"/>'+(value.connected?'':'<path class="wifi-slash-gap" d="M4 3l16 18"/><path class="wifi-slash" d="M4 3l16 18"/>')+'</svg>';
+ });
 }
 // Keeps pre-readers out of adult settings: instant for an adult, out of reach of
 // a small child. Sums always carry and times stay within the five times table.
@@ -130,6 +146,8 @@ function mount(host){
  const nav=host.querySelector('.view-nav'),body=host.querySelector('.view-body'),backdrop=host.querySelector('.hero-backdrop'),restArt=host.querySelector('.hero-rest img'),shelf=host.querySelector('.shelf'),detail=host.querySelector('.detail'),options=host.querySelector('.options-panel'),dialog=host.querySelector('dialog.adult-setup');
  function button(parent,name,label,fn,cls){const b=doc.createElement('button');b.type='button';b.className=cls||'';b.setAttribute('aria-label',label);b.innerHTML=icon(name);b.addEventListener('click',fn);parent.appendChild(b);return b;}
  function element(parent,tag,cls){const e=doc.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e;}
+ const wifi=element(host.querySelector('.hud'),'div','wifi-indicator');
+ const stopWifi=startWifi(wifi,win);
  const battery=element(host.querySelector('.hud'),'div','battery-indicator');
  const stopBattery=startBattery(battery,win);
  // A game runs as the player chosen here: the host has to agree before it starts.
@@ -1109,7 +1127,7 @@ function mount(host){
  if(a==='confirm'||a==='pause'){if(index<0){const first=shelf.querySelector('.game-card:not(:disabled)')||nodes[0];first.focus();}else if(active.classList.contains('game-card')&&state.view==='library')playCard(active);else if(active.classList.contains('game-card')){preview(entries().find(g=>g.id===active.dataset.gameId));detail.querySelector('.download-game:not(:disabled)')?.focus();}else active.click();return;}
  if(['left','right','up','down'].includes(a)){const origin=active?.getBoundingClientRect(),horizontal=a==='left'||a==='right',positive=a==='right'||a==='down';let next;if(origin&&index>=0){const x=origin.left+origin.width/2,y=origin.top+origin.height/2;const inShelf=active.classList.contains('game-card');const candidates=nodes.filter(n=>n!==active&&(!horizontal||!inShelf||n.classList.contains('game-card'))).map(n=>{const r=n.getBoundingClientRect(),dx=r.left+r.width/2-x,dy=r.top+r.height/2-y,primary=horizontal?dx:dy,secondary=horizontal?dy:dx;return {n,primary,score:Math.abs(primary)+Math.abs(secondary)*2};}).filter(c=>positive?c.primary>4:c.primary < -4).sort((a,b)=>a.score-b.score);next=candidates[0]?.n;}if(state.view==='library'&&active?.classList.contains('game-card')&&a==='up')next=tabs.library;else if(state.view!=='options'&&(state.view==='library'||!state.detail)&&a==='down'&&(active?.classList.contains('view-tab')||active===playerButton))next=selectedCard()||next;else if(!detail.hidden){if(a==='up'&&active?.classList.contains('game-card')&&!next?.classList.contains('game-card'))next=primaryAction()||detail.querySelector('.uninstall-game:not(:disabled)')||next;else if(a==='right'&&active?.classList.contains('detail-close'))next=primaryAction()||next;else if(active?.closest('.detail-actions')){if(a==='down'&&!next?.closest('.detail-actions'))next=shelf.querySelector('.game-card.is-selected')||next;else if(a==='left'&&!next?.closest('.detail-actions'))next=detail.querySelector('.detail-close')||next;}}if(!next&&(active?.classList.contains('game-card')||!horizontal&&active?.classList.contains('view-tab')))return;if(a==='up'&&next?.classList.contains('view-tab')&&!active?.classList.contains('view-tab'))next=tabs[state.view];if(!next){const delta=positive?1:-1;next=nodes[(index+delta+nodes.length)%nodes.length];}next.focus();}
  }});
- function dispose(){if(disposed)return;disposed=true;win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
+ function dispose(){if(disposed)return;disposed=true;win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();stopWifi();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
  function resumePreview(){if(doc.activeElement===doc.body){focusView();win.requestAnimationFrame?.(()=>{if(!disposed&&doc.activeElement===doc.body)focusView();});}if(!detail.hidden&&!uninstallDialog.open)queuePreview();}
  win.addEventListener('pagehide',dispose);
  win.addEventListener('blur',pausePreview);win.addEventListener('focus',resumePreview);
@@ -1159,5 +1177,5 @@ function mount(host){
  win.fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:'picker',errors:[]})}).catch(()=>{});
  return {state,show,dispose,refreshCatalog};
 }
-return {createState,mount,challenge,startBattery,startCatalogChecks,startGameUpdates,sweepGameUpdates,prepareStarter};
+return {createState,mount,challenge,startBattery,startWifi,startCatalogChecks,startGameUpdates,sweepGameUpdates,prepareStarter};
 });

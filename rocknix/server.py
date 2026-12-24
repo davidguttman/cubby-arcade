@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import yaml
 
-from runtime import battery, catalog, packages, server as assets
+from runtime import battery, catalog, packages, server as assets, wifi
 from rocknix import link, network, updates
 from runtime.native.rg353v.hardware import host_profile
 
@@ -789,6 +789,9 @@ class Handler(assets.Handler):
                 return
         if path == '/api/battery':
             self.json_response(battery.read_battery())
+            return
+        if path == '/api/wifi':
+            self.json_response(wifi.read_wifi())
             return
         if path == '/api/version':
             self.json_response({'version': app_version(self.state)})

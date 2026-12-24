@@ -27,6 +27,11 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 .battery-fill{fill:currentColor;stroke:none}
 .battery-indicator[data-low=true]{color:#ff8f7f}
 .hub .battery-indicator .battery-bolt{fill:#ffd770;stroke:#291e40;stroke-width:1.5}
+.wifi-indicator{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:34px;color:#86ecc4}
+.wifi-indicator[hidden]{display:none}
+.hub .wifi-indicator svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.wifi-indicator[data-connected=false]{color:#ff8f7f}
+.hub .wifi-indicator .wifi-slash-gap{stroke:#291e40;stroke-width:4.8}
 /* Device settings: picture tiles that open the worded adult pages. */
 .settings-tiles{display:flex;gap:24px}
 .hub .settings-tile{width:150px;height:130px;border-radius:30px;background:rgba(255,255,255,.1);box-shadow:0 6px 0 rgba(0,0,0,.28),inset 0 2px 0 rgba(255,255,255,.08)}
