@@ -30,7 +30,7 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 .wifi-indicator{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:34px;color:#86ecc4}
 .wifi-indicator[hidden]{display:none}
 .hub .wifi-indicator svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.wifi-indicator[data-connected=false]{color:#ff8f7f}
+.wifi-indicator[data-connected=false]{color:#a39bb0}
 .hub .wifi-indicator .wifi-slash-gap{stroke:#291e40;stroke-width:4.8}
 /* Device settings: picture tiles that open the worded adult pages. */
 .settings-tiles{display:flex;gap:24px}
