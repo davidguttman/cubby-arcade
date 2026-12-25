@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="cubby-session" content="__ADULT_SESSION__">
+<title>Cubby · Bluetooth headphones</title>
+<link rel="stylesheet" href="/adult/network.css">
+<link rel="stylesheet" href="/adult/headphones.css">
+<script defer src="/adult/headphones.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <button id="back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4-8 8 8 8M6 12h16"/></svg></button>
+  <h1>Bluetooth headphones</h1>
+</header>
+<section class="sound" aria-label="Sound output">
+  <div>
+    <p class="note">Sound output</p>
+    <bdi id="output">Checking…</bdi>
+    <p id="detail"></p>
+  </div>
+  <button id="speaker" hidden>Use speaker</button>
+</section>
+<section id="discovery" aria-label="Pair headphones">
+  <div class="search">
+    <p id="status" role="status" aria-live="polite">Checking Bluetooth…</p>
+    <button id="scan" class="primary">Scan</button>
+  </div>
+  <div id="devices"></div>
+</section>
+<p class="controls"><kbd>A</kbd> choose <kbd>B</kbd> back</p>
+</main>
+<dialog id="confirm" aria-labelledby="question">
+  <h2 id="question">Forget <bdi id="name"></bdi>?</h2>
+  <p>To use these headphones again, you’ll need to pair them.</p>
+  <footer><button id="cancel">Cancel</button><button id="forget">Forget</button></footer>
+</dialog>
+</body></html>

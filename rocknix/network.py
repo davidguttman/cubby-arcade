@@ -845,6 +845,18 @@ def finish_factory_reset(state, adapter, sleep=time.sleep):
         return False
     adapter.forget_all(sleep=sleep)
     if state.is_dir() and not state.is_symlink():
+        # BlueZ can take longer than the entire boot gate to start. Keep only
+        # addresses for deferred removal, never hold up erasing family data.
+        prefs = state / 'headphones.json'
+        if prefs.is_file() and not prefs.is_symlink():
+            try:
+                data = json.loads(prefs.read_bytes())
+                addresses = [a for a in [*data['saved'], data.get('pairing')]
+                             if isinstance(a, str) and BSSID.fullmatch(a)]
+                if addresses:
+                    replace_file(state.parent / 'headphones-reset.json', json.dumps(addresses).encode())
+            except (OSError, ValueError, TypeError, KeyError):
+                print('Cubby could not queue Bluetooth reset', file=sys.stderr)
         for entry in state.iterdir():
             if entry.is_dir() and not entry.is_symlink():
                 shutil.rmtree(entry, ignore_errors=True)
@@ -870,6 +882,15 @@ class HostHandler(socketserver.StreamRequestHandler):
             request = json.loads(line)
             if isinstance(request, dict) and request.get('action') == 'power':
                 result = request_power(request)
+            elif isinstance(request, dict) and request.get('action') == 'headphones':
+                if set(request) != {'action', 'request'}:
+                    raise NetworkError('invalid_request')
+                if not self.server.headphones:
+                    raise NetworkError('unavailable')
+                try:
+                    result = {'headphones': self.server.headphones.dispatch(request['request'])}
+                except ValueError as error:
+                    raise NetworkError(str(error)) from None
             elif request == {'action': 'factory-reset'}:
                 result = request_factory_reset(self.server.manager)
             elif isinstance(request, dict) and str(request.get('action')).startswith('system-'):
@@ -954,6 +975,19 @@ def bridge_to_guarded_updates(wait=60, sleep=time.sleep):
             sleep(wait)
     except Exception as error:  # Retried from the next session; never breaks this helper.
         print('Cubby update bridge did not finish:', error, file=sys.stderr)
+
+
+def headphone_manager(state):
+    directory = Path(__file__).resolve().parents[1] / 'runtime/native/rg353v'
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(name, directory / (name + '.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    return load('headphones').Headphones(state, load('headphone_radio').Radio(),
+                                         load('headphone_audio').Audio(Path(state)))
 
 
 def start_power(server, state_dir):
@@ -1059,6 +1093,12 @@ def main():
         threading.Thread(target=_deferred, args=(15.0, bridge_to_guarded_updates), daemon=True).start()
         threading.Thread(target=_deferred, args=(15.0, install_boot_screen_once_confirmed), daemon=True).start()
         start_power(server, state_arg)
+        server.headphones = None
+        try:
+            server.headphones = headphone_manager(state_arg)
+            server.headphones.start()
+        except Exception as error:
+            print('Cubby headphones unavailable:', type(error).__name__, file=sys.stderr)
         id_delay = 10.0 if (Path(state_arg) / 'device-identity.json').is_file() else 0.0
         threading.Thread(target=_deferred if id_delay else start_identity,
                          args=(id_delay, start_identity, state_arg) if id_delay else (state_arg,), daemon=True).start()
@@ -1075,6 +1115,8 @@ def main():
                 server.manager.phone.stop()  # Never leave the setup network up behind a closed browser.
             except Exception as error:
                 print('Cubby phone setup did not stop:', error, file=sys.stderr)
+            if server.headphones:
+                server.headphones.stop()
             if management:
                 management.close()
 

@@ -465,6 +465,36 @@ class NetworkHttpTests(unittest.TestCase):
         client.close()
         return result
 
+    def test_headphones_have_a_separate_adult_session_route(self):
+        referer = self.origin + '/adult/headphones'
+        status, headers, page = self.request('GET', '/adult/headphones')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['X-Frame-Options'], 'DENY')
+        self.assertIn(self.state.adult_token.encode(), page)
+        self.assertIn(b'/rocknix/gamepad.js', page)
+        for name in ('headphones.js', 'headphones.css'):
+            self.assertEqual(self.request('GET', '/adult/' + name)[0], 200)
+        self.assertEqual(self.request('GET', '/runtime/native/rg353v/headphones.py')[0], 404)
+        scan = {'action': 'scan'}
+        body = {'action': 'headphones', 'request': scan}
+        client = self.state.network = Mock()
+        client.dispatch.return_value = {'headphones': {'busy': 'scan', 'error': None}}
+        for wrong in [{'Referer': self.origin + path} for path in
+                      ('/adult/network', '/adult/updates', '/', '/games/demo/index.html')] + [
+                      {'Origin': 'http://other.test'}, {'X-Cubby-Session': self.state.token}]:
+            self.assertEqual(self.request('POST', '/api/headphones', scan,
+                                           **{'Referer': referer, **wrong})[0], 403)
+        self.assertEqual(self.request('POST', '/api/network', body)[0], 400)
+        self.state.active_game = 'demo'
+        self.assertEqual(self.request('POST', '/api/headphones', scan, Referer=referer)[0], 409)
+        client.dispatch.assert_not_called()
+        self.state.active_game = None
+        status, headers, data = self.request('POST', '/api/headphones', scan, Referer=referer)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {'busy': 'scan', 'error': None})
+        client.dispatch.assert_called_once_with(body)
+        self.assertFalse(self.state.network_busy)
+
     def test_network_reply_is_sent_only_after_the_busy_flag_clears(self):
         from rocknix.server import Handler
         seen = []

@@ -7,6 +7,7 @@ function createState(){
  return {view:'library',detail:null,show(view){if(!['library','store','options'].includes(view))throw Error('Unknown view');this.view=view;this.detail=null;},select(game){this.detail=game;}};
 }
 const paths={controller:'M7 7h10q4 0 5 11l-2 2-5-4H9l-5 4-2-2Q3 7 7 7ZM6 10v5M3.5 12.5h5M16 11h.01M19 14h.01',trash:'M3 6h18M9 6V3h6v3M6 6l1 16h10l1-16M10 10v7M14 10v7',library:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v7H3zM14 15h7v7h-7z',store:'M4 8h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',options:'M10.2 4.51 10.07 1.58h3.86L13.8 4.51l2.22.92 1.98-2.17L20.74 6l-2.17 1.98.92 2.22 2.93-.13v3.86l-2.93-.13-.92 2.22L20.74 18 18 20.74l-1.98-2.17-2.22.92.13 2.93h-3.86l.13-2.93-2.22-.92L6 20.74 3.26 18l2.17-1.98-.92-2.22-2.93.13v-3.86l2.93.13.92-2.22L3.26 6 6 3.26l1.98 2.17ZM12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z',wifi:'M2 9.5a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01',update:'M3 11 12 3l9 8v10H3ZM12 18v-7M8.5 14.5 12 11l3.5 3.5',retry:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',play:'m8 4 13 8-13 8Z',back:'m14 4-8 8 8 8M6 12h16',phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18.5h2',check:'m4 12 5 5L21 5',pencil:'M15.5 4.5l4 4L8 20H4v-4ZM13 7l4 4',swap:'M4 9a8 8 0 0 1 14-4l2 2M20 3v4h-4M20 15a8 8 0 0 1-14 4l-2-2M4 21v-4h4',plus:'M12 5v14M5 12h14',players:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21M16 4.3a3.5 3.5 0 0 1 0 6.4M19 14.4a5.5 5.5 0 0 1 3 4.9V21',keyboard:'M2 5h20v14H2ZM5 9h2m2 0h2m2 0h2m2 0h2M5 13h2m2 0h2m2 0h2m2 0h2M7 16h10',adult:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 23v-5a7 7 0 0 1 14 0v5',empty:'M3 9h18v12H3ZM3 9l3-5h12l3 5M9 13h6',error:'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9ZM9.5 12.5h.01M14.5 12.5h.01M9.5 16.2q2.5-2 5 0',quit:'M12 2v10M6 5a9 9 0 1 0 12 0',cancel:'m5 5 14 14M19 5 5 19',loading:'M12 3a9 9 0 1 1-9 9',down:'M12 2v13m-5-5 5 5 5-5M3 18v4h18v-4',pick:'m6 9 6 6 6-6',alert:'m12 2 11 20H1ZM12 8v6m0 3v1',backspace:'M9 5h12v14H9l-6-7ZM12 9.5l5 5M17 9.5l-5 5',raise:'m6 15 6-6 6 6',lower:'m6 9 6 6 6-6',tag:'M3 3h8l10 10-8 8L3 11ZM7.5 7.5h.01',link:'M10 14a4.2 4.2 0 0 0 6 0l3.5-3.5a4.2 4.2 0 0 0-6-6L12 6M14 10a4.2 4.2 0 0 0-6 0l-3.5 3.5a4.2 4.2 0 0 0 6 6L12 18',unlink:'M13.5 6.5 15 5a4.2 4.2 0 0 1 6 6l-1.5 1.5M10.5 17.5 9 19a4.2 4.2 0 0 1-6-6l1.5-1.5M8 2v3M2 8h3M16 22v-3M22 16h-3',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2'};
+paths.headphones='M3 15v-3a9 9 0 0 1 18 0v3M3 15a3 3 0 0 1 3-3h2v9H6a3 3 0 0 1-3-3ZM21 15a3 3 0 0 0-3-3h-2v9h2a3 3 0 0 0 3-3Z';
 function faceArt(avatar,Avatars){return avatar==='cubby'?cubbyFace:Avatars.svg(avatar);}
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';}
 // Picture-only brand mark: a smiling cubby house.
@@ -1069,11 +1070,19 @@ function mount(host){
  const tiles=element(options,'div','settings-tiles'),controller=()=>{if(calibration)button(tiles,'controller','Adult controller setup',openController,'controller-settings settings-tile');};
  const feeds=()=>{if(platform.feedConfig&&platform.setFeedConfig)button(tiles,'store','Game feeds',openFeeds,'manage-feeds settings-tile');};
  const quit=()=>{if(platform.capabilities.quit)button(options,'quit','Quit application',openQuit,'quit-app');};
- // One list on every host. A host only adds pages its platform has (Wi-Fi, updates) in
- // front; Players, saves, Phones, controller and feeds are the core's, then power/quit.
- for(const entry of platform.settings||[]){if(entry.href?.startsWith('#adult-'))continue;const tile=button(tiles,entry.icon,entry.label,()=>openSetting(entry.href),'settings-tile');if(entry.notice)tile.dataset.notice='';}
+ // Everyday device settings first, optional accessories after saves.
+ function devicePages(afterSaves){
+  for(const entry of platform.settings||[]){
+   if(entry.href?.startsWith('#adult-')||!!entry.afterSaves!==afterSaves)continue;
+   const tile=button(tiles,entry.icon,entry.label,()=>openSetting(entry.href),'settings-tile');
+   if(entry.notice)tile.dataset.notice='';
+  }
+ }
+ devicePages(false);
  if(profiles)button(tiles,'players','Players',()=>openSetting('#adult-players'),'manage-players settings-tile');
- button(tiles,'trash','Game saves',()=>openSetting('#adult-saves'),'manage-saves settings-tile');if(link)button(tiles,'phone','Phones',()=>openSetting('#adult-link'),'manage-link settings-tile');
+ button(tiles,'trash','Game saves',()=>openSetting('#adult-saves'),'manage-saves settings-tile');
+ devicePages(true);
+ if(link)button(tiles,'phone','Phones',()=>openSetting('#adult-link'),'manage-link settings-tile');
  controller();feeds();if(platform.capabilities.power){const powerTile=button(tiles,'quit','Power',()=>openPowerMenu(powerTile),'settings-tile power-menu');}quit();
  // Past six tiles, a short screen takes four smaller ones a row to stay in two rows.
  tiles.classList.toggle('many',tiles.children.length>6);showNotice();showVersion();

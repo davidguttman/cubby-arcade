@@ -640,7 +640,8 @@ class Handler(assets.Handler):
             resolved[path] = result
             self._media_paths = resolved
             return result
-        if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js'}:
+        if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js',
+                    '/adult/headphones.js', '/adult/headphones.css'}:
             return str(self.state.app / 'rocknix/adult' / path.rsplit('/', 1)[1])
         if path.startswith('/games/'):
             target, _ = self.game_asset(self.state.games, raw)
@@ -697,8 +698,8 @@ class Handler(assets.Handler):
                 self.send_header('Content-Length', str(len(content)))
                 self.end_headers()
                 return io.BytesIO(content)
-        if path in {'/adult/network', '/adult/updates'}:
-            content = (self.state.app / ('rocknix/adult/updates.html' if path.endswith('updates') else 'rocknix/adult/network.html')).read_bytes().replace(
+        if path in {'/adult/network', '/adult/updates', '/adult/headphones'}:
+            content = (self.state.app / ('rocknix' + path + '.html')).read_bytes().replace(
                 b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
                     b'__DEVICE__', html.escape(self.state.device_label()).encode()).replace(
                     b'<head>', b'<head><script src="/rocknix/gamepad.js"></script>', 1).replace(
@@ -840,7 +841,8 @@ class Handler(assets.Handler):
             allowed = {self.origin+'/adult/updates'}
             if ready:
                 allowed |= {self.origin+'/', self.origin+'/play', self.origin+'/play/',
-                            self.origin+'/runtime/index.html', self.origin+'/adult/network'}
+                            self.origin+'/runtime/index.html', self.origin+'/adult/network',
+                            self.origin+'/adult/headphones'}
                 expected_token = (self.state.adult_token if self.headers.get('Referer','').startswith(self.origin+'/adult/') else self.state.token)
             if (not self.valid_host() or self.headers.get('Origin') != self.origin
                     or self.headers.get('Referer') not in allowed
@@ -882,9 +884,11 @@ class Handler(assets.Handler):
             except (OSError,ValueError,TypeError):
                 self.json_response({'error':'Update operation unavailable. Check update status before retrying.'},400)
             return
-        if self.path == '/api/network':
+        if self.path in {'/api/network', '/api/headphones'}:
+            headphones = self.path == '/api/headphones'
+            page = '/adult/headphones' if headphones else '/adult/network'
             if (not self.valid_host() or self.headers.get('Origin') != self.origin
-                    or self.headers.get('Referer') != self.origin + '/adult/network'
+                    or self.headers.get('Referer') != self.origin + page
                     or self.headers.get('X-Cubby-Session') != self.state.adult_token
                     or self.headers.get('Content-Type') != 'application/json'):
                 self.send_error(403)
@@ -902,7 +906,12 @@ class Handler(assets.Handler):
                         return
                     self.state.network_busy = True
                 try:
-                    result = self.state.network.dispatch(request)
+                    if headphones:
+                        result = self.state.network.dispatch({'action': 'headphones', 'request': request})['headphones']
+                    else:
+                        if not isinstance(request, dict) or request.get('action') == 'headphones':
+                            raise network.NetworkError('invalid_request')
+                        result = self.state.network.dispatch(request)
                 finally:
                     with self.state.lock:
                         self.state.network_busy = False

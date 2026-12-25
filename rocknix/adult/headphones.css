@@ -1,0 +1,35 @@
+.sound,.search,.device,.device button:first-child{display:flex;align-items:center;gap:12px}
+.sound{padding:12px 16px;border-radius:18px;background:rgba(16,9,28,.5)}
+.sound div,#status,.device button:first-child,.device bdi{flex:1;min-width:0}
+#output,#detail,.device bdi{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#output{font-size:22px;font-weight:700;margin:2px 0}
+#detail{color:#e6dcf4;font-size:14px}
+#discovery{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.search{padding:6px 0}
+#scan{min-width:100px}
+#devices{flex:1;min-height:0;overflow:auto;padding:6px;margin:0 -6px;scroll-padding:6px}
+#devices:empty{display:none}
+#discovery.empty{justify-content:center}
+.empty .search{flex-direction:column;gap:20px}
+.empty #status{flex:none;text-align:center}
+.empty #scan{width:200px;min-height:52px;font-size:17px}
+.device+.device{margin-top:12px}
+.device button:first-child{min-height:52px;text-align:left;background:rgba(255,255,255,.1);box-shadow:none}
+.device bdi{font-weight:650}
+.device strong{color:#ffd770}
+.device .connected strong{color:#5fd6a4}
+button[aria-disabled=true]{cursor:default}
+body.busy button[aria-disabled=true]{opacity:.6}
+dialog{width:min(420px,92vw);background:#2e2248;color:inherit;border:0;border-radius:20px;padding:24px}
+dialog::backdrop{background:rgba(8,4,16,.7)}
+h2{margin:0 0 8px;font-size:21px;overflow-wrap:anywhere}
+dialog footer{justify-content:flex-end;gap:14px;margin-top:24px}
+#forget{color:#ffb3a8}
+@media(max-width:480px){
+  h1{font-size:19px}
+  .sound{flex-wrap:wrap;gap:6px}
+  .sound div{flex-basis:100%}
+  #detail{white-space:normal;overflow-wrap:anywhere}
+  .device,.device button:first-child{gap:8px}
+  .device button{padding:8px 10px}
+}
