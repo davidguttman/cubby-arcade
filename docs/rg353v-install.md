@@ -26,6 +26,8 @@ Each versioned [GitHub release](releases.md) carries the image with its
 `.json` receipt and `.sha256` checksum. A built image or VM test is not
 hardware acceptance.
 
+For wireless sound, see [Bluetooth headphones](bluetooth-headphones.md).
+
 ### If this RG353V cannot boot ROCKNIX
 
 Some RG353V units have an internal Android/eMMC bootloader conflict. Read the

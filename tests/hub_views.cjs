@@ -779,7 +779,7 @@ for(const device of [false,true])test('everyday settings precede setup and feeds
   updateAttention:async()=>({attention:true})
  },windowOverrides:{HandheldOSD:{calibration,reset(){}},setInterval:()=>0,clearInterval(){}}});
  await settle();hub.show('options');assert.equal(host.querySelector('.manage-feeds'),null);passGate(host);
- const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Adult controller setup','Game feeds','Power','Quit application']:['Players','Game saves','Adult controller setup','Game feeds','Quit application'];
+ const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Adult controller setup','Game feeds','Power','Quit application']:['Players','Game saves','Adult controller setup','Game feeds','Quit application'];
  assert.deepEqual(settingsLabels(host),expected);
  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),expected[0]);
  if(device){const update=host.querySelectorAll('.settings-tile').find(tile=>tile.getAttribute('aria-label')==='Cubby updates');assert.ok(Object.hasOwn(update.dataset,'notice'),'Update tile retains its attention marker');assert.ok(host.querySelectorAll('.view-tab')[2].classList.contains('has-notice'),'Gear retains update attention');}
@@ -791,7 +791,7 @@ test('settings omit unsupported advanced actions without displacing everyday def
  assert.deepEqual(settingsLabels(host),['Game saves']);
  assert.equal(host.ownerDocument.activeElement,host.querySelector('.manage-saves'));hub.dispose();
  const device=mountedHub(games,[],{},{settings:deviceSettings()});await settle();device.hub.show('options');passGate(device.host);
- assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves']);
+ assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones']);
  assert.equal(device.host.ownerDocument.activeElement.getAttribute('aria-label'),'Wi-Fi settings');device.hub.dispose();
 });
 const picker=host=>host.querySelector('.player-picker');

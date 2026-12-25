@@ -120,6 +120,8 @@ To start stock ROCKNIX temporarily, create an empty `CUBBY-DISABLED` file on the
 visible FAT boot partition while powered off. Remove it to re-enable Cubby.
 This preserves games/saves; reflashing does not.
 
+For wireless sound, see [Bluetooth headphones](bluetooth-headphones.md).
+
 ## Customer acceptance is a separate hardware gate
 
 The native `rocknix/device/commissioning.py` actions accept an explicitly enrolled
