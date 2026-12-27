@@ -6,12 +6,13 @@ const nearby = {ssid: 'Fixture Wi-Fi', bssid: '02:00:00:00:00:01', signal: 90,
   security: 'WPA2', supported: true, connected: false};
 
 function page(scans, phone, link, seed, first) {
+  const showing = new Set(), ticks = [], time = {now: 1e9};
   const elements = new Map(), calls = [], timers = [], went = [], kept = {...seed};
   let inFlight = 0, maxInFlight = 0;
   class Element {
     constructor(tag = 'div') {
       this.tagName = tag; this.children = []; this.dataset = {}; this.hidden = false;
-      this.disabled = false; this.classList = {toggle() {}};
+      this.disabled = false; this.classList = {toggle(name, on) { if (on) showing.add(name); else showing.delete(name); }};
     }
     set innerHTML(_) { this.children = [{dataset: {}}]; }
     get firstChild() { return this.children[0]; }
@@ -24,7 +25,7 @@ function page(scans, phone, link, seed, first) {
     matches(selector) { return selector === this.tagName; }
   }
   for (const id of ['status', 'simulation', 'title', 'intro', 'password', 'password-panel', 'keyboard', 'networks',
-    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip', 'later', 'power', 'start', 'start-code', 'start-next', 'phone-back']) {
+    'rescan', 'verify', 'continue', 'connect', 'back', 'phone', 'phone-code', 'phone-name', 'phone-start', 'phone-stop', 'pair', 'pair-code', 'pair-skip', 'later', 'power', 'start', 'start-code', 'start-next', 'phone-back', 'working', 'working-title', 'working-steps', 'working-time']) {
     elements.set(id, new Element(['rescan', 'verify', 'continue', 'connect', 'back', 'phone-start', 'phone-stop', 'pair-skip', 'later', 'power', 'start-next', 'phone-back'].includes(id) ? 'button' : 'div'));
   }
   elements.get('continue').hidden = true;
@@ -48,10 +49,11 @@ function page(scans, phone, link, seed, first) {
     return {ok: !reply?.error, json: async () => action === 'scan' && Array.isArray(reply) ? {networks: reply} : reply};
   };
   vm.runInNewContext(fs.readFileSync('rocknix/adult/network.js', 'utf8'), {
-    document, fetch, localStorage: {getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; }}, Date, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}, HandheldKeyboard: {create: () => ({toggleCase() {}})}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {}, setInterval() { return 1; }, clearInterval() {},
+    document, fetch, localStorage: {getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; }}, Date: class extends Date { static now() { return time.now; } }, location: {replace(to) { went.push(to); }}, window: phone ? {CubbyQR: {matrix: () => [[true]]}, CubbyLink: link && {ready: Promise.resolve(link)}, HandheldKeyboard: {create: () => ({toggleCase() {}})}} : {}, navigator: {}, requestAnimationFrame() {}, clearTimeout() {}, setInterval(fn) { ticks.push(fn); return 1; }, clearInterval() {},
     setTimeout(callback, delay) { timers.push({callback, delay}); }
   });
   return {
+    showing, time, tick() { ticks.forEach(fn => fn()); }, steps: () => elements.get('working-steps').children.map(row => row.className),
     elements, calls, timers, went, kept, maxInFlight: () => maxInFlight,
     status: () => elements.get('status').textContent,
     scanCount: () => calls.filter(action => action === 'scan').length,
@@ -230,4 +232,37 @@ test('typing the Wi-Fi with the controller moves on by itself once the Cubby is 
   p.elements.get('connect').onclick(); await settle(); await settle(); await run(p);
   assert.ok(p.calls.includes('connect'));
   assert.deepEqual(p.went, ['/'], 'no Continue button to find');
+});
+
+test('every wait takes over the screen and counts, and leaves with the wait', async () => {
+  const link = fakeLink(), p = page([[nearby]], () => hosting, link); await settle(); await settle();
+  assert.ok(!p.showing.has('working'), 'a code to scan is not a wait');
+  p.elements.get('start-next').onclick();
+  assert.ok(p.showing.has('working'), 'at once, not when the host has answered');
+  assert.equal(p.elements.get('working-title').textContent, 'Getting the Wi-Fi code ready…');
+  p.tick(); assert.equal(p.elements.get('working-time').textContent, '');
+  p.time.now += 65000; p.tick();
+  assert.equal(p.elements.get('working-time').textContent, 'Still working · 1:05 · This can take a couple of minutes');
+  await settle(); await settle();
+  assert.ok(!p.showing.has('working')); assert.equal(p.elements.get('phone').hidden, false);
+});
+
+test('joining from the phone shows each step the host reports; a wrong password gives the code and the focus back', async () => {
+  let state = hosting;
+  const p = page([[nearby]], () => state, fakeLink()); await settle(); await settle();
+  p.elements.get('start-next').onclick(); await settle(); await settle();
+  const next = async () => { p.timers.shift().callback(); await settle(); await settle(); };
+  state = {phone: 'joining', step: 'finding'}; await next();
+  assert.ok(p.showing.has('working')); assert.deepEqual(p.steps(), ['now', '', '', '']);
+  state = {phone: 'joining', step: 'connecting'}; await next(); assert.deepEqual(p.steps(), ['done', 'now', '', '']);
+  state = {phone: 'joining', step: 'checking'}; await next(); assert.deepEqual(p.steps(), ['done', 'done', 'now', '']);
+  state = {...hosting, retry: true}; await next();
+  assert.ok(!p.showing.has('working')); assert.match(p.status(), /password didn’t work/);
+});
+
+test('the wait stays up while Cubby itself is opening', async () => {
+  const p = page([[nearby]], () => hosting, fakeLink()); await settle(); await settle();
+  p.elements.get('later').onclick(); await settle(); await settle();
+  assert.deepEqual(p.went, ['/']); assert.ok(p.showing.has('working'));
+  assert.equal(p.elements.get('working-title').textContent, 'Starting Cubby…');
 });

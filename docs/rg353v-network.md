@@ -29,6 +29,13 @@ On first launch the local device server opens first-time setup, in two screens:
   gives the steps below, and a Cubby that cannot host, or has no phone link, goes
   straight to them.
 
+Every wait takes over the whole screen (`work` in `network.js`): a turning ring, what is
+happening, and after five seconds a running clock, so a busy Cubby never looks frozen.
+Nothing that cannot be used meanwhile stays up: no old code, no dimmed buttons. Joining
+also shows its steps; while the phone's password is being tried they come from the host
+(`step` in the `phone-status` answer: `finding`, `connecting`, `checking`). The last one,
+**Starting Cubby…**, stays until the hub is drawn.
+
 Once online, a phone that scanned the first code is linked by itself and the screen
 goes to Cubby. If no phone did, the first code is shown once more, with **Skip for now**.
 

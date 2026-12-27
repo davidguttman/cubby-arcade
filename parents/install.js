@@ -7,6 +7,10 @@
   const demo = doc.getElementById('install-demo'), steps = doc.getElementById('install-steps');
   const display = win.matchMedia('(display-mode: standalone)');
   let prompt = null, installedHere = false;
+  // One row near the top of whatever page is showing; the steps open in place. parents.js draws its pages again
+  // on every change, so it asks for the row each time.
+  const home = doc.getElementById('install-home');
+  win.CubbyInstallPlace = () => { const slot = doc.querySelector?.('.install-slot'); (slot || home)?.appendChild(card); };
   const installed = () => installedHere || display.matches || nav.standalone === true;
   function render() {
     offline.hidden = nav.onLine !== false;
@@ -51,7 +55,7 @@
     try { await current.prompt(); await current.userChoice; } catch (_) { /* Browser menu remains available. */ }
     finally { button.disabled = false; render(); }
   });
-  render();
+  render(); win.CubbyInstallPlace();
   if (win.isSecureContext && nav.serviceWorker) {
     win.addEventListener('load', () => {
       nav.serviceWorker.register('worker.js', {scope: '/parents/', updateViaCache: 'none'}).catch(() => {

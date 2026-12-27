@@ -17,6 +17,12 @@ pairing waits a day for the Cubby (`keep` in `link.js`), not the usual ten minut
 both sides. A phone that already looks after other Cubbies lands on the new one's page
 all the same.
 
+A Cubby's page is in the order a grown-up needs it: its name, whether it is on and who
+plays; an update, only when there is one; **Add Cubby to your home screen**, one row that
+opens in place (absent in the installed app); **On this Cubby**, its games, where one with
+grown-up controls opens them; **Add games**, three until **Show all**; **Settings**, with
+the version; and Forget last. The page of a Cubby being set up has the guide first.
+
 ## Ownership and discovery
 
 This is only Cubby's generic pairing/device dashboard. Each **game** owns its
@@ -205,8 +211,8 @@ tab's question on the Cubby, since pairing a phone is itself behind that questio
 
 ## Adding games from the phone
 
-A Cubby's page has **Add games**: the Store of whoever is playing on that Cubby, as its
-own hub shows it. The Cubby tells it in its settings (`store: {player, games: [{id, title,
+A Cubby's page has **Add games**: what it does not have yet from the Store of whoever is
+playing on it, as its own hub shows it. The Cubby tells it in its settings (`store: {player, games: [{id, title,
 artwork?, state}]}` from `phoneStore` in `runtime/core/hub.js`; `state` is `store`,
 `installing`, `installed` or `failed`), and the phone sends `{install: {id}}` on
 `link.settings`. The hub starts the same install as pressing download on the Cubby, only
@@ -217,8 +223,8 @@ it is taken when the Cubby is on its home screen. A Cubby from before this tells
 
 ## Updating a Cubby from the phone
 
-A Cubby's page shows **Cubby software**: the version it runs and, when there is a newer
-one, a button to install it. The handheld's server says both in its update-attention
+A Cubby's page shows the version it runs under **Settings** and, when there is a newer
+one, **Update ready** at the top with a button to install it. The handheld's server says both in its update-attention
 answer (`installed`, `available`), the hub passes them on in its settings (`update`), and
 the phone sends `{update: {}}` on `link.settings`. The hub asks its host
 (`platform.updateNow`, `/api/update-now` on the handheld), which walks the updater through
@@ -267,7 +273,7 @@ an in-app retry/back path rather than navigating away.
 
 ## Install
 
-The installation card shows steps for the phone it is on (iPhone, Android with or without the browser's
+The installation row opens to steps for the phone it is on (iPhone, Android with or without the browser's
 own install prompt, other) and a small looping picture of where to tap. It is absent in the installed app.
 
 - Android/Chrome and desktop Chrome/Edge: **Install Cubby** when offered, or the browser's

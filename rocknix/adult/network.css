@@ -28,8 +28,26 @@ button.round{display:grid;place-items:center;flex:none;width:44px;padding:0;bord
 #status[data-tone=ok]::before{background:#5fd6a4}
 #status[data-tone=warn]::before{background:#ffc94d}
 #status[data-tone=bad]::before{background:#ff8f7f}
-body.busy #status::before{background:#ffc94d;animation:pulse .9s ease-in-out infinite alternate}
-@keyframes pulse{to{opacity:.25}}
+#status[data-tone=bad]{font-size:17px;font-weight:700;color:#ffc2b8}
+/* Busy is a turning ring, as on the hub. CSS only and transform only, so it keeps turning while the page waits. */
+body.busy #status::before,.ring{box-sizing:border-box;background:none;border:3px solid rgba(255,201,77,.28);border-top-color:#ffc94d;border-radius:50%;animation:turning 1s linear infinite}
+body.busy #status::before{width:18px;height:18px}
+@keyframes turning{to{transform:rotate(360deg)}}
+
+/* A wait takes the whole screen: what is happening, how far along it is, and a clock that moves. Nothing that
+   cannot be used just now (an old code, a list, dimmed buttons) stays up looking frozen. */
+#working{display:none;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+body.working #working{display:flex}
+body.working #intro,body.working #networks,body.working #actions,body.working .phone-panel,body.working #password-panel,body.working .controls,body.working header button{display:none}
+body.working #status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ring{flex:none;width:84px;height:84px;border-width:9px}
+#working h2{margin:0;font-size:24px;font-weight:750;line-height:1.2}
+#working-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;text-align:left;font-size:17px;color:#a99bc2}
+#working-steps li{display:flex;align-items:center;gap:10px}
+#working-steps li::before{content:"";flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.1);font-size:14px;font-weight:800;line-height:1}
+#working-steps li.done{color:#e6dcf4}#working-steps li.done::before{content:"✓";background:#5fd6a4;color:#150f22}
+#working-steps li.now{color:#fff4e6;font-weight:700}#working-steps li.now::before{background:#ffc94d}
+#working-time{min-height:20px;font-size:15px;color:#cdbfe6;font-variant-numeric:tabular-nums}
 
 #networks{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px;margin:0 -6px}
 .network{display:flex;align-items:center;gap:12px;flex:none;width:100%;min-height:52px;padding:6px 14px;text-align:left;background:rgba(255,255,255,.08);box-shadow:none}
@@ -80,4 +98,4 @@ body.phoning #networks,body.phoning #actions,body.phoning .list-hints{display:no
 #action[aria-disabled=true]{background:#3b2d57;color:#cdbfe6;box-shadow:0 3px 0 rgba(0,0,0,.28);cursor:default}
 .note{font-size:13px;color:#cdbfe6}
 #unit:empty{display:none}
-@media (prefers-reduced-motion:reduce){body.busy #status::before{animation:none}}
+@media (prefers-reduced-motion:reduce){body.busy #status::before,.ring{animation-duration:4s}}

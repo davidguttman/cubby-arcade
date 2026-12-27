@@ -7,14 +7,13 @@ main{max-width:520px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16
 header{display:flex;align-items:center;gap:12px;margin:8px 4px 28px}
 .logo{width:44px;height:44px}.logo .roof,.house .roof{fill:var(--honey)}.logo .door,.house .door{fill:var(--ink)}.logo .face,.house .face{fill:var(--honey);stroke:var(--honey);stroke-width:2.4;stroke-linecap:round}.logo .face path,.house .face path{fill:none}
 h1{font-size:24px;line-height:1.1;margin:0;font-weight:800;letter-spacing:-.2px}.tagline{margin:2px 0 0;font-size:13px;color:var(--soft)}
-h2{font-size:13px;margin:0 0 12px;color:var(--soft);font-weight:700;text-transform:uppercase;letter-spacing:1.1px}
+h2{font-size:18px;line-height:1.25;margin:0 0 12px;font-weight:800;letter-spacing:-.1px}
 h2.section{margin:0 6px 10px}
-h2.big{font-size:22px;line-height:1.2;color:var(--text);text-transform:none;letter-spacing:-.2px;font-weight:800;margin:0 0 6px}
+h2.big{font-size:22px;line-height:1.2;letter-spacing:-.2px;margin:0 0 6px}
 p{margin:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px;margin:0 0 14px}
 .card p+h2{margin-top:18px}
 .hint{font-size:14px;color:var(--soft);margin-top:10px!important}.card>.hint:first-child,.card h2+.hint{margin-top:0!important}
-.eyebrow{font-size:13px;font-weight:700;color:var(--honey);text-transform:uppercase;letter-spacing:1.1px;margin-bottom:6px}
 
 button{font:inherit;min-height:48px;padding:10px 18px;border-radius:16px;border:0;background:var(--honey);color:var(--ink);font-weight:700;cursor:pointer}
 button:active{transform:scale(.985)}
@@ -30,31 +29,42 @@ button.self{display:flex;justify-content:center;gap:8px;margin-top:22px;border-c
 /* The list of Cubbies */
 button.cubby-row{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;padding:14px 16px;margin:0 0 10px;text-align:left;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:22px;font-weight:inherit}
 .cubby-mark{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--raised)}.cubby-mark .house{width:34px;height:34px}
-.cubby-mark.big{width:76px;height:76px;border-radius:24px}.cubby-mark.big .house{width:50px;height:50px}
+.cubby-mark.big{width:64px;height:64px;border-radius:20px}.cubby-mark.big .house{width:42px;height:42px}
 .cubby-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.cubby-name{font-weight:800;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cubby-line{display:flex;align-items:center;gap:10px;min-width:0}.cubby-faces{font-size:16px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
 .chevron{flex:none;color:var(--soft);font-size:22px;line-height:1}
-.add-card{margin-top:22px;background:transparent;border-style:dashed}
+/* A row that opens in place */
+summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-weight:700;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"›";color:var(--soft);font-size:22px;line-height:1;transition:transform .15s}details[open]>summary::after{transform:rotate(90deg)}
+summary:focus-visible{outline:3px solid var(--honey);outline-offset:3px;border-radius:12px}
+details.card{padding:6px 18px}details.card[open]{padding-bottom:18px}
+.fold ul{margin:4px 0 8px;padding-left:20px}.fold.plain{margin-top:8px}.fold.plain>summary{color:var(--soft);font-size:15px}
 .paste-pairing{margin-top:14px;width:100%;background:var(--raised);color:var(--text)}
 
 /* One Cubby's page */
 .page-bar{margin:0 -6px 6px}
 button.page-back{background:transparent;color:var(--honey);padding:10px 8px;min-height:44px;font-weight:700}
-.hero{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;margin:4px 0 22px}
-button.name{background:none;padding:0;min-height:0;color:inherit;font-weight:800;font-size:24px;letter-spacing:-.2px;display:inline-flex;align-items:center;gap:8px}
-.away-note{font-size:14px;color:var(--soft);text-align:center;margin:-8px 12px 16px}
-.players{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0}.players li{display:flex;align-items:center;gap:6px;padding:7px 14px 7px 10px;border-radius:999px;background:var(--raised);font-weight:700}.face{font-size:20px;line-height:1}
-.games{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.game{display:block;color:inherit;text-decoration:none;border-radius:16px;overflow:hidden;background:var(--raised)}
-.game img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}.game span{display:block;padding:9px 12px;font-weight:700;font-size:15px}
-button.setting{display:flex;width:100%;justify-content:space-between;align-items:center;background:var(--raised);color:inherit;font-weight:700;text-align:left}
-.offers{display:flex;flex-direction:column;gap:10px;margin-top:14px}
-.offer{display:flex;align-items:center;gap:12px;padding:8px;border-radius:16px;background:var(--raised)}
-.offer img,.offer-blank{flex:none;width:84px;aspect-ratio:3/2;object-fit:cover;border-radius:10px;background:var(--bg)}
+.hero{display:flex;align-items:center;gap:14px;margin:4px 4px 20px}.hero-text{min-width:0;flex:1}
+.hero-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}.who{display:inline-flex;align-items:center;gap:5px;font-size:15px;font-weight:600}.who .face{font-size:17px}
+button.name{background:none;padding:0;min-height:0;color:inherit;font-weight:800;font-size:24px;letter-spacing:-.2px;line-height:1.15;text-align:left;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px}
+.away-note{font-size:14px;color:var(--soft);margin:-6px 4px 16px}
+.face{font-size:20px;line-height:1}
+button.setting{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;width:100%;background:var(--raised);color:inherit;font-weight:700;text-align:left}
+.setting .chevron{grid-area:1/2/3/3}.setting-about{grid-row:2;font-size:14px;font-weight:500;color:var(--soft)}
+.offers{display:flex;flex-direction:column;gap:10px}
+.offer,button.game{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:16px;background:var(--raised);color:inherit;text-align:left}
+.game .chevron{padding-right:8px}.offer-title>span{display:block}.game-controls{font-size:14px;font-weight:600;color:var(--honey)}
+.offer img,.game img,.offer-blank{flex:none;width:84px;aspect-ratio:3/2;object-fit:cover;border-radius:10px;background:var(--bg)}
+.offer-blank{display:grid;place-items:center}.offer-blank .house{width:26px;opacity:.55}
 .offer-title{flex:1;min-width:0;font-weight:700;font-size:16px}
 .offer-state{flex:none;font-size:14px;font-weight:700;color:var(--soft);padding-right:8px}.offer-state.done{color:var(--good)}.offer-state.busy{color:var(--honey)}
+.offer-state.busy::before,.waiting::before{content:"";flex:none;display:inline-block;box-sizing:border-box;border:3px solid rgba(255,201,77,.28);border-top-color:var(--honey);border-radius:50%;animation:turning 1s linear infinite}
+.offer-state.busy::before{width:14px;height:14px;margin-right:7px;vertical-align:-2px}.waiting::before{width:22px;height:22px}
+@keyframes turning{to{transform:rotate(360deg)}}
+button.show-all{margin-top:12px}.update-now{width:100%;margin-top:14px}
 button.offer-add{flex:none;min-height:40px;padding:6px 18px;border-radius:999px}
-.software-line{display:flex;align-items:center;justify-content:space-between;gap:12px}.software-version{font-weight:700}
+.software-line{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.software-version{color:var(--soft);font-size:15px}
 button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-size:15px}
 
 /* The guide a new Cubby's first code opens */
@@ -65,11 +75,10 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 .steps li.done .step-mark{background:#17422f;color:var(--good)}.steps li.done .step-text{opacity:.6}
 .step-text{display:flex;flex-direction:column;gap:2px;min-width:0}.step-text span{font-size:15px;color:var(--soft)}
 .waiting{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--raised);font-size:15px;font-weight:600}
-.waiting::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--honey);animation:waiting .9s ease-in-out infinite alternate}@keyframes waiting{to{opacity:.25}}
 .guide-link{display:inline-block;margin-top:12px;color:var(--honey);font-weight:700;text-decoration:none}
-@media (prefers-reduced-motion:reduce){.waiting::before{animation:none}button:active{transform:none}}
+@media (prefers-reduced-motion:reduce){.waiting::before,.offer-state.busy::before{animation-duration:4s}button:active{transform:none}}
 
-#install-card{margin-top:22px}#install-button{margin-top:14px;width:100%}
+#install-button{margin-top:14px;width:100%}
 /* A small looping picture of where to tap: three scenes, shown one after another, in step with the list. */
 .glyph{display:inline-block;width:18px;height:18px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .demo{display:flex;justify-content:center;margin:18px 0 4px}
@@ -98,7 +107,6 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 @media (prefers-reduced-motion:reduce){.scene,.tap,.icons i.cubby,.install .steps li{animation:none}.scene.one{opacity:1}.install .steps li{opacity:1}}
 ol{padding-left:22px;margin:12px 0 0}li{margin:6px 0}
 
-button.game{padding:0;text-align:left;color:inherit;font-weight:inherit}
 #app.with-companion{height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));min-height:360px}
 main:has(.with-companion){max-width:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .companion-panel{height:100%;display:flex;flex-direction:column}
@@ -107,8 +115,6 @@ main:has(.with-companion){max-width:100%;padding:env(safe-area-inset-top) 0 env(
 .companion-frame{border:0;display:block;width:100%;flex:1;min-height:0;background:var(--bg)}
 .companion-status{padding:12px;margin:0!important}.companion-retry{align-self:flex-start;margin:0 12px 12px}
 
-button.setting{display:flex;width:100%;justify-content:space-between;align-items:center;background:var(--raised);color:inherit;font-weight:700;text-align:left}
-.chevron{color:var(--soft);font-size:20px;line-height:1}
 .feeds-panel .companion-bar{padding:0 0 12px;margin-bottom:14px}
 .feed-players{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 button.feed-player{display:flex;align-items:center;gap:6px;border-radius:999px;background:var(--raised);color:inherit;border:2px solid transparent}
@@ -128,8 +134,5 @@ button.feed-switch{flex:none;width:56px;min-height:32px;height:32px;padding:3px;
 .feeds-panel input{display:block;width:100%;font:inherit;min-height:44px;padding:8px 12px;margin-top:8px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:inherit}
 .feeds-panel input:first-of-type{margin-top:0}
 .feed-error{color:#ffb4a8}
-.players+h2{margin-top:16px}
-main:has(.with-feeds) #install-card{display:none}
-#install-card{margin-top:14px}
 .card .needs-update{margin-top:0!important}
 .card p+h2{margin-top:16px}

@@ -296,6 +296,21 @@ class PhoneSetupTests(unittest.TestCase):
         self.assertTrue(self.manager.complete)
         self.assertEqual(self.radio.tried, ['02:00:00:00:00:01'])
 
+    def test_the_screen_hears_each_step_of_a_join_and_none_after_it(self):
+        self.phone.start()
+        self.assertNotIn('step', self.phone.describe())
+        said, scan, connect, finish = [], self.radio.scan, self.radio.connect, self.manager.finish
+        def heard(work):
+            def run(*args):
+                said.append(self.phone.describe().get('step'))
+                return work(*args)
+            return run
+        self.radio.scan, self.radio.connect, self.manager.finish = heard(scan), heard(connect), heard(finish)
+        self.phone.state, self.phone.step = 'joining', 'finding'
+        self.phone.join('Home', 'correct horse', 0, sleep=lambda _: None)
+        self.assertEqual(said, ['finding', 'connecting', 'checking'])
+        self.assertNotIn('step', self.phone.describe())
+
     def test_a_wrong_password_brings_the_setup_network_back_saying_so(self):
         self.phone.start()
         self.phone.join('Home', 'wrong', 0, sleep=lambda _: None)

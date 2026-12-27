@@ -132,7 +132,7 @@ test('game-owned companions come from installed manifests, without public catalo
   assert.equal(anchors()[0].href,undefined,'game controls do not navigate away from the installed app');
   p.back(); p.visit('Fox');
   assert.equal(anchors().length,0);
-  assert.ok(p.all().some(n=>n.textContent==='No installed games with grown-up controls.'));
+  assert.ok(p.all().some(n=>n.textContent==='No games yet.'));
   p.back(); p.visit('Older Cubby');
   assert.equal(anchors().length,0);
   assert.ok(p.all().some(n=>n.textContent.includes('update Cubby')));
@@ -303,8 +303,9 @@ test('games from the Cubby\'s Store are added from its page: the phone asks, the
   const link = await p.link; link.settings = {send(body, to) { sent.push([body, to]); return 'm1'; }};
   p.change();
   const text = () => p.all().map(n => n.textContent).filter(Boolean);
-  assert.ok(text().some(t => /for Lex/.test(t)));
-  assert.ok(text().includes('On this Cubby ✓')); assert.ok(text().includes('Installing…'));
+  const own = () => { const card = p.all().find(n => n.className === 'card own-games'); return p.all(card).map(n => n.textContent).filter(Boolean); };
+  assert.ok(own().includes('Spell Castle') && !own().includes('Trail Mix'), 'what it has is listed apart from what it could have');
+  assert.ok(text().includes('Installing…'));
   assert.ok(!text().includes('Nope') && !text().includes('Sneaky'), 'only what a Cubby can really offer is shown');
   const add = p.all().filter(n => n.className === 'offer-add'); assert.equal(add.length, 1);
   add[0].listeners.click();
@@ -313,7 +314,7 @@ test('games from the Cubby\'s Store are added from its page: the phone asks, the
   cubby.settings.store.games[0].state = 'installing'; p.change();
   assert.equal(text().filter(t => t === 'Installing…').length, 2);
   cubby.settings.store.games[0].state = 'installed'; p.change();
-  assert.equal(text().filter(t => t === 'On this Cubby ✓').length, 2);
+  assert.ok(own().includes('Trail Mix')); assert.equal(text().filter(t => t === 'Trail Mix').length, 1, 'never in both lists');
   // An older Cubby tells its settings but no Store: nothing is shown, never a dead list.
   const old = await companionPage([{id:'o',name:'Old',confirmed:true,connected:true,players:[],games:[],companions:[],settings:{name:'Old'}}]);
   (await old.link).settings = {send() {}}; old.change();
@@ -369,4 +370,14 @@ test('a Store too long to tell says there is more, and a feed list too big to se
   p.all().find(n => n.tag === 'button' && n.children.some(c => c.textContent === 'Game feeds')).listeners.click();
   p.all().find(n => n.className === 'feed-switch').listeners.click();
   assert.ok(p.text().some(t => /too much to send at once/.test(t)));
+});
+
+test('a Cubby\'s page is in the order a grown-up needs it, and a long Store is folded without hiding a download', async () => {
+  const games = ['a','b','c','d','e','f'].map(id => ({id,title:'Game '+id,state:'store'})); games[5].state = 'installing';
+  const p = await companionPage([{id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:['mine'],companions:[],settingsDone:[],settings:{store:{games},update:{installed:'0.75.0',available:'0.76.0'}}}]);
+  const at = text => p.all().findIndex(n => n.textContent === text || n.className === text);
+  const order = ['Indigo','Online','Update to 0.76.0','install-slot','On this Cubby','Mine','Add games','Settings','Version 0.75.0','Forget Indigo'].map(at);
+  assert.ok(order.every(i => i >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(at('Game c') > 0 && at('Game d') < 0 && at('Game f') > 0);
+  p.all().find(n => n.textContent === 'Show all 6').listeners.click(); assert.ok(at('Game d') > 0);
 });

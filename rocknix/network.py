@@ -543,6 +543,7 @@ class PhoneSetup:
         self.onboarding, self.adapter = onboarding, onboarding.adapter
         self.state, self.error, self.password, self.networks = 'off', False, '', []
         self.ssid = setup_ssid()
+        self.step = ''  # what `join` is doing now, so the screen can say so: finding, connecting, checking
         self.server = self.names = None
         self.guard = threading.Lock()
 
@@ -550,6 +551,8 @@ class PhoneSetup:
         # Never a key called 'error': the client on the other side of the socket reads that as a failed request.
         result = {'phone': self.state, 'retry': self.error, 'complete': self.onboarding.complete,
                   'simulation': self.adapter.simulation}
+        if self.state == 'joining' and self.step:
+            result['step'] = self.step
         if self.state == 'hosting':
             result.update(ssid=self.ssid, code='WIFI:T:WPA;S:%s;P:%s;;' % (self.ssid, self.password))
         return result
@@ -655,7 +658,7 @@ class PhoneSetup:
         with self.guard:
             if self.state != 'hosting' or not any(row['ssid'] == ssid for row in self.networks):
                 return False
-            self.state = 'joining'
+            self.state, self.step = 'joining', 'finding'
         threading.Thread(target=self.join, args=(ssid, password, delay), daemon=True).start()
         return True
 
@@ -674,6 +677,7 @@ class PhoneSetup:
                     if rows:
                         break
                     sleep(2)
+                self.step = 'connecting'
                 for row in rows[:3]:
                     try:
                         self.adapter.connect(row['bssid'], password)
@@ -682,10 +686,12 @@ class PhoneSetup:
                     except NetworkError:
                         continue
                 if joined:
+                    self.step = 'checking'
                     self.onboarding.finish()
             finally:
                 password = None
                 with self.guard:
+                    self.step = ''
                     if joined:
                         self.state, self.error = 'joined', False
                     else:
