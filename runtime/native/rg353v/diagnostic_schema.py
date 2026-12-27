@@ -5,7 +5,7 @@ EVENTS = frozenset("""
 enabled startup hub game web-crash web-refresh
 install-start install-failed install-finished remove-start remove-failed remove-finished
 no-pulse pulse-returned
-js-error js-rejection ui-delay pad-read-error
+js-error js-rejection ui-delay pad-read-error pad-lost pad-returned pad-wait
 audio-running audio-suspended audio-interrupted audio-closed audio-stall audio-recovered
 trash-open trash-shown trash-confirm trash-cancel trash-wait trash-request trash-done trash-failed
 """.split())
