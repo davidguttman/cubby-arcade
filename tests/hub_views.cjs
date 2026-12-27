@@ -866,7 +866,7 @@ for(const target of ['.manage-feeds','.advanced-settings','.power-menu','gear'])
  connect({});await settle();
  assert.ok(host.ownerDocument.activeElement===selected());
  if(target==='.manage-feeds')host.querySelector('.back-settings').click();
- assert.deepEqual(settingsLabels(host).slice(5),['Manage from your phone','Advanced','Power']);
+ assert.deepEqual(settingsLabels(host).slice(5),['Parent app','Advanced','Power']);
  hub.dispose();
 });
 for(const handheld of [true,false])test('phone management explains available actions before pairing and returns focus; handheld='+handheld,async()=>{

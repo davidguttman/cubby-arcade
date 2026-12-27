@@ -698,7 +698,7 @@ views: shoulders and Select never switch them. Library games are uninstalled
 from the Store, where they stay checked and dimmed but selectable.
 
 After the math question, **Settings** shows labeled buttons. To add games or
-update a handheld from a phone, choose **Manage from your phone → Add a phone**.
+update a handheld from a phone, choose **Parent app → Add a phone**.
 Scan the code with the phone’s camera and open the link. No app install is required.
 **Advanced** groups
 **Diagnostics** (handheld only), **Controller setup** and **Game feeds** where

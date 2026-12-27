@@ -246,7 +246,7 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(self.request('GET', '/runtime/core/' + name), (200, (ROOT / 'runtime/core' / name).read_bytes()))
         # Phone management is the shared hub's own tile, not a bridge entry.
         hub = self.request('GET', '/runtime/core/hub.js')[1]
-        self.assertIn(b"Manage from your phone", hub)
+        self.assertIn(b"Parent app", hub)
         self.assertIn(b"openPhones,'manage-link'", hub)
 
 

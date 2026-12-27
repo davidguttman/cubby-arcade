@@ -98,7 +98,7 @@ test('first and additional Cubby pairing directions identify the new setting and
   another.back();
   for (const page of [first, another]) {
     const text = page.all().map(n => n.textContent).join(' ');
-    assert.match(text, /gear tab.*Manage from your phone.*Add a phone/);
+    assert.match(text, /gear tab.*Parent app.*Add a phone/);
     assert.match(text, /phone icon/);
   }
 });

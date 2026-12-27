@@ -59,7 +59,7 @@ def exercise(page, origin, width, captures, audio):
         page.get_by_role('button', name=digit, exact=True).click()
     page.locator('.gate-submit').click()
     tile = page.get_by_role('button', name='Bluetooth headphones')
-    phone = page.get_by_role('button', name='Manage from your phone', exact=True)
+    phone = page.get_by_role('button', name='Parent app', exact=True)
     phone.wait_for()
     tiles = page.locator('.settings-tile')
 
@@ -70,7 +70,13 @@ def exercise(page, origin, width, captures, audio):
         assert tiles.evaluate_all(f'ts=>ts.every({fits})')
         capture(name)
 
-    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Manage from your phone', 'Advanced', 'Power'])
+    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Parent app', 'Advanced', 'Power'])
+    # Every tile in the main grid keeps a single line at the same type size.
+    assert page.locator(".settings-tiles .setting-label").evaluate_all("""labels => {
+        const size = getComputedStyle(labels[0]).fontSize;
+        return labels.length === 8 && labels.every(label => getComputedStyle(label).fontSize === size &&
+            label.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)));
+    }""")
     positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
     columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
     assert len(columns) == 4 and len(rows) == 2, positions_xy
