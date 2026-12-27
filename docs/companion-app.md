@@ -46,6 +46,74 @@ Existing releases without companion metadata remain playable but need a new
 release to appear here. Existing standalone companions must migrate to the SDK;
 Cubby never falls back to asking a parent for another game-specific pairing.
 
+## The line between a phone and a Cubby
+
+Phone and Cubby talk through [BounceByte](https://bouncebyte.dev), a public relay that
+copies each POST on a channel to whoever is listening to it at that moment. It stores
+nothing, promises nothing, says nothing about who is there, and closes every connection
+after five minutes. There is one path, for every host; there is no direct (WebRTC)
+connection. The handheld's browser never had one, the runtime never shipped a library
+for one, and it needed the relay to be introduced anyway.
+
+Everything that makes this reliable is in `runtime/core/link.js`, the same for every
+host. A host supplies only a transport, `setRooms` and `send`: `createBrowserTransport`
+in the page, or `rocknix/link.py` in the handheld's server, which keeps listening while
+the page changes between the hub and games.
+
+- **Privacy.** Pairing gives both sides one 16-byte secret. The channel name is a hash of
+  it, and everything posted is sealed with a key derived from it. The relay sees neither
+  names nor content; it does see addresses, times and sizes. A post is
+  `<sender id>.<sealed text>`; the id is only there so a device can skip its own echo
+  cheaply. The sealed part also says which side spoke, which is what is trusted.
+- **Presence.** An open phone page asks each Cubby `here?` every 20 seconds and shows it as
+  online until it has been quiet for 50. A Cubby only answers, so with no phone page open
+  it posts nothing, apart from one word each time its connection is renewed. A dropped
+  connection is not "away": the five-minute renewal never shows.
+- **What a device says about itself** (name, players, games, settings, changes dealt with)
+  is one `hello`, under a mark of its contents. Every `here` says which mark the sender
+  holds of the other, so a lost `hello` is noticed and said again.
+- **Messages** are held in the sender's storage until the other side has stored them and
+  said so. They are sent only while the other side is present, one at a time per game (or
+  for settings) so a retry can never land after a newer change, and again after 4, 8, 16…
+  up to 60 seconds. The receiver remembers ids, so a repeat is acknowledged and not used
+  twice. A settings change stays in the Cubby's storage until the hub has finished with
+  it; after three hubs that never finish, it is reported done and dropped.
+- **Limits.** After a 429 or 503 a device sends nothing for `Retry-After` or its own
+  growing wait, whichever is longer. (The relay always says one second, and does not let a
+  web page read even that.) Its limits are per home address: 5 requests a second and 20
+  open connections. Each paired phone costs a Cubby one connection, and each paired Cubby
+  costs an open phone page one.
+
+### Small messages only
+
+The relay takes 16 KiB, so a message's body is at most `MAX_MESSAGE` (11,000 bytes of
+JSON). `send` throws `Too big to send…` for more; a companion's `line.send` rejects with
+the same words. No images: send a small description or an address. Something larger left
+in the queue by an earlier version stays there, counted as waiting, and holds nothing up.
+
+A `hello` must always fit too. `fitHello` gives things up in this order: Store pictures,
+companion pictures, the tail of the Store (marked `more`, and the phone says there are
+more on the Cubby), companion titles, then the whole list of games, and last the feeds. A
+phone that hears no list keeps the one it had; it is never sent part of the games list,
+which would look like games removed. An ordinary shelf of seven games fits whole.
+
+### Cubbies from before this
+
+Versions up to 0.74.0 used another relay and cannot be heard on this one. To a phone they
+look switched off. Until a Cubby has been heard here once (`reached` in `pairings()`), its
+page adds that it may need its software update from its own gear tab, and offers no update
+button, since the request could not arrive. Feeds, games and updates can all still be
+managed on the Cubby. Pairing is kept: after its update it connects by itself, and
+changes made on the phone meanwhile are delivered.
+
+`tests/link.cjs` covers the rules, `tests/link_relay.cjs` real connections and the
+handheld's server, `tests/test_rocknix_link.py` the pipe. To run the end-to-end test
+through the real relay, with a random channel and made-up data:
+
+```sh
+CUBBY_LINK_LIVE=1 node --test --test-name-pattern 'changes game feeds' tests/link_relay.cjs
+```
+
 ## Cubby settings from the phone
 
 A paired phone can change some of the Cubby's own settings, so a grown-up can paste

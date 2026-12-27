@@ -335,3 +335,25 @@ test('a Cubby\'s version shows on its page and a newer one is installed from the
   cubby.settings.update = {installed:'<b>x</b>',available:'0.69.0'}; p.change();
   assert.ok(!p.all().some(n => n.textContent === 'Cubby software'), 'a version that is not a version is not shown');
 });
+
+test('a Cubby never heard on this line says it may need its update, offers no button that cannot reach it, and stops saying so once heard', async () => {
+  const cubby = {id:'room',name:'Indigo',confirmed:true,connected:false,reached:false,players:[],games:[],companions:[],settingsDone:[],settings:{update:{installed:'0.74.0',available:'0.75.0'}}};
+  const p = await companionPage([cubby]); (await p.link).settings = {send() { throw Error('nothing to send'); }}; p.change();
+  const text = () => p.all().map(n => n.textContent).filter(Boolean);
+  assert.ok(text().some(t => /off or out of reach.*may need its software update: on the Cubby, open the gear tab/.test(t)));
+  assert.ok(text().includes('Version 0.74.0')); assert.ok(!text().some(t => /^Update to/.test(t)));
+  Object.assign(cubby, {reached:true}); p.change();
+  assert.ok(text().some(t => /off or out of reach/.test(t)) && !text().some(t => /may need its software update/.test(t)), 'only away');
+  Object.assign(cubby, {connected:true}); p.change(); assert.ok(text().includes('Update to 0.75.0'));
+  const pairing = await companionPage([{id:'n',name:null,confirmed:false,reached:false,players:[]}]);
+  assert.ok(pairing.all().some(n => /Still pairing\?.*software update first/.test(n.textContent)));
+});
+
+test('a Store too long to tell says there is more, and a feed list too big to send says so', async () => {
+  const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
+  const p = await resumablePage({cubby:{settings:{feeds,store:{player:'p_first',games:[],more:true}}}, linkExtra:{settings:{send() { throw Error('Too big to send: a message must be JSON under 11000 bytes'); }, waiting:() => 0}}});
+  assert.ok(p.text().includes('There are more games in the Store on the Cubby itself.')); assert.ok(!p.text().some(t => /nothing to add/.test(t)));
+  p.all().find(n => n.tag === 'button' && n.children.some(c => c.textContent === 'Game feeds')).listeners.click();
+  p.all().find(n => n.className === 'feed-switch').listeners.click();
+  assert.ok(p.text().some(t => /too much to send at once/.test(t)));
+});

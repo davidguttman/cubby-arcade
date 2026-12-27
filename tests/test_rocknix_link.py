@@ -1,12 +1,15 @@
 """The handheld's link pipe carries what the page tells it to, and nothing else."""
-import asyncio
+import email.message
 import http.client
 import io
 import json
+import queue
+import subprocess
+import sys
 import tempfile
 import threading
-import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,157 +21,144 @@ ROOM, OTHER, ME, PEER = 'a' * 32, 'b' * 32, '1' * 16, '2' * 16
 RELAY = 'https://relay.test'
 
 
-class Emitter:
+def refused(status, retry=None):
+    headers = email.message.Message()
+    if retry is not None:
+        headers['Retry-After'] = str(retry)
+    return urllib.error.HTTPError(RELAY, status, 'no', headers, io.BytesIO(b''))
+
+
+class Stream:
+    """An event stream fed by the test. An exception in it is how the relay hangs up."""
     def __init__(self):
-        self.handlers = {}
+        self.lines = queue.Queue()
 
-    def on(self, name, fn=None):
-        if fn is None:
-            return lambda handler: self.handlers.setdefault(name, handler) and handler
-        self.handlers[name] = fn
+    def feed(self, *lines):
+        for line in lines:
+            self.lines.put(line)
+        return self
 
-    def fire(self, name, *args):
-        result = self.handlers[name](*args)
-        if asyncio.iscoroutine(result):
-            asyncio.ensure_future(result)
+    def readline(self, limit):
+        line = self.lines.get(timeout=5)
+        if isinstance(line, Exception):
+            raise line
+        return line[:limit]
 
+    def __enter__(self):
+        return self
 
-class Channel(Emitter):
-    def __init__(self):
-        super().__init__()
-        self.readyState, self.sent = 'open', []
-
-    def send(self, data):
-        self.sent.append(data)
-
-
-class Connection(Emitter):
-    made = []
-
-    def __init__(self, configuration):
-        super().__init__()
-        self.configuration, self.connectionState, self.closed, self.remote = configuration, 'new', False, None
-        self.localDescription = None
-        Connection.made.append(self)
-
-    async def setRemoteDescription(self, description):
-        self.remote = description
-
-    async def createAnswer(self):
-        return FakeRtc.RTCSessionDescription(sdp='answer-sdp', type='answer')
-
-    async def createOffer(self):
-        return FakeRtc.RTCSessionDescription(sdp='offer-sdp', type='offer')
-
-    async def setLocalDescription(self, description):
-        self.localDescription = description
-
-    def createDataChannel(self, label):
-        self.channel = Channel()
-        return self.channel
-
-    async def close(self):
-        self.closed = True
-
-
-class FakeRtc:
-    RTCPeerConnection = Connection
-
-    class RTCConfiguration:
-        def __init__(self, iceServers):
-            self.iceServers = iceServers
-
-    class RTCSessionDescription:
-        def __init__(self, sdp, type):
-            self.sdp, self.type = sdp, type
+    def __exit__(self, *args):
+        pass
 
 
 class Relay:
-    """Stands in for urlopen: one poll reply per room, then waits to be released."""
+    """Stands in for urlopen: each connection to a room takes its next answer."""
     def __init__(self):
-        self.polls, self.posts, self.replies, self.hold = [], [], {}, threading.Event()
+        self.gets, self.posts, self.answers, self.post_error = [], [], {}, None
 
     def __call__(self, request, timeout=None):
         if isinstance(request, str):
-            self.polls.append(request)
-            room = request.split('/rooms/')[1].split('/')[0]
-            if self.replies.get(room):
-                return io.BytesIO(json.dumps(self.replies[room].pop(0)).encode())
-            self.hold.wait(5)
-            raise OSError('relay closed')
-        self.posts.append((request.full_url, json.loads(request.data)))
-        return io.BytesIO(b'{}')
+            self.gets.append((request, timeout))
+            answers = self.answers.get(request.rsplit('/', 1)[1]) or []
+            answer = answers.pop(0) if answers else Stream()
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        if self.post_error:
+            raise self.post_error
+        self.posts.append((request.full_url, request.get_method(), request.data.decode()))
+        return io.BytesIO(b'')
 
 
 class LinkTests(unittest.TestCase):
     def setUp(self):
-        Connection.made = []
-        self.relay = Relay()
-        self.addCleanup(self.relay.hold.set)
-        self.link = link.Link(opener=self.relay, rtc=lambda: FakeRtc, installed=lambda: True, wait=lambda seconds: time.sleep(0.01))
+        self.relay, self.waits, self.go = Relay(), [], threading.Semaphore(0)
 
-    def events(self, after=0, timeout=1):
-        return [{k: v for k, v in event.items() if k != 'seq'} for event in self.link.read(self.link.boot, after, timeout)['events']]
+        def wait(stop, seconds):
+            self.waits.append(seconds)
+            self.go.acquire(timeout=5)
+        self.link = link.Link(opener=self.relay, wait=wait)
+        self.addCleanup(self.go.release, 50)
+        self.addCleanup(lambda: self.link.set_rooms(ME, [], RELAY))
 
-    def on_loop(self, fn):
-        async def call():
-            fn()
-        self.link.run(call())
+    def events(self, count, after=0):
+        """The first `count` events after a cursor, without their numbers."""
+        found = []
+        while len(found) < count:
+            reply = self.link.read(self.link.boot, after, 2)
+            self.assertTrue(reply['events'], found)
+            found, after = found + reply['events'], reply['seq']
+        return [{k: v for k, v in event.items() if k != 'seq'} for event in found]
 
-    def test_the_relay_is_polled_for_each_room_and_what_arrives_reaches_the_page(self):
-        self.relay.replies[ROOM] = [{'seq': 4, 'peers': [PEER], 'messages': [{'seq': 4, 'from': PEER, 'blob': 'sealed'}]}]
+    def test_what_others_post_reaches_the_page_and_our_own_echo_does_not(self):
+        stream = Stream().feed(b':ok\n', b'\n', f'data: {ME}.mine\n'.encode(), b'\n', b':heartbeat\n', b'data: nonsense\n',
+                               b'data: \xff\xfe.x\n', f'data: {PEER}.sealed\n'.encode(), b'\n')
+        self.relay.answers[ROOM] = [stream]
         self.assertEqual(list(self.link.set_rooms(ME, [ROOM], RELAY)), [ROOM])
-        self.assertEqual(self.events(), [{'type': 'presence', 'room': ROOM, 'peers': [PEER]}, {'type': 'signal', 'room': ROOM, 'blob': 'sealed'}])
-        self.assertEqual(self.relay.polls[0], f'{RELAY}/v1/rooms/{ROOM}/messages?me={ME}&after=0&wait=25')
-        for _ in range(100):
-            if len(self.relay.polls) > 1:
-                break
-            time.sleep(0.01)
-        self.assertEqual(self.relay.polls[1], f'{RELAY}/v1/rooms/{ROOM}/messages?me={ME}&after=4&wait=25&peers={PEER}')
-        # A later page asking again is told who is already here.
-        self.assertEqual(self.link.set_rooms(ME, [ROOM], RELAY), {ROOM: {'peers': [PEER], 'open': False}})
-        self.link.signal(ROOM, 'reply')
-        self.assertEqual(self.relay.posts, [(f'{RELAY}/v1/rooms/{ROOM}/messages', {'from': ME, 'blob': 'reply'})])
+        self.assertEqual(self.events(2), [{'type': 'open', 'room': ROOM}, {'type': 'message', 'room': ROOM, 'data': 'sealed'}])
+        self.assertEqual(self.relay.gets, [(f'{RELAY}/{ROOM}', link.READ_SECONDS)])
+        # A later page asking again is told the line is open and how long ago the phone spoke.
+        now = self.link.set_rooms(ME, [ROOM], RELAY)[ROOM]
+        self.assertTrue(now['open'])
+        self.assertLess(now['heard'], 2000)
+        self.assertEqual(len(self.relay.gets), 1)
+        self.assertEqual(self.link.request('send', {'room': ROOM, 'data': 'back'}), {})
+        self.assertEqual(self.relay.posts, [(f'{RELAY}/{ROOM}', 'POST', f'{ME}.back')])
 
-    def test_an_offer_is_answered_and_the_channel_carries_text_both_ways(self):
+    def test_a_hang_up_is_followed_by_a_new_connection_at_once_only_when_the_last_one_held(self):
+        clock = [0.0]
+        streams = [Stream(), Stream(), Stream()]
+        self.relay.answers[ROOM] = list(streams)
+        with patch('rocknix.link.time.monotonic', lambda: clock[0]):
+            self.link.set_rooms(ME, [ROOM], RELAY)
+            streams[0].feed(b':ok\n')
+            self.events(1)
+            clock[0] = 300.0
+            streams[0].feed(http.client.IncompleteRead(b''))
+            self.assertEqual(self.events(2), [{'type': 'open', 'room': ROOM}, {'type': 'close', 'room': ROOM}])
+            self.go.release()
+            streams[1].feed(b':ok\n', b'')
+            self.assertEqual([event['type'] for event in self.events(4)], ['open', 'close', 'open', 'close'])
+            self.go.release()
+            streams[2].feed(b':ok\n', ConnectionResetError())
+            self.events(6)
+            self.until(lambda: len(self.waits) == 3)
+        self.assertLess(self.waits[0], 1.1)
+        self.assertTrue(2 <= self.waits[1] < 2.6 and 4 <= self.waits[2] < 5.1, self.waits)
+
+    def until(self, check):
+        for _ in range(200):
+            if check():
+                return
+            threading.Event().wait(0.01)
+        self.fail('timed out')
+
+    def test_refusals_are_waited_out_and_no_network_is_noticed_soon(self):
+        self.relay.answers[ROOM] = [refused(429, 90), refused(503), refused(429, 1)] + [refused(429, 1)] * 5 + [OSError('no network')]
         self.link.set_rooms(ME, [ROOM], RELAY)
-        self.assertEqual(self.link.request('answer', {'room': ROOM, 'sdp': 'offer-sdp'}), {'sdp': 'answer-sdp'})
-        pc = Connection.made[0]
-        self.assertEqual((pc.configuration.iceServers, pc.remote.sdp, pc.remote.type), ([], 'offer-sdp', 'offer'))
-        channel = Channel()
-        self.on_loop(lambda: pc.fire('datachannel', channel))
-        self.on_loop(lambda: channel.fire('message', 'hello'))
-        self.on_loop(lambda: channel.fire('message', b'bytes are not carried'))
-        self.assertEqual(self.events(), [{'type': 'open', 'room': ROOM}, {'type': 'message', 'room': ROOM, 'data': 'hello'}])
-        self.assertEqual(self.link.set_rooms(ME, [ROOM], RELAY)[ROOM]['open'], True)
-        self.link.request('send', {'room': ROOM, 'data': 'back'})
-        self.assertEqual(channel.sent, ['back'])
-        # A new offer replaces the old connection without reporting it as a drop.
-        seen = self.link.seq
-        self.link.request('answer', {'room': ROOM, 'sdp': 'offer-2'})
-        self.assertTrue(pc.closed)
-        self.on_loop(lambda: channel.fire('close'))
-        self.assertEqual(self.events(seen, 0.1), [])
+        self.go.release(8)
+        self.until(lambda: len(self.waits) == 9)
+        self.assertGreaterEqual(self.waits[0], 90)
+        self.assertTrue(4 <= self.waits[1] < 5.1, self.waits)
+        self.assertTrue(8 <= self.waits[2] < 10.1, 'its own number is a minimum')
+        self.assertTrue(60 <= self.waits[7] <= 75)
+        self.assertLess(self.waits[8], 19)
 
-    def test_a_dropped_connection_is_reported_once_and_sending_then_goes_by_the_relay(self):
-        self.link.set_rooms(ME, [ROOM], RELAY)
-        self.link.request('answer', {'room': ROOM, 'sdp': 'offer-sdp'})
-        pc, channel = Connection.made[0], Channel()
-        self.on_loop(lambda: pc.fire('datachannel', channel))
-        pc.connectionState = 'failed'
-        self.on_loop(lambda: pc.fire('connectionstatechange'))
-        self.on_loop(lambda: channel.fire('close'))
-        self.assertEqual(self.events()[1:], [{'type': 'close', 'room': ROOM}])
-        self.link.request('send', {'room': ROOM, 'data': 'late'})
-        self.assertEqual(self.relay.posts[-1][1], {'from': ME, 'blob': 'd:late'})
-
-    def test_removing_a_room_stops_its_poll_and_closes_its_connection(self):
+    def test_removing_a_room_or_changing_relay_stops_listening(self):
+        streams = {ROOM: Stream(), OTHER: Stream()}
+        self.relay.answers = {room: [stream] for room, stream in streams.items()}
         self.link.set_rooms(ME, [ROOM, OTHER], RELAY)
-        self.link.request('answer', {'room': ROOM, 'sdp': 'offer-sdp'})
+        for stream in streams.values():
+            stream.feed(b':ok\n')
+        self.events(2)
         self.assertEqual(sorted(self.link.set_rooms(ME, [OTHER], RELAY)), [OTHER])
-        self.assertTrue(Connection.made[0].closed)
+        streams[ROOM].feed(f'data: {PEER}.late\n'.encode())
+        streams[OTHER].feed(f'data: {PEER}.here\n'.encode())
+        self.assertEqual(self.events(3)[2], {'type': 'message', 'room': OTHER, 'data': 'here'})
         with self.assertRaises(ValueError):
             self.link.request('send', {'room': ROOM, 'data': 'x'})
+        self.link.set_rooms(ME, [OTHER], 'https://other.test')
+        self.until(lambda: self.relay.gets[-1][0] == f'https://other.test/{OTHER}')
 
     def test_a_cursor_from_an_earlier_run_starts_over_and_bad_requests_are_refused(self):
         self.link.emit({'type': 'open', 'room': ROOM})
@@ -176,29 +166,26 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(self.link.read(self.link.boot, 1, 0), {'boot': self.link.boot, 'seq': 1, 'events': []})
         for action, body in [('rooms', {'me': 'me', 'rooms': [], 'relay': RELAY}), ('rooms', {'me': ME, 'rooms': ['short'], 'relay': RELAY}),
                              ('rooms', {'me': ME, 'rooms': [ROOM], 'relay': 'http://192.168.1.4:8790'}), ('rooms', {'me': ME, 'rooms': [ROOM] * 17, 'relay': RELAY}),
-                             ('signal', {'room': ROOM, 'blob': 'x'}), ('send', {'room': ROOM, 'data': 'x'}), ('launch', {}), ('send', [])]:
+                             ('send', {'room': ROOM, 'data': 'x'}), ('answer', {'room': ROOM}), ('launch', {}), ('send', [])]:
             with self.assertRaises(ValueError, msg=(action, body)):
                 self.link.request(action, body)
         self.link.set_rooms(ME, [ROOM], RELAY)
-        with self.assertRaises(ValueError):
-            self.link.request('send', {'room': ROOM, 'data': 'x' * (link.MAX_DATA + 1)})
+        for data in ['', None, 'x' * (link.MAX_POST - 16)]:
+            with self.assertRaises(ValueError):
+                self.link.request('send', {'room': ROOM, 'data': data})
+        self.link.request('send', {'room': ROOM, 'data': 'x' * (link.MAX_POST - 17)})
 
-    def test_a_runtime_without_webrtc_uses_relay_only_and_never_loads_it(self):
-        loaded = []
-        bare = link.Link(opener=self.relay, rtc=lambda: loaded.append(1), installed=lambda: False)
-        self.assertTrue(bare.available, 'relay-only mode is always available')
-        bare.set_rooms(ME, [ROOM], RELAY)
-        # answer with any SDP enters relay-only mode
-        self.assertEqual(bare.request('answer', {'room': ROOM, 'sdp': 'offer-sdp'}), {'sdp': 'relay-only'})
-        events = [{k: v for k, v in e.items() if k != 'seq'} for e in bare.read(bare.boot, 0, 0)['events']]
-        self.assertIn({'type': 'open', 'room': ROOM}, events)
-        # send posts data to the relay with d: prefix
-        bare.request('send', {'room': ROOM, 'data': 'hello'})
-        self.assertEqual(self.relay.posts[-1], (f'{RELAY}/v1/rooms/{ROOM}/messages', {'from': ME, 'blob': 'd:hello'}))
-        # offer also returns relay-only without loading aiortc
-        self.assertEqual(bare.request('offer', {'room': ROOM}), {'sdp': 'relay-only'})
-        self.assertEqual(loaded, [])
-        self.assertEqual(self.link.rtc, None, 'loaded only when a connection is first needed')
+    def test_a_cubby_with_nothing_paired_loads_no_network_code_and_starts_no_thread(self):
+        subprocess.run([sys.executable, '-s', '-c', """
+import sys, threading
+from rocknix.link import Link
+pipe = Link()
+assert pipe.set_rooms('1' * 16, [], 'https://relay.test') == {}
+assert pipe.read(pipe.boot, 0, 0)['events'] == []
+assert threading.active_count() == 1
+for name in ('urllib.request', 'http.client', 'ssl', 'asyncio'):
+    assert name not in sys.modules, name
+"""], cwd=ROOT, timeout=10, check=True)
 
 
 class RouteTests(unittest.TestCase):
@@ -207,8 +194,8 @@ class RouteTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.state = State(ROOT, Path(self.tmp.name))
         self.relay = Relay()
-        self.addCleanup(self.relay.hold.set)
-        self.state.link = link.Link(opener=self.relay, rtc=lambda: FakeRtc, installed=lambda: True, wait=lambda seconds: time.sleep(0.01))
+        self.state.link = link.Link(opener=self.relay)
+        self.addCleanup(lambda: self.state.link.set_rooms(ME, [], RELAY))
         logger = patch('rocknix.server.Handler.log_message')
         logger.start()
         self.addCleanup(logger.stop)
@@ -236,13 +223,17 @@ class RouteTests(unittest.TestCase):
     def test_the_page_can_reach_the_pipe_and_other_origins_cannot(self):
         self.assertEqual(self.request('GET', '/api/link'), (200, {'available': True}))
         rooms = {'me': ME, 'rooms': [ROOM], 'relay': RELAY}
-        self.assertEqual(self.request('POST', '/api/link/rooms', rooms), (200, {'rooms': {ROOM: {'peers': [], 'open': False}}}))  # the fake relay never answers this poll
-        self.assertEqual(self.request('POST', '/api/link/answer', {'room': ROOM, 'sdp': 'offer-sdp'}), (200, {'sdp': 'answer-sdp'}))
+        self.assertEqual(self.request('POST', '/api/link/rooms', rooms), (200, {'rooms': {ROOM: {'open': False, 'heard': None}}}))
         self.assertEqual(self.request('POST', '/api/link/rooms', rooms, {'Origin': 'https://elsewhere.test'})[0], 403)
         self.assertEqual(self.request('POST', '/api/link/rooms', rooms, {'Content-Type': 'text/plain'})[0], 403)
         self.assertEqual(self.request('POST', '/api/link/rooms', {'me': 'bad'}), (400, {'error': 'invalid request'}))
-        self.assertEqual(self.request('POST', '/api/link/send', {'room': ROOM, 'data': 'x'}), (200, {}))  # no open channel yet: the relay carries it
-        self.assertEqual(self.relay.posts[-1][1], {'from': ME, 'blob': 'd:x'})
+        self.assertEqual(self.request('POST', '/api/link/send', {'room': ROOM, 'data': 'x' * 16000}), (200, {}))
+        self.assertEqual(self.relay.posts[-1][2], ME + '.' + 'x' * 16000)
+        # The page decides how long to rest, so it hears what the relay said.
+        self.relay.post_error = refused(429, 7)
+        self.assertEqual(self.request('POST', '/api/link/send', {'room': ROOM, 'data': 'x'}), (503, {'error': 'unavailable', 'status': 429, 'retry': 7}))
+        self.relay.post_error = OSError('no network')
+        self.assertEqual(self.request('POST', '/api/link/send', {'room': ROOM, 'data': 'x'}), (503, {'error': 'unavailable'}))
         self.state.link.emit({'type': 'open', 'room': ROOM})
         status, body = self.request('GET', '/api/link/events?boot=' + self.state.link.boot + '&after=0')
         self.assertEqual((status, [event['type'] for event in body['events']]), (200, ['open']))

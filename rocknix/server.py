@@ -1057,13 +1057,15 @@ class Handler(assets.Handler):
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 300000:
+            if not 0 < size <= 20000:   # one small sealed message and its room
                 raise ValueError('Invalid size')
             self.json_response(self.state.link.request(self.path.removeprefix('/api/link/'), json.loads(self.rfile.read(size))))
         except (ValueError, TypeError, KeyError):
             self.json_response({'error': 'invalid request'}, 400)
+        except link.Refused as error:
+            self.json_response({'error': 'unavailable', 'status': error.status, 'retry': error.retry}, 503)
         except Exception:
-            # Relay unreachable, peer gone, or no WebRTC on this runtime: the page retries.
+            # Relay unreachable: the page tries again.
             self.json_response({'error': 'unavailable'}, 503)
 
     def system_event_ack(self):

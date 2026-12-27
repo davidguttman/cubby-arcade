@@ -6,7 +6,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     root.CubbyCompanion = api;
-    root.CubbyLinkAPI = {MAX_MESSAGE: 180000};
+    root.CubbyLinkAPI = {MAX_MESSAGE: 11000};
     root.CubbyLink = api.attach(root);
   }
 })(typeof window === 'object' ? window : globalThis, function () {

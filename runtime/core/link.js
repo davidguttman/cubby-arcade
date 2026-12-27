@@ -1,16 +1,18 @@
-/* Cubby Link: a direct line between this Cubby and the devices paired with it.
+/* Cubby Link: a private line between this Cubby and the devices paired with it.
  *
  * A grown-up pairs their phone once, by scanning a code from the gear tab. After
- * that a game and its page on the phone can pass messages. Messages are held on
- * the sender until the other side has stored them, so the two never need to be
+ * that a game and its page on the phone can pass small messages. Messages are held
+ * on the sender until the other side has stored them, so the two never need to be
  * open at the same moment for something to arrive.
  *
- * Everything that decides what happens lives here, for every host: who is paired
- * and as what, the encrypted introduction, held messages, and the game-facing
- * channel. A host supplies only a transport: something that can reach the
- * introduction relay and carry bytes over a data channel. Browsers do that in the
- * page. The handheld's browser cannot, so its server does it and this file talks
- * to it over /api/link (see rocknix/link.py). */
+ * Everything travels one way: sealed, through a public relay that copies a POST to
+ * whoever is listening right then (https://bouncebyte.dev) and promises nothing. So
+ * everything that makes it reliable lives here, for every host: who is there, what
+ * the other side has and has not got, when to send it again, and what fits.
+ *
+ * A host supplies only a transport: it listens to a room and posts to it. Browsers
+ * do that in the page. On the handheld its server does, so the line stays up while
+ * the page changes, and this file talks to it over /api/link (see rocknix/link.py). */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -20,23 +22,31 @@
   // A phone's pages may share an address with a web Cubby, so each role keeps its own storage.
   const prefix = role => role === 'parent' ? 'cubby:parent-link:' : 'cubby:link:';
   const CURSOR_KEY = 'cubby:link:cursor:v1';
-  // Set when the relay has a permanent address. Hosts and tests pass their own.
-  const DEFAULT_RELAY = 'https://gbo-link-relay.onrender.com';
+  // Anything that speaks BounceByte's API; hosts and tests may pass their own.
+  const DEFAULT_RELAY = 'https://bouncebyte.dev';
   // Where a phone lands after scanning: Cubby's grown-ups app (parents/), which loads this same file.
   // The dashboard discovers game-owned companion URLs from the paired Cubby's installed manifests.
   const DEFAULT_COMPANION = 'https://play.cubbyarcade.com/parents/';
-  const MAX_MESSAGE = 180000, MAX_HELD = 200, SEEN_IDS = 300;
-  const PENDING_PAIRING_MS = 10 * 60 * 1000, NEGOTIATION_MS = 15000;
+  // The relay takes 16 KiB. A post is the sender's id, a dot and the sealed text, which is a third
+  // longer than what is in it: MAX_PLAIN bytes of JSON make a post of 16,000. A message's body, and
+  // what a device says about itself, leave room for what goes around them.
+  const MAX_PLAIN = 11959, MAX_HELLO = 11800, MAX_MESSAGE = 11000, MAX_HELD = 200, SEEN_IDS = 300;
+  const PENDING_PAIRING_MS = 10 * 60 * 1000;
+  // A phone asks "are you there?" this often while its page is open; a Cubby only answers, so one with
+  // no phone about says nothing. Quiet for PRESENT_MS (two missed answers) is away.
+  const PING_MS = 20000, PRESENT_MS = 50000;
+  const backoff = tries => Math.min(60000, 4000 * 2 ** Math.min(tries, 10));
   // First-time setup pairs a phone before the Cubby has ever been online, so that code waits a day, not ten minutes.
   const SETUP_PAIRING_MS = 24 * 60 * 60 * 1000;
   const GAME_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   // Cubby's own settings ride the same held line as games' messages, under a name no
   // game can have: no game channel, and no game's page on the phone, can ever reach it.
-  const SETTINGS = '~cubby', MAX_SETTINGS = 60000, DONE_IDS = 16;
+  const SETTINGS = '~cubby', MAX_SETTINGS = 60000, DONE_IDS = 16, SETTING_TRIES = 3;
   const encoder = new TextEncoder(), decoder = new TextDecoder();
 
   function toBase64Url(bytes) { let text = ''; for (const byte of bytes) text += String.fromCharCode(byte); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function fromBase64Url(text) { const raw = atob(String(text).replace(/-/g, '+').replace(/_/g, '/')); const bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); return bytes; }
+  const byteLength = value => encoder.encode(JSON.stringify(value)).length;
   function hex(bytes) { return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join(''); }
 
   // Both sides hold one 16-byte secret from pairing. The relay only ever sees a
@@ -57,6 +67,7 @@
       random,
       newCode: () => toBase64Url(random(16)),
       newId: () => hex(random(8)),
+      mark: async text => hex(new Uint8Array(await subtle.digest('SHA-256', encoder.encode(text)))).slice(0, 16),
       room: async code => hex(await derive(fromBase64Url(code), 'cubby-link room v1', 16)),
       appKey: async (code, label) => toBase64Url(await derive(fromBase64Url(code), 'cubby-link app v1:' + label, 32)),
       async seal(code, value) {
@@ -105,16 +116,39 @@
     });
   }
 
+  /* What a device says about itself must always fit one post. Give up what is only nice to have first:
+   * store pictures, companion pictures, the tail of the Store (saying there is `more`), companion titles.
+   * Past that leave a whole part out, never part of one: a phone keeps the last list it heard when it
+   * hears none, but a short list would look like games taken away. */
+  function fitHello(value, max = MAX_HELLO) {
+    const fits = () => byteLength(value) <= max;
+    if (fits()) return value;
+    value = JSON.parse(JSON.stringify(value));
+    const store = Array.isArray(value.settings?.store?.games) ? value.settings.store : null, companions = value.companions || [];
+    const strip = (list, key) => { for (let i = list.length - 1; i >= 0 && !fits(); i--) delete list[i][key]; };
+    if (store) strip(store.games, 'artwork');
+    strip(companions.map(item => item.companion), 'artwork');
+    // Games already on the Cubby go first: the phone's Store is for the others.
+    while (store && store.games.length && !fits()) { const owned = store.games.map(game => game.state).lastIndexOf('installed'); store.games.splice(owned < 0 ? -1 : owned, 1); store.more = true; }
+    strip(companions.map(item => item.companion), 'title');
+    if (!fits()) { delete value.games; delete value.companions; }
+    if (!fits()) delete value.settings;   // `done` stays: the phone still hears its change was dealt with
+    return value;
+  }
+
   /* The link itself. `role` is what this device is: 'cubby' or 'parent'. */
   function createLink(options) {
     const role = options.role === 'parent' ? 'parent' : 'cubby';
     const storage = options.storage, transport = options.transport, crypto = createCrypto(options.crypto || globalThis.crypto);
-    const now = options.now || (() => Date.now()), later = options.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+    const now = options.now || (() => Date.now());
+    // For waiting only. A handheld's date can jump by years when it first gets online; this cannot.
+    const clock = options.clock || (() => globalThis.performance.now());
     const describe = options.describe || (() => ({})), currentPlayer = options.player || (() => null);
     let gamesProvider = options.games, settingsProvider = options.settings;
     const selectedPeer = role === 'parent' ? options.peer : null;
     const listeners = new Set(), handlers = new Map(), live = new Map();
-    let state = null, raw = null, started = false, stopped = false, work = Promise.resolve(), counter = 0;
+    let state = null, raw = null, started = false, stopped = false, work = Promise.resolve();
+    let restUntil = 0, rests = 0;   // the relay asked for less
     const STATE_KEY = prefix(role) + 'v1', OUTBOX_KEY = prefix(role) + 'outbox:v1', INBOX_KEY = prefix(role) + 'inbox:v1:', SEEN_KEY = prefix(role) + 'seen:v1', DONE_KEY = prefix(role) + 'settings-done:v1';
 
     function read(key, fallback) { try { const value = storage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (_) { return fallback; } }
@@ -133,9 +167,16 @@
     function save() { write(STATE_KEY, state); raw = storage.getItem(STATE_KEY); changed(); }
     function changed() { for (const fn of [...listeners]) { try { fn(); } catch (_) {} } }
     function pairing(room) { return load().pairings.find(item => item.room === room); }
-    function status(room) { let value = live.get(room); if (!value) live.set(room, value = {open: false, present: false, offering: 0, tries: 0}); return value; }
+    // Per room, for this page only. `open`: we are listening. `heard`: when the other side last spoke.
+    // `has`: the mark of our description it last said it holds; `due` and `tries` pace telling it again.
+    // `sent`: held messages tried so far.
+    function status(room) { let value = live.get(room); if (!value) live.set(room, value = {open: false, heard: -Infinity, shown: false, asked: -Infinity, has: null, due: 0, tries: 0, sent: new Map()}); return value; }
+    const present = line => clock() - line.heard < PRESENT_MS;
+    const resting = () => clock() < restUntil;
     // `label` is what this device's owner calls the other one; `name` is what it calls itself.
-    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, label: item.label || null, confirmed: !!item.confirmed, connected: !!live.get(item.room)?.open, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
+    function publicPairing(item) { return {id: item.room, role: item.role, name: item.label || item.name || null, ownName: item.name || null, label: item.label || null, confirmed: !!item.confirmed, connected: !!item.confirmed && live.has(item.room) && present(live.get(item.room)),
+      // Whether it has ever been heard on this line. One that has not may run software from before it.
+      reached: !!item.mark, players: item.players || [], games: Array.isArray(item.games) ? [...item.games] : null, companions: Array.isArray(item.companions) ? companionGames(item.companions, item.games || []) : null,
       // A Cubby's own settings as it last told them, and which of this phone's changes it has dealt with.
       settings: item.settings || null, settingsDone: Array.isArray(item.done) ? [...item.done] : [], since: item.created, setup: !!item.keep}; }
     // One thing at a time: events from the transport and calls from the page share state.
@@ -150,16 +191,45 @@
 
     function held() { return read(OUTBOX_KEY, []); }
     function inbox(game) { return read(INBOX_KEY + game, []); }
-    function remember(id) {
-      const seen = read(SEEN_KEY, []);
-      if (seen.includes(id)) return false;
-      write(SEEN_KEY, [...seen, id].slice(-SEEN_IDS)); return true;
+    // Sealed with the pairing secret, so the relay can neither read nor forge what passes. `by` is inside
+    // the seal: whatever comes back to the side that said it (an echo, a second phone with the same code) is ignored.
+    async function wire(room, value) {
+      const item = pairing(room); if (!item) throw Error('Unknown paired device');
+      if (resting()) throw Error('The relay asked for a rest');
+      try { await transport.send(room, await crypto.seal(item.code, {...value, by: role})); rests = 0; }
+      catch (error) {
+        // Its own number is a minimum: it says one second even when it is full until tomorrow.
+        if (error.status === 429 || error.status === 503) restUntil = clock() + Math.max((error.retry || 0) * 1000, backoff(rests++));
+        throw error;
+      }
     }
-    // Sealed with the pairing secret whatever carries it, so the relay can neither read nor forge what passes.
-    async function wire(room, value) { const item = pairing(room); if (!item) throw Error('Unknown paired device'); return transport.send(room, await crypto.seal(item.code, value)); }
-    async function flush(room) {
-      if (!status(room).open) return;
-      for (const item of held()) if (item.to === room) await wire(room, {t: 'msg', id: item.id, game: item.game, player: item.player, body: item.body}).catch(() => {});
+    /* Held messages for a device that is there. One at a time for each game, the next when that one is
+     * stored, so two changes never land in the wrong order when the first is lost and sent again. */
+    async function flush(room, line) {
+      if (!line.open || !present(line)) return;
+      const busy = new Set();
+      for (const item of held()) {
+        if (resting()) return;
+        if (item.to !== room || busy.has(item.game)) continue;
+        let turn = line.sent.get(item.id);
+        if (!turn) {
+          line.sent.set(item.id, turn = {tries: 0, due: 0});
+          // From before messages had to be small. It can never go, and must not hold up the rest.
+          if (byteLength(packet(item)) > MAX_PLAIN) turn.due = Infinity;
+        }
+        if (turn.due === Infinity) continue;
+        busy.add(item.game);
+        if (turn.due > clock()) continue;
+        turn.due = clock() + backoff(turn.tries++);
+        await wire(room, packet(item)).catch(() => {});
+      }
+    }
+    function packet(item) { return {t: 'msg', id: item.id, game: item.game, player: item.player, body: item.body, by: role}; }
+    const applying = new Set();
+    function applied(id) {
+      applying.delete(id);
+      write(INBOX_KEY + SETTINGS, inbox(SETTINGS).filter(item => item.id !== id));
+      write(DONE_KEY, [...read(DONE_KEY, []).filter(done => done !== id), id].slice(-DONE_IDS)); announce();
     }
     function deliver(game) {
       const fns = handlers.get(game);
@@ -169,52 +239,34 @@
         if (selectedPeer && item.from !== selectedPeer) { keep.push(item); continue; }
         // A message for one player waits until that player is the one playing.
         if (item.player && player && item.player !== player) { keep.push(item); continue; }
+        // A settings change stays until the hub has finished with it, applied or refused: if the child
+        // opens a game halfway, the next hub does it again. One that never finishes is given up on.
+        if (game === SETTINGS) {
+          if (applying.has(item.id)) { keep.push(item); continue; }
+          applying.add(item.id);
+          const tries = (item.tries || 0) + 1; keep.push({...item, tries});
+          if (tries > SETTING_TRIES) { Promise.resolve().then(() => applied(item.id)); continue; }
+        }
         const from = pairing(item.from), message = {id: item.id, from: from ? publicPairing(from) : {id: item.from}, player: item.player || null, body: item.body};
         const handled = [];
         for (const fn of [...fns]) { try { handled.push(fn(message)); } catch (_) {} }
-        // A settings change is done once the hub has finished with it, applied or refused.
-        // Saying so is how the phone stops waiting and shows what the Cubby really has.
-        if (game === SETTINGS) Promise.allSettled(handled).then(() => { write(DONE_KEY, [...read(DONE_KEY, []).filter(id => id !== item.id), item.id].slice(-DONE_IDS)); announce(); });
+        // Saying a change is done is how the phone stops waiting and shows what the Cubby really has.
+        if (game === SETTINGS) Promise.allSettled(handled).then(() => applied(item.id));
       }
-      if (keep.length !== waiting.length) write(INBOX_KEY + game, keep);
+      if (waiting.length) write(INBOX_KEY + game, keep);
     }
 
-    async function negotiate(room) {
-      const item = pairing(room), line = status(room);
-      if (!item || line.open || line.offering || stopped) return;
-      const n = line.offering = ++counter;
-      try {
-        const sdp = await transport.offer(room);
-        await transport.signal(room, await crypto.seal(item.code, {t: 'offer', n, sdp}));
-      } catch (_) { line.offering = 0; return; }
-      later(() => queue(() => {
-        if (line.offering !== n || line.open) return;
-        line.offering = 0; line.tries++;
-        transport.close(room).catch(() => {});
-        if (line.present) later(() => queue(() => negotiate(room)), Math.min(30000, 2000 * line.tries));
-      }), NEGOTIATION_MS);
-    }
-
-    async function onSignal(room, blob) {
-      const item = pairing(room); if (!item) return;
-      let message; try { message = await crypto.open(item.code, blob); } catch (_) { return; }
-      const line = status(room);
-      if (message.t === 'offer' && role === 'cubby' && typeof message.sdp === 'string') {
-        line.open = false;
-        const sdp = await transport.answer(room, message.sdp);
-        await transport.signal(room, await crypto.seal(item.code, {t: 'answer', n: message.n, sdp}));
-      } else if (message.t === 'answer' && line.offering && message.n === line.offering && typeof message.sdp === 'string') {
-        await transport.accept(room, message.sdp);
-      }
-    }
     async function onMessage(room, data) {
       const item = pairing(room); if (!item) return;
       let message; try { message = await crypto.open(item.code, data); } catch (_) { return; }
-      if (!message || typeof message !== 'object') return;
+      // Sealed with the pairing secret, so only the device that scanned the code could have sent it.
+      if (!message || typeof message !== 'object' || message.by !== item.role) return;
+      const line = status(room), arrived = !present(line);
+      line.heard = clock();
+      if (arrived) { line.tries = line.due = 0; line.sent.clear(); }   // no waiting out what it missed while away
+      if (typeof message.have === 'string') line.has = message.have;
       if (message.t === 'hello') {
-        // Sealed with the pairing secret, so only the device that scanned the code could have sent it.
-        if (message.role !== item.role) return;
-        Object.assign(item, {peer: String(message.id || ''), name: String(message.name || '').slice(0, 40) || item.name, confirmed: true,
+        Object.assign(item, {peer: String(message.id || ''), name: String(message.name || '').slice(0, 40) || item.name, confirmed: true, mark: String(message.mark || '').slice(0, 64),
           players: Array.isArray(message.players) ? message.players.slice(0, 16).map(p => ({id: String(p.id), name: String(p.name || '').slice(0, 20), avatar: String(p.avatar || '')})) : item.players});
         if (Array.isArray(message.games)) {
           item.games = [...new Set(message.games.filter(id => typeof id === 'string' && GAME_ID.test(id)))].slice(0, 1000);
@@ -225,27 +277,59 @@
         // Only a Cubby has settings to tell. One that says nothing keeps what it last said.
         if (item.role === 'cubby' && message.settings && typeof message.settings === 'object' && !Array.isArray(message.settings) && JSON.stringify(message.settings).length <= MAX_SETTINGS) {
           item.settings = message.settings;
-          item.done = Array.isArray(message.done) ? message.done.filter(id => typeof id === 'string' && id.length <= 64).slice(-DONE_IDS) : [];
         }
-        save();
+        if (item.role === 'cubby' && Array.isArray(message.done)) {
+          item.done = message.done.filter(id => typeof id === 'string' && id.length <= 64).slice(-DONE_IDS);
+        }
+        line.shown = true; save();
       } else if (message.t === 'msg' && (GAME_ID.test(message.game) || role === 'cubby' && message.game === SETTINGS) && typeof message.id === 'string') {
-        if (remember(message.id)) {
+        const seen = read(SEEN_KEY, []);
+        if (!seen.includes(message.id)) {
           const waiting = inbox(message.game);
           if (waiting.length >= MAX_HELD) return;   // unacknowledged: the sender keeps it and tries again later
-          write(INBOX_KEY + message.game, [...waiting, {id: message.id, from: room, player: message.player || null, body: message.body, at: now()}]);
+          // Stored before it is called seen, and seen before it is acknowledged: a full disk loses nothing.
+          write(INBOX_KEY + message.game, [...waiting.filter(entry => entry.id !== message.id), {id: message.id, from: room, player: message.player || null, body: message.body, at: now()}]);
+          write(SEEN_KEY, [...seen, message.id].slice(-SEEN_IDS));
         }
         await wire(room, {t: 'ack', id: message.id}).catch(() => {});
         deliver(message.game);
       } else if (message.t === 'ack') {
         const before = held(), after = before.filter(entry => !(entry.id === message.id && entry.to === room));
+        line.sent.delete(message.id);
         if (after.length !== before.length) { write(OUTBOX_KEY, after); changed(); }
+        await flush(room, line);
       }
+      // An answer is our description when the other side lacks it, else a word that we are here.
+      const told = (message.t === 'hello' || message.t === 'here') && await tell(room, line);
+      if (!told && (message.t === 'hello' || message.ask)) await here(room, line);
+      if (arrived) await flush(room, line);
+      notice(line);
     }
-    // Who this device is (its name, and on a Cubby its players). Sent whenever a line opens, and again
-    // to every open line the moment it changes, so the other side never shows a stale name or player.
-    let told = null, watch = null;
+    /* Two small exchanges keep both sides right however much is lost. `here` says this device is about and
+     * which description of the other it holds (`have`), and with `ask` wants an answer. `hello` is the whole
+     * description, under a mark of its contents. Whoever hears a `have` that is not its own current mark says
+     * hello again, ever less often, until it is. Names, players, games and settings all travel this way. */
+    let told = null, mine = null, watch = null, ticking = false;
+    async function here(room, line, ask) {
+      if (ask) line.asked = clock();
+      try { await wire(room, {t: 'here', have: pairing(room)?.mark || '', ...(ask ? {ask: true} : {})}); }
+      catch (_) { if (ask) line.asked = clock() - PING_MS + 5000; }
+    }
+    async function tell(room, line) {
+      if (!mine) await look();
+      if (line.has === mine.mark || line.due > clock() || resting()) return false;
+      line.due = clock() + backoff(line.tries++);
+      try { await wire(room, {...mine.value, mark: mine.mark, have: pairing(room)?.mark || ''}); return true; } catch (_) { return false; }
+    }
+    function notice(line) { const seen = present(line); if (seen !== line.shown) { line.shown = seen; changed(); } }
+    // What this device would say about itself now; true when that has changed.
+    async function look() {
+      const value = fitHello(await description()), text = JSON.stringify(value);
+      if (text === told) return false;
+      mine = {value, mark: await crypto.mark(text)}; told = text; return true;
+    }
     async function description() {
-      const value = {t: 'hello', id: state.id, role, ...describe()};
+      const value = {t: 'hello', id: state.id, ...describe()};
       if (role === 'cubby' && gamesProvider) try {
         const games = await gamesProvider();
         if (Array.isArray(games)) {
@@ -259,34 +343,37 @@
       } catch (_) { /* Likewise: the phone keeps the settings it last heard. */ }
       return value;
     }
-    async function hello() { const value = await description(); told = JSON.stringify(value); return value; }
+    // The one place anything is sent on time rather than in answer: runs every couple of seconds.
     function announce() {
       return queue(async () => {
         if (stopped || !started) return;
-        let value; try { value = await description(); } catch (_) { return; }
-        const now = JSON.stringify(value);
-        if (now === told) return;
-        told = now;
-        for (const item of load().pairings) if (live.get(item.room)?.open) await wire(item.room, value).catch(() => {});
+        let fresh; try { fresh = await look(); } catch (_) { return; }
+        for (const item of load().pairings) {
+          const line = status(item.room);
+          notice(line);
+          if (fresh) line.tries = line.due = 0;
+          if (!line.open || resting()) continue;
+          if (role === 'parent' && clock() - line.asked >= PING_MS) await here(item.room, line, true);
+          if (!present(line)) continue;
+          await tell(item.room, line); await flush(item.room, line);
+        }
       });
     }
     function onEvent(event) {
       return queue(async () => {
-        if (stopped) return;
+        if (stopped || !pairing(event.room)) return;
         const line = status(event.room);
-        if (event.type === 'signal') await onSignal(event.room, event.blob);
-        else if (event.type === 'presence') {
-          line.present = event.peers.length > 0;
-          if (line.present && role === 'parent' && !line.open) await negotiate(event.room);
-        } else if (event.type === 'open') {
-          Object.assign(line, {open: true, offering: 0, tries: 0});
-          await wire(event.room, await hello()).catch(() => {});
-          await flush(event.room); changed();
-        } else if (event.type === 'close') {
-          if (!line.open && !line.offering) return;
-          line.open = false; changed();
-          if (line.present && role === 'parent' && !line.offering) later(() => queue(() => negotiate(event.room)), 2000);
-        } else if (event.type === 'message') await onMessage(event.room, event.data);
+        if (event.type === 'open') {
+          // A host that kept listening while the page changed also says how long ago it heard the other
+          // side: when nobody is there, a new page has nothing to say.
+          const kept = event.heard !== undefined;
+          if (kept && line.open) return;
+          line.open = true;
+          if (kept) { if (event.heard !== null) line.heard = Math.max(line.heard, clock() - event.heard); notice(line); if (!present(line) && role === 'cubby') return; }
+          line.due = Math.max(line.due, clock() + backoff(0));   // it answers with what it has, and may need no more
+          await here(event.room, line, true);
+        } else if (event.type === 'close') line.open = false;   // the relay hangs up every few minutes; that is not "away"
+        else if (event.type === 'message') await onMessage(event.room, event.data);
       });
     }
 
@@ -300,7 +387,7 @@
           await rooms();
           // Names and players change in other code (the hub's player picker, the phone's name), so look.
           const every = options.setInterval || ((fn, ms) => { const timer = setInterval(fn, ms); timer.unref?.(); return timer; });
-          watch = every(() => { announce(); }, options.announceMs || 2000);
+          watch = every(() => { if (ticking) return; ticking = true; announce().catch(() => {}).then(() => { ticking = false; }); }, options.announceMs || 2000);
         });
       },
       /* Tell every connected device about a change to this one now, rather than on the next look. */
@@ -310,6 +397,12 @@
       setSettingsProvider(provider) { settingsProvider = provider; return announce(); },
       stop() { stopped = true; if (watch) clearInterval(watch); return transport.dispose(); },
       pairings() { return load().pairings.filter(item => !selectedPeer || item.room === selectedPeer).map(publicPairing); },
+      /* This page was asleep (a phone in a pocket): find out now who is still there. */
+      wake() {
+        transport.wake?.();
+        for (const line of live.values()) if (role === 'parent') { line.asked = -Infinity; line.heard = Math.min(line.heard, clock() - PRESENT_MS + 10000); }
+        return announce();
+      },
       /* Another page on this device changed what is stored: pick it up and tell listeners. */
       refresh() { return queue(async () => { const before = raw; load(); if (raw !== before) { await rooms(); changed(); } }); },
       /* What the scanned code says: where to go, the code, and the relay when it is not the usual one. */
@@ -349,7 +442,7 @@
         return queue(async () => {
           load(); state.pairings = state.pairings.filter(item => item.room !== id); live.delete(id);
           write(OUTBOX_KEY, held().filter(item => item.to !== id)); save();
-          await transport.close(id).catch(() => {}); await rooms();
+          await rooms();
         });
       },
       /* What a game (or its page on the phone) uses. */
@@ -363,17 +456,18 @@
           /* Held until each receiver has stored it. `to` is one paired device; without it, every paired grown-up. */
           send(body, target = {}) {
             const encoded = JSON.stringify(body);
-            if (encoded === undefined || encoded.length > MAX_MESSAGE) throw Error('Message must be JSON under ' + MAX_MESSAGE + ' characters');
+            if (encoded === undefined || encoder.encode(encoded).length > MAX_MESSAGE) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
             if (selectedPeer && target.to && target.to !== selectedPeer) throw Error('Not the selected Cubby');
             if (selectedPeer) target = {...target, to: selectedPeer};
             const to = target.to ? [target.to] : load().pairings.filter(item => item.confirmed && item.role === 'parent').map(item => item.room);
             if (target.to && !pairing(target.to)) throw Error('Unknown paired device');
             if (!target.to && role !== 'cubby') throw Error('Say which Cubby this is for');
             const player = target.player || (role === 'cubby' ? currentPlayer() : null) || null, id = crypto.newId() + crypto.newId();
+            if (byteLength(packet({id, game, player, body})) > MAX_PLAIN) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
             const waiting = held();
             if (waiting.length + to.length > MAX_HELD) throw Error('Too many messages waiting');
             write(OUTBOX_KEY, [...waiting, ...to.map(room => ({id, to: room, game, player, body, at: now()}))]);
-            for (const room of to) queue(() => flush(room));
+            for (const room of to) queue(() => flush(room, status(room)));
             changed(); return id;
           },
           onMessage(fn) {
@@ -396,95 +490,73 @@
     return link;
   }
 
-  /* Transport for anything with WebRTC in the page: phones, desktop, the web hub. */
+  /* Transport for a page that can reach the relay itself: phones, desktop, the web hub.
+   * Read with fetch rather than EventSource, which gives up for good on a 429 and hides
+   * the heartbeats that tell a live line from a dead one. */
+  const STALL_MS = 35000, SEND_MS = 10000, STEADY_MS = 60000;   // heartbeats come every 15 seconds
+  function refused(reply) { const error = Error('Relay unavailable'); error.status = reply.status; error.retry = Number(reply.headers?.get?.('Retry-After')) || 0; return error; }
   function createBrowserTransport(options) {
     const relay = String(options.relay || '').replace(/\/+$/, ''), fetcher = options.fetch || globalThis.fetch.bind(globalThis);
-    const Peer = options.RTCPeerConnection || globalThis.RTCPeerConnection, wait = options.setTimeout || ((fn, ms) => setTimeout(fn, ms));
-    const watched = new Map(), lines = new Map(), relayLines = new Map();
+    const wait = options.setTimeout || ((fn, ms) => setTimeout(fn, ms)), cancel = options.clearTimeout || (timer => clearTimeout(timer));
+    const clock = options.clock || (() => globalThis.performance.now()), random = options.random || Math.random;
+    const watched = new Map();
     let listener = () => {}, me = '', disposed = false;
     const emit = event => { try { listener(event); } catch (_) {} };
-    const url = room => relay + '/v1/rooms/' + room + '/messages';
-    async function poll(room, entry) {
-      let after = 0, known = null;
-      while (!disposed && watched.get(room) === entry) {
-        try {
-          // Saying who we last saw lets the relay answer at once when that has changed.
-          const reply = await fetcher(url(room) + '?me=' + me + '&after=' + after + '&wait=25' + (known ? '&peers=' + known.join(',') : ''), {cache: 'no-store', signal: entry.abort.signal});
-          if (!reply.ok) throw Error('Relay unavailable');
-          const body = await reply.json(); after = body.seq; known = [...body.peers].sort();
-          emit({type: 'presence', room, peers: body.peers});
-          for (const message of body.messages) {
-            const blob = String(message.blob || '');
-            if (blob.startsWith('d:')) {
-              if (message.from !== me) emit({type: 'message', room, data: blob.slice(2)});
-            } else {
-              emit({type: 'signal', room, blob: message.blob});
-            }
+    const url = room => relay + '/' + room;
+    async function read(room, entry) {
+      const abort = entry.abort = new AbortController(), decoder = new TextDecoder(); let timer = null, text = '', opened = false;
+      const alive = () => { entry.at = clock(); cancel(timer); timer = wait(() => abort.abort(), STALL_MS); };
+      try {
+        alive();
+        const reply = await fetcher(url(room), {cache: 'no-store', signal: abort.signal});
+        if (!reply.ok) throw refused(reply);
+        const reader = reply.body.getReader();
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done || watched.get(room) !== entry) return;
+          alive();
+          if (!opened) { opened = true; emit({type: 'open', room}); }
+          const lines = (text + decoder.decode(value, {stream: true})).split('\n'); text = lines.pop();
+          if (text.length > 65536) throw Error('Not a relay');
+          for (const line of lines) if (line.startsWith('data:')) {
+            const post = line.slice(5).trim(), dot = post.indexOf('.');
+            if (dot > 0 && post.slice(0, dot) !== me) emit({type: 'message', room, data: post.slice(dot + 1)});
           }
-        } catch (_) { known = null; if (!disposed && watched.get(room) === entry) await new Promise(done => wait(done, 3000)); }
+        }
+      } finally { cancel(timer); abort.abort(); if (opened && watched.get(room) === entry) emit({type: 'close', room}); }
+    }
+    async function listen(room, entry) {
+      let fails = 0;
+      while (!disposed && watched.get(room) === entry) {
+        const began = clock(); let error = {};
+        try { await read(room, entry); } catch (reason) { error = reason || {}; }
+        if (disposed || watched.get(room) !== entry) return;
+        // The relay ends every connection after five minutes: come straight back. Anything else, ever slower,
+        // but no network at all is only this device's trouble, so notice quickly when it returns.
+        fails = clock() - began > STEADY_MS ? 0 : fails + 1;
+        const slow = Math.min(error.status ? 60000 : 15000, 2000 * 2 ** Math.min(fails - 1, 10));
+        const pause = fails ? Math.max((error.retry || 0) * 1000, slow) * (1 + random() / 4) : 200 + random() * 800;
+        await new Promise(done => { const timer = wait(done, pause); entry.refused = !!error.status; entry.go = () => { cancel(timer); done(); }; });
+        entry.go = null;
       }
-    }
-    function drop(room) { const line = lines.get(room); if (!line) return; lines.delete(room); try { line.channel?.close(); line.pc.close(); } catch (_) {} }
-    function attach(room, line, channel) {
-      line.channel = channel;
-      channel.onopen = () => { if (lines.get(room) === line) emit({type: 'open', room}); };
-      channel.onclose = () => { if (lines.get(room) === line) { lines.delete(room); emit({type: 'close', room}); } };
-      channel.onmessage = event => { if (lines.get(room) === line && typeof event.data === 'string') emit({type: 'message', room, data: event.data}); };
-    }
-    function connection(room) {
-      drop(room);
-      // No outside lookups: the two devices are on the same home network.
-      const line = {pc: new Peer({iceServers: []}), channel: null}; lines.set(room, line);
-      line.pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(line.pc.connectionState) && lines.get(room) === line) { lines.delete(room); emit({type: 'close', room}); } };
-      return line;
-    }
-    function gathered(pc) {
-      return new Promise(done => {
-        if (pc.iceGatheringState === 'complete') return done();
-        const check = () => { if (pc.iceGatheringState === 'complete') done(); };
-        pc.addEventListener('icegatheringstatechange', check); wait(done, 2500);
-      });
     }
     return {
       on(fn) { listener = fn; },
       async setRooms(id, list) {
         me = id;
-        for (const [room, entry] of watched) if (!list.includes(room)) { watched.delete(room); entry.abort.abort(); drop(room); relayLines.delete(room); }
-        for (const room of list) if (!watched.has(room)) { const entry = {abort: new AbortController()}; watched.set(room, entry); poll(room, entry); }
+        for (const [room, entry] of watched) if (!list.includes(room)) { watched.delete(room); entry.abort?.abort(); entry.go?.(); }
+        for (const room of list) if (!watched.has(room)) { const entry = {abort: null, go: null, refused: false, at: clock()}; watched.set(room, entry); listen(room, entry); }
       },
-      async signal(room, blob) {
-        const reply = await fetcher(url(room), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({from: me, blob})});
-        if (!reply.ok) throw Error('Relay unavailable');
-      },
-      async offer(room) {
-        if (!Peer) { relayLines.set(room, true); return 'relay-only'; }
-        const line = connection(room); attach(room, line, line.pc.createDataChannel('cubby'));
-        await line.pc.setLocalDescription(await line.pc.createOffer()); await gathered(line.pc);
-        return line.pc.localDescription.sdp;
-      },
-      async answer(room, sdp) {
-        if (sdp === 'relay-only' || !Peer) { drop(room); relayLines.set(room, true); emit({type: 'open', room}); return 'relay-only'; }
-        const line = connection(room); line.pc.ondatachannel = event => attach(room, line, event.channel);
-        await line.pc.setRemoteDescription({type: 'offer', sdp});
-        await line.pc.setLocalDescription(await line.pc.createAnswer()); await gathered(line.pc);
-        return line.pc.localDescription.sdp;
-      },
-      async accept(room, sdp) {
-        if (sdp === 'relay-only') { drop(room); relayLines.set(room, true); emit({type: 'open', room}); return; }
-        const line = lines.get(room); if (!line) throw Error('No offer'); await line.pc.setRemoteDescription({type: 'answer', sdp});
-      },
+      // Plain text needs no preflight, which would count against the relay's limits.
       async send(room, data) {
-        const line = lines.get(room);
-        // No open data channel: the relay carries it. Both sides always read relay data.
-        if (relayLines.has(room) || !line?.channel || line.channel.readyState !== 'open') {
-          const reply = await fetcher(url(room), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({from: me, blob: 'd:' + data})});
-          if (!reply.ok) throw Error('Relay unavailable');
-          return;
-        }
-        line.channel.send(data);
+        const abort = new AbortController(), timer = wait(() => abort.abort(), SEND_MS);
+        try { const reply = await fetcher(url(room), {method: 'POST', body: me + '.' + data, signal: abort.signal}); if (!reply.ok) throw refused(reply); }
+        finally { cancel(timer); }
       },
-      async close(room) { drop(room); relayLines.delete(room); },
-      async dispose() { disposed = true; for (const entry of watched.values()) entry.abort.abort(); watched.clear(); for (const room of [...lines.keys()]) drop(room); relayLines.clear(); }
+      // Back from sleep: a line with no heartbeat lately is likely dead, and one waiting to try again need not,
+      // unless the relay asked it to.
+      wake() { for (const entry of watched.values()) { if (entry.go) { if (!entry.refused) entry.go(); } else if (clock() - entry.at > 20000) entry.abort?.abort(); } },
+      async dispose() { disposed = true; const entries = [...watched.values()]; watched.clear(); for (const entry of entries) { entry.abort?.abort(); entry.go?.(); } }
     };
   }
 
@@ -496,8 +568,9 @@
     let listener = () => {}, disposed = false, running = false;
     async function post(path, body) {
       const reply = await fetcher('/api/link/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      if (!reply.ok) throw Error('Link unavailable');
-      return reply.json();
+      const answer = await reply.json().catch(() => ({}));
+      if (!reply.ok) throw Object.assign(Error('Link unavailable'), {status: answer.status, retry: answer.retry});
+      return answer;
     }
     async function events() {
       let cursor = {boot: '', seq: 0};
@@ -519,15 +592,10 @@
         const reply = await post('rooms', {me: id, rooms: list, relay});
         // The server kept its connections while the page changed: tell this page where things stand.
         // Not awaited: the caller may be the very job these would queue behind.
-        for (const [room, now] of Object.entries(reply.rooms || {})) { listener({type: 'presence', room, peers: now.peers || []}); if (now.open) listener({type: 'open', room}); }
+        for (const [room, now] of Object.entries(reply.rooms || {})) if (now.open) listener({type: 'open', room, heard: now.heard ?? null});
         if (!running) { running = true; events(); }
       },
-      signal: (room, blob) => post('signal', {room, blob}),
-      offer: async room => (await post('offer', {room})).sdp,
-      answer: async (room, sdp) => (await post('answer', {room, sdp})).sdp,
-      accept: (room, sdp) => post('accept', {room, sdp}),
       send: (room, data) => post('send', {room, data}),
-      close: room => post('close', {room}),
       async dispose() { disposed = true; abort.abort(); }
     };
   }
@@ -563,7 +631,7 @@
       if (!transport && role === 'cubby' && /^https?:$/.test(win.location.protocol)) {
         try { const reply = await win.fetch('/api/link', {cache: 'no-store'}); if (reply.ok && (await reply.json()).available) transport = createHostTransport({storage, relay, fetch: win.fetch.bind(win)}); } catch (_) {}
       }
-      if (!transport && win.RTCPeerConnection && relay) transport = createBrowserTransport({relay, fetch: win.fetch.bind(win), RTCPeerConnection: win.RTCPeerConnection});
+      if (!transport && win.fetch && relay) transport = createBrowserTransport({relay, fetch: win.fetch.bind(win)});
       if (!transport) return null;
       let companion = options.companion || DEFAULT_COMPANION; try { companion = storage.getItem(prefix(role) + 'companion') || companion; } catch (_) {}
       // A game page opened from a Cubby card is scoped to that exact pairing.
@@ -573,7 +641,9 @@
       const peer = parentGame && query.has('cubby') ? query.get('cubby') || 'invalid' : null;
       const link = createLink({role, storage, transport, crypto: win.crypto, describe, player, relay, companion, peer});
       await link.start();
-      // Leaving for good closes the line at once, so the other side knows without waiting to time out.
+      // A phone's page sleeps in a pocket and comes back with a dead connection.
+      win.document.addEventListener?.('visibilitychange', () => { if (win.document.visibilityState === 'visible') link.wake(); });
+      for (const back of ['pageshow', 'online']) win.addEventListener?.(back, () => link.wake());
       win.addEventListener?.('pagehide', event => { if (!event.persisted) link.stop(); });
       win.addEventListener?.('storage', event => { if (!event.key || event.key.startsWith(prefix(role))) link.refresh(); });
       return link;
@@ -587,5 +657,5 @@
     };
   }
 
-  return {createLink, createBrowserTransport, createHostTransport, createCrypto, install, validCode, validateCompanion, storagePrefix: prefix, DEFAULT_RELAY, MAX_MESSAGE};
+  return {createLink, createBrowserTransport, createHostTransport, createCrypto, install, validCode, validateCompanion, storagePrefix: prefix, fitHello, DEFAULT_RELAY, MAX_MESSAGE, MAX_PLAIN, MAX_HELLO};
 });

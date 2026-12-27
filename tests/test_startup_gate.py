@@ -401,22 +401,3 @@ sleep .2''')
         self.assertFalse(self.ready.exists())
         self.assertIn('Cubby session: exit status=143', self.finish(1))
         self.untouched()
-
-
-class LazyLinkTests(unittest.TestCase):
-    def test_asyncio_is_only_loaded_for_rtc(self):
-        # A fresh interpreter: the test runner itself may already use asyncio.
-        subprocess.run([sys.executable, '-s', '-c', """
-import sys
-from rocknix.link import Link
-relay = Link(installed=lambda: False)
-relay.rooms['room'] = {}
-assert relay.offer('room') == 'relay-only'
-rtc = Link(installed=lambda: True, rtc=lambda: object())
-assert 'asyncio' not in sys.modules
-async def work():
-    return 42
-assert rtc.run(work()) == 42
-assert 'asyncio' in sys.modules
-rtc.loop.call_soon_threadsafe(rtc.loop.stop)
-"""], cwd=ROOT, timeout=5, check=True)
