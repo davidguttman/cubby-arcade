@@ -169,8 +169,10 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 @media (max-height:520px){.hub .player-button{height:50px;min-width:50px;min-height:50px;padding:4px}.player-disc{width:42px;height:42px}.player-label{font-size:17px;padding-right:14px}.hub .avatar-choice svg{width:52px;height:52px}.player-rows{margin:10px 0}.player-face{width:44px;height:44px}}
 .player-management .save-feedback:empty{min-height:0;margin:0}
 @media (max-height:540px){.player-management p{margin:6px 0}.player-rows{gap:8px}.player-row{padding:6px 10px}.hub .player-management .player-row button{min-height:42px;padding:8px 14px}}
-/* A seventh settings tile: a short screen fits four smaller tiles a row, still two rows. */
+/* Smaller tiles on short screens. Nine fit best as three equal rows and columns. */
 @media (max-height:520px){.settings-tiles.many{gap:16px}.hub .settings-tiles.many .settings-tile{width:128px;height:116px;border-radius:26px}.hub .settings-tiles.many .settings-tile svg{width:56px;height:56px}}
+.settings-tiles.nine{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));max-width:100%;max-height:min(100%,90vw);gap:16px}
+.hub .settings-tiles.nine .settings-tile{max-width:100%;max-height:100%}
 
 /* Naming a player: a big field, and on the handheld Cubby's shared keyboard under it. */
 .name-entry{margin:10px 0 12px}

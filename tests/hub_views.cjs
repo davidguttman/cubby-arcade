@@ -820,6 +820,21 @@ for(const device of [false,true])test('everyday settings precede setup and feeds
  hub.show('library');hub.show('options');assert.ok(host.querySelector('.settings-gate'));assert.equal(host.querySelector('.manage-feeds'),null);
  hub.dispose();
 });
+for(const target of ['.manage-feeds','.power-menu','gear'])test('adding Phones as settings open keeps focus on '+target,async()=>{
+ let connect;
+ const ready=new Promise(resolve=>{connect=resolve;});
+ const calibration=require('../runtime/core/host-osd.js').createCalibration(()=>[],memory());
+ const {host,hub}=playersHub({pin:Profiles.FIRST,capabilities:{power:true},overrides:{
+  settings:deviceSettings(),feedConfig:async()=>({feeds:[]}),setFeedConfig:async value=>value
+ },windowOverrides:{HandheldOSD:{calibration},CubbyLink:{ready}}});
+ await settle();hub.show('options');passGate(host);
+ const selected=()=>target==='gear'?host.querySelectorAll('.view-tab')[2]:host.querySelector(target);
+ assert.equal(settingsLabels(host).length,8);selected().focus();
+ connect({});await settle();
+ assert.deepEqual(settingsLabels(host).slice(5),['Phones','Adult controller setup','Game feeds','Power']);
+ assert.ok(host.ownerDocument.activeElement===selected());
+ hub.dispose();
+});
 test('settings omit unsupported advanced actions without displacing everyday defaults',async()=>{
  const {host,hub}=mountedHub(games);await settle();hub.show('options');passGate(host);
  assert.deepEqual(settingsLabels(host),['Game saves']);

@@ -59,10 +59,19 @@ def exercise(page, origin, width, captures, audio):
         page.get_by_role('button', name=digit, exact=True).click()
     page.locator('.gate-submit').click()
     tile = page.get_by_role('button', name='Bluetooth headphones')
-    tile.wait_for()
+    page.get_by_role('button', name='Phones', exact=True).wait_for()
+    tiles = page.locator('.settings-tile')
     capture('settings')
-    assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight')
-    tile.click()
+    assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth')
+    positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
+    columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
+    assert len(columns) == len(rows) == 3, positions_xy
+    assert positions_xy == [[x, y] for y in rows for x in columns]
+    assert tiles.first.evaluate('b=>b===document.activeElement')
+    button(15)  # Right from Wi-Fi to Updates.
+    button(13)  # Down to headphones in the center.
+    assert tile.evaluate('b=>b===document.activeElement')
+    button(0)
     page.wait_for_url(origin + '/adult/headphones')
     page.get_by_text('Cubby speaker').wait_for()
     capture('empty')

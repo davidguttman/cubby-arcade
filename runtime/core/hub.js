@@ -390,7 +390,12 @@ function mount(host){
    // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
    // computer): hand it over each time the hub opens, so a host that lost it has it again.
    if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
-  if(state.view==='options'&&settingsUnlocked&&!adult)renderOptions();});
+  if(state.view==='options'&&settingsUnlocked&&!adult){
+   // Phones can arrive after the question. Keep the selected action, not its old position.
+   const active=doc.activeElement,label=active?.closest?.('.options-panel')===options&&active.getAttribute('aria-label');
+   renderOptions();
+   if(label)Array.from(options.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===label)?.focus();
+  }});
  // One at a time and never under a save from the feeds page. A change the rules refuse is
  // dropped: the phone then shows what this Cubby really has.
  // What a paired phone may put on this Cubby: the Store of whoever is playing here, as this hub
@@ -1076,7 +1081,6 @@ function mount(host){
  function returnToGames(toTab=false){const card=cardsById.get(state.detail?.id);(toTab?tabs[state.view]:card||tabs[state.view]).focus();}
  function renderOptions(){options.replaceChildren();gateSubmit=null;
  if(!settingsUnlocked){renderGate();return;}
- // Every tile shares one wrapping grid, so a handheld's short screen fits them in two rows.
  // Everyday management first; setup and advanced feeds follow, exit/power last.
  // DOM order is also the initial focus and keyboard/controller traversal order.
  const tiles=element(options,'div','settings-tiles'),controller=()=>{if(calibration)button(tiles,'controller','Adult controller setup',openController,'controller-settings settings-tile');};
@@ -1096,8 +1100,9 @@ function mount(host){
  devicePages(true);
  if(link)button(tiles,'phone','Phones',()=>openSetting('#adult-link'),'manage-link settings-tile');
  controller();feeds();if(platform.capabilities.power){const powerTile=button(tiles,'quit','Power',()=>openPowerMenu(powerTile),'settings-tile power-menu');}quit();
- // Past six tiles, a short screen takes four smaller ones a row to stay in two rows.
- tiles.classList.toggle('many',tiles.children.length>6);showNotice();showVersion();
+ tiles.classList.toggle('many',tiles.children.length>6);
+ tiles.classList.toggle('nine',tiles.children.length===9);
+ showNotice();showVersion();
  }
  // A quiet badge for adults: gear tab, then the tile that needs attention.
  let notice=false,noticeTimer=null;
