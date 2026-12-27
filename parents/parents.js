@@ -17,10 +17,7 @@
     pasteInstead(card);
     // A home-screen app that opened with no Cubbies: say what it was handed, so a failed carry can be understood.
     if (win.CubbyCarryNote) add(card, 'p', 'Home-screen app. Handed over from the browser: ' + win.CubbyCarryNote + '.', 'hint carry-note');
-    installSlot(app);
   }
-  // Where the home-screen steps go on this page. install.js owns them and knows whether they are needed.
-  function installSlot(parent) { add(parent, 'div', '', 'install-slot'); win.CubbyInstallPlace?.(); }
   // A row that opens in place. The page is drawn again whenever a Cubby says something, so what is open is kept here.
   const opened = new Set();
   function fold(parent, key, label, cls) {
@@ -279,7 +276,6 @@
     const steps = add(another, 'ul');
     for (const step of ['New Cubby: point this phone’s camera at the code on its first screen.', 'Already set up: on the Cubby, open the gear tab, choose Phones, then Add a phone. Point this phone’s camera at the code.']) add(steps, 'li', step);
     pasteInstead(another);
-    installSlot(app);
     // What this phone calls itself on the Cubby's Phones page; the Cubby hears it next time they connect.
     const me = add(app, 'button', '', 'quiet self'); me.type = 'button';
     add(me, 'span', 'This phone: ' + (win.CubbyLinkOptions.name || 'Phone')); add(me, 'span', '✎', 'pen');
@@ -304,7 +300,6 @@
     }
     add(card, 'p', 'Waiting for your Cubby to get online…', 'waiting');
     if (unheard(cubby)) add(card, 'p', mayNeedUpdate, 'hint may-update');
-    installSlot(page);
     makeGame(page);
   }
   // Games from the Cubby's own Store, put on the Cubby from here. The Cubby says what its Store offers
@@ -448,7 +443,6 @@
       const told = software(cubby), store = offered(cubby);
       ownFeeds(link, cubby, page);
       updateCard(link, cubby, page, told);
-      installSlot(page);
       ownGames(link, cubby, page, store);
       addGames(link, cubby, page, store);
       const untold = win.HandheldGameFeeds && link.settings && !cubby.settings;

@@ -6,14 +6,17 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/favicon.svg" type="image/svg+xml"><link rel="icon" href="icons/icon-192.png" type="image/png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="parents.css"></head>
 <body><main>
-<div id="app" aria-live="polite"></div>
-<p id="offline-note" class="card hint" role="status" hidden>You’re offline. Your pairings stay on this device. Reconnect to reach your Cubby and open game settings.</p>
-<div id="install-home" hidden><details id="install-card" class="card install" hidden>
-<summary>Add Cubby to your home screen</summary>
+<section id="install-card" class="notice" aria-label="Add Cubby to your home screen" hidden>
+<details id="install-details"><summary><img src="icons/icon-192.png" alt="" width="36" height="36">Add Cubby to your home screen</summary>
 <div id="install-demo" class="demo" aria-hidden="true"></div>
 <ol id="install-steps" class="steps"></ol>
 <button id="install-button" type="button" hidden>Install Cubby</button>
 <p id="install-help" class="hint" hidden></p>
-</details></div>
+</details>
+<button id="install-dismiss" type="button" aria-label="Dismiss">×</button>
+</section>
+<div id="app" aria-live="polite"></div>
+<button id="install-again" class="quiet" type="button" hidden>Add Cubby to your home screen</button>
+<p id="offline-note" class="card hint" role="status" hidden>You’re offline. Your pairings stay on this device. Reconnect to reach your Cubby and open game settings.</p>
 </main>
 <script src="shell.js"></script><script src="pairing.js"></script><script src="../runtime/core/game-feeds.js"></script><script src="older-cubbies.js"></script><script src="../runtime/core/link.js"></script><script src="companion-host.js"></script><script src="parents.js"></script><script src="install.js"></script></body></html>

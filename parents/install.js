@@ -7,14 +7,22 @@
   const demo = doc.getElementById('install-demo'), steps = doc.getElementById('install-steps');
   const display = win.matchMedia('(display-mode: standalone)');
   let prompt = null, installedHere = false;
-  // One row near the top of whatever page is showing; the steps open in place. parents.js draws its pages again
-  // on every change, so it asks for the row each time.
-  const home = doc.getElementById('install-home');
-  win.CubbyInstallPlace = () => { const slot = doc.querySelector?.('.install-slot'); (slot || home)?.appendChild(card); };
+  // A notice above everything, until it is dismissed or the app is installed. Dismissed, it is one quiet button
+  // at the foot of the page, so it can still be found.
+  const DISMISSED = 'cubby:parents:install-dismissed:v1';
+  const details = doc.getElementById('install-details'), dismiss = doc.getElementById('install-dismiss'), again = doc.getElementById('install-again');
+  let dismissed = false; try { dismissed = win.localStorage.getItem(DISMISSED) === '1'; } catch (_) {}
+  function setDismissed(value) {
+    dismissed = value; try { if (value) win.localStorage.setItem(DISMISSED, '1'); else win.localStorage.removeItem(DISMISSED); } catch (_) {}
+    render();
+  }
+  dismiss?.addEventListener('click', () => setDismissed(true));
+  again?.addEventListener('click', () => { setDismissed(false); if (details) details.open = true; win.scrollTo?.(0, 0); });
   const installed = () => installedHere || display.matches || nav.standalone === true;
   function render() {
     offline.hidden = nav.onLine !== false;
-    card.hidden = installed() || !win.isSecureContext;
+    const offer = !installed() && !!win.isSecureContext;
+    card.hidden = !offer || dismissed; if (again) again.hidden = !offer || !dismissed;
     button.hidden = !prompt || installed();
     const ios = /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
     help.hidden = !!prompt;
@@ -55,7 +63,7 @@
     try { await current.prompt(); await current.userChoice; } catch (_) { /* Browser menu remains available. */ }
     finally { button.disabled = false; render(); }
   });
-  render(); win.CubbyInstallPlace();
+  render();
   if (win.isSecureContext && nav.serviceWorker) {
     win.addEventListener('load', () => {
       nav.serviceWorker.register('worker.js', {scope: '/parents/', updateViaCache: 'none'}).catch(() => {

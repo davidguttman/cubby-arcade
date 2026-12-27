@@ -80,6 +80,15 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 .waiting{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--raised);font-size:15px;font-weight:600}
 @media (prefers-reduced-motion:reduce){.waiting::before,.offer-state.busy::before{animation-duration:4s}button:active{transform:none}}
 
+/* Add to home screen: a notice above the page */
+.notice{position:relative;margin:0 0 14px;border-radius:18px;background:var(--text);color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.notice summary{justify-content:flex-start;min-height:60px;padding:10px 50px 10px 12px;gap:10px;font-size:15px;line-height:1.25}.notice summary::after{content:none}
+.notice summary img{flex:none;border-radius:9px}
+button#install-dismiss{position:absolute;top:6px;right:4px;width:48px;height:48px;min-height:0;padding:0;background:none;color:inherit;font-size:26px;font-weight:400;line-height:1}
+.notice details[open]{padding:0 16px 18px}.notice details[open]>summary{margin:0 -16px}
+.notice .step-text span,.notice .hint{color:#6b5140}.notice .step-mark{color:var(--text)}
+main:has(.with-feeds,.with-companion) :is(#install-card,#install-again){display:none}
+#install-again{border-color:transparent;font-size:15px}
 #install-button{margin-top:14px;width:100%}
 /* A small looping picture of where to tap: three scenes, shown one after another, in step with the list. */
 .glyph{display:inline-block;width:18px;height:18px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

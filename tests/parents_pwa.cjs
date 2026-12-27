@@ -48,11 +48,11 @@ test('worker uses fresh shell online and deletes only its own obsolete caches', 
   let result; w.events.fetch({request:{method:'GET',url:'https://cubby.example/parents/parents.js',mode:'cors'},respondWith(p) { result = p; }});
   assert.equal(await (await result).text(), 'fresh');
 });
-function installPage({ios = false, standalone = false, online = true, agent} = {}) {
+function installPage({ios = false, standalone = false, online = true, agent, stored = {}} = {}) {
   const events = {}, elements = {}, registration = [];
-  for (const id of ['install-card','install-button','install-help','offline-note','install-steps','install-demo']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
+  for (const id of ['install-card','install-button','install-help','offline-note','install-steps','install-demo','install-details','install-dismiss','install-again']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
   const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:agent||(ios?'iPhone':'Android'),serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
-  const window = {document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
+  const window = {localStorage:{getItem:k => stored[k] ?? null,setItem(k,v) { stored[k] = v; },removeItem(k) { delete stored[k]; }},document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
   vm.runInNewContext(read('parents/install.js').toString(), {window});
   return {events,elements,navigator,registration};
 }
@@ -376,7 +376,7 @@ test('a Cubby\'s page is in the order a grown-up needs it, and a long Store is f
   const games = ['a','b','c','d','e','f'].map(id => ({id,title:'Game '+id,state:'store'})); games[5].state = 'installing';
   const p = await companionPage([{id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:['mine'],companions:[],settingsDone:[],settings:{store:{games},update:{installed:'0.75.0',available:'0.76.0'}}}]);
   const at = text => p.all().findIndex(n => n.textContent === text || n.className === text);
-  const order = ['Indigo','Online','Update to 0.76.0','install-slot','On this Cubby','Mine','Add games','Cubby software','Version 0.75.0','Forget Indigo'].map(at);
+  const order = ['Indigo','Online','Update to 0.76.0','On this Cubby','Mine','Add games','Cubby software','Version 0.75.0','Forget Indigo'].map(at);
   assert.ok(order.every(i => i >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(at('Game c') > 0 && at('Game d') < 0 && at('Game f') > 0);
   p.all().find(n => n.textContent === 'Show all 6').listeners.click(); assert.ok(at('Game d') > 0);
@@ -392,4 +392,13 @@ test('a family\'s own feeds come first on the page, with how each is doing, and 
   assert.ok(at('Cubby Arcade') < 0, 'the feed every Cubby has is not theirs');
   p.all().find(n => n.textContent === 'Add a game feed').listeners.click();
   const order = p.all().map(n => n.className); assert.ok(order.indexOf('card feed-add') < order.indexOf('feed-list'), 'the form is above the list');
+});
+
+test('the home-screen notice stays dismissed on this phone, and can be brought back', () => {
+  const stored = {}, shown = p => [!p.elements['install-card'].hidden, !p.elements['install-again'].hidden];
+  const p = installPage({ios: true, stored}); assert.deepEqual(shown(p), [true, false]);
+  p.elements['install-dismiss'].click(); assert.deepEqual(shown(p), [false, true]);
+  const later = installPage({ios: true, stored}); assert.deepEqual(shown(later), [false, true], 'after a reload too');
+  later.elements['install-again'].click(); assert.deepEqual(shown(later), [true, false]); assert.equal(later.elements['install-details'].open, true);
+  assert.deepEqual(shown(installPage({standalone: true, stored: {'cubby:parents:install-dismissed:v1': '1'}})), [false, false], 'the installed app offers neither');
 });

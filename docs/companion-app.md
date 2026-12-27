@@ -19,8 +19,7 @@ all the same.
 
 A Cubby's page is in the order a grown-up needs it: its name, whether it is on and who
 plays; **Your own games**, the feeds a family has added and a button to add one, which is
-what most of them come for; an update, only when there is one; **Add Cubby to your home screen**, one row that
-opens in place (absent in the installed app); **On this Cubby**, its games, where one with
+what most of them come for; an update, only when there is one; **On this Cubby**, its games, where one with
 grown-up controls opens them; **Add games**, three until **Show all**; the software
 version; and Forget last. The page of a Cubby being set up has the guide first.
 
@@ -274,7 +273,10 @@ an in-app retry/back path rather than navigating away.
 
 ## Install
 
-The installation row opens to steps for the phone it is on (iPhone, Android with or without the browser's
+**Add Cubby to your home screen** is a notice above the page. × puts it away for good on that phone, leaving a
+quiet button at the foot of the page that brings it back.
+
+The notice opens to steps for the phone it is on (iPhone, Android with or without the browser's
 own install prompt, other) and a small looping picture of where to tap. It is absent in the installed app.
 
 - Android/Chrome and desktop Chrome/Edge: **Install Cubby** when offered, or the browser's
