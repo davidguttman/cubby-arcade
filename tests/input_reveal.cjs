@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const {createInput} = require('../runtime/core/input.js');
 const {install} = require('../runtime/core/game-shell.js');
 
-function harness() {
+function harness(report) {
   let frame = null, time = 0, pads = [];
   const actions = [];
   const preferences = {get: () => ({keyboard: {}}), subscribe: () => () => {}};
-  const target = {addEventListener() {}, removeEventListener() {}};
+  const target = {CubbyDiagnostic:report, addEventListener() {}, removeEventListener() {}};
   createInput({target, document: null, preferences, navigator: {getGamepads: () => pads},
     requestFrame: fn => { frame = fn; return 1; }, cancelFrame() {},
     onAction: event => actions.push(event.button)});
@@ -52,6 +52,55 @@ test('a pad revealed neutral accepts the next press', () => {
   h.hide(); h.run(16); h.run(1000);
   h.pad(); h.run(16); h.pad([1]); h.run(16);
   assert.deepEqual(h.actions, ['b']);
+});
+
+test('an unused trigger held across a brief reconnect cannot lock out the Store controls', () => {
+  const h = harness();
+  h.pad(); h.run(16);
+  h.hide(); h.run(50);
+  h.pad([6]); h.run(16);
+  for (const button of [0, 1, 14, 15, 12, 13]) {
+    h.pad([6, button]); h.run(16);
+    h.pad([6]); h.run(16);
+  }
+  assert.deepEqual(h.actions, ['a', 'b', 'left', 'right', 'up', 'down']);
+});
+
+test('ignoring an unused trigger still requires a held confirm to be released', () => {
+  const h = harness();
+  h.pad(); h.run(16);
+  h.hide(); h.run(50);
+  h.pad([6, 0]); h.run(16); h.run(1000);
+  assert.deepEqual(h.actions, [], 'no accidental confirmation');
+  h.pad([6]); h.run(16);
+  h.pad([6, 0]); h.run(16);
+  assert.deepEqual(h.actions, ['a']);
+});
+
+test('a failed pad read skips that frame without losing held buttons or stopping input', () => {
+  const actions = [], reports = [], pad = {index: 0, id: 'pad', buttons: [{pressed: false}, {pressed: false}]};
+  let frame, failed = false;
+  const target = {addEventListener() {}, removeEventListener() {}};
+  const input = createInput({target, navigator: {getGamepads() {
+    if (failed) throw Error('pad unavailable');
+    return [pad];
+  }}, requestFrame(fn) { frame = fn; return 1; }, cancelFrame() { frame = null; },
+  onAction: e => actions.push(e.action), onRelease: e => actions.push('release:' + e.action)});
+  function tick() { const run = frame; frame = null; run(16); }
+  tick();
+  failed = true; tick(); // No diagnostics hook.
+  failed = false; pad.buttons[0].pressed = true; tick();
+  target.CubbyDiagnostic = event => { reports.push(event); throw Error('diagnostics unavailable'); };
+  failed = true; tick(); tick();
+  failed = false; tick();
+  assert.deepEqual(actions, ['confirm']);
+  pad.buttons[0].pressed = false; tick();
+  pad.buttons[1].pressed = true; tick();
+  assert.deepEqual(actions, ['confirm', 'release:confirm', 'back']);
+  assert.deepEqual(reports, ['pad-read-error']);
+  failed = true; tick(); input.dispose();
+  assert.deepEqual(reports, ['pad-read-error', 'pad-read-error']);
+  assert.equal(frame, null);
 });
 
 // Game pages read pads through the shell, and either poll can run first in a frame.
@@ -102,4 +151,11 @@ test('a touch on the on-screen pad still counts, and a later reveal is heard', (
   assert.deepEqual(h.actions, ['up']);
   h.run(1000); h.pad([0]); h.run(16);
   assert.deepEqual(h.actions, ['up', 'a']);
+});
+
+test('controller diagnostics report transitions, never buttons or identity', () => {
+  const events = [], h=harness(event=>events.push(event));
+  h.pad(); h.run(16); h.hide(); h.run(16); h.run(16); h.pad([0]); h.run(16); h.run(2500); h.run(2500);
+  assert.deepEqual(events, ['pad-lost','pad-returned','pad-wait']);
+  assert.deepEqual(h.actions, []);
 });

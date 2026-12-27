@@ -1019,3 +1019,5 @@ For a packaged `--uninstall-smoke` run, set
 `CUBBY_ARCADE_SMOKE_UNINSTALL_PACKAGE` to the absolute path of a package written by
 `uv run python tests/sample_game.py /tmp/sample-game.game.zip`. The desktop
 distribution does not contain that game archive.
+
+[Opt-in handheld diagnostics](docs/handheld-diagnostics.md) are in the adult settings on each unit.

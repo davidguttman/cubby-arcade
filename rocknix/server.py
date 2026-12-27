@@ -23,8 +23,13 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import yaml
 
 from runtime import battery, catalog, packages, server as assets, wifi
-from rocknix import link, network, updates
+from rocknix import network, updates
+try:
+    from rocknix import link
+except ImportError:  # legacy app.zip, whose coordinator accepts modules under runtime/
+    from runtime.native.rg353v import link
 from runtime.native.rg353v.hardware import host_profile
+from runtime.native.rg353v.diagnostics import Diagnostics, PROBE
 
 UPDATE_CHECK_SECONDS = 15 * 60
 UPDATE_RETRY_SECONDS = 5 * 60
@@ -177,6 +182,7 @@ class State:
         self.device_profile = host_profile(model_path)
         self.app, self.data = Path(app), Path(data)
         self.data.mkdir(parents=True, exist_ok=True)
+        self.diagnostics = Diagnostics(self.data, self.device_profile, app_version(self))
         self.games = self.data / 'games'
         self.token = secrets.token_hex(32)
         self.adult_token = secrets.token_hex(32)
@@ -221,7 +227,12 @@ class State:
         return data
 
     def preferences_bundle(self):
-        return (('window.CubbyDeviceProfile=' + json.dumps(self.device_profile) + ';\n').encode()
+        session = self.diagnostics.session
+        probe = b''
+        if session:
+            probe = (('window.CubbyDiagnosticSession=' + json.dumps(session) + ';\n').encode()
+                     + self.read_cached(self.app / 'rocknix/adult/diagnostic-probe.js') + b'\n')
+        return probe + (('window.CubbyDeviceProfile=' + json.dumps(self.device_profile) + ';\n').encode()
                 + self.read_cached(self.app / 'rocknix/gamepad.js') + b'\n'
                 + self.read_cached(self.app / 'runtime/core/preferences.js'))
 
@@ -542,9 +553,11 @@ class State:
             raise ValueError('Game source not offered')
         return offer.copy()
 
-    def install(self, entry, key=None):
+    def install(self, entry, key=None, background=False):
         """Download and verify now; switch versions only outside gameplay."""
         game_id = entry['id'] if key is None else key
+        if not background:
+            self.diagnostics.record('install-start')
         try:
             with self.lock:
                 self.status[game_id] = {'phase': 'downloading'}
@@ -557,6 +570,7 @@ class State:
                 self.status[game_id] = {'phase': 'pending', 'version': manifest['version']}
                 self.activate_pending()
         except Exception:
+            self.diagnostics.record('install-failed')
             # Details belong to adult logs, never the wordless child UI.
             import traceback
             traceback.print_exc()
@@ -565,6 +579,8 @@ class State:
         finally:
             with self.lock:
                 self.busy = False
+                if not background and self.status.get(game_id, {}).get('phase') != 'error':
+                    self.diagnostics.record('install-finished')
 
     def install_legacy(self, entry, key=None):
         """A ZIP release unpacks straight into place, so no game may run meanwhile."""
@@ -641,7 +657,8 @@ class Handler(assets.Handler):
             self._media_paths = resolved
             return result
         if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js',
-                    '/adult/headphones.js', '/adult/headphones.css'}:
+                    '/adult/headphones.js', '/adult/headphones.css',
+                    '/adult/diagnostics.js', '/adult/diagnostics.css'}:
             return str(self.state.app / 'rocknix/adult' / path.rsplit('/', 1)[1])
         if path.startswith('/games/'):
             target, _ = self.game_asset(self.state.games, raw)
@@ -698,7 +715,9 @@ class Handler(assets.Handler):
                 self.send_header('Content-Length', str(len(content)))
                 self.end_headers()
                 return io.BytesIO(content)
-        if path in {'/adult/network', '/adult/updates', '/adult/headphones'}:
+        if path in {'/adult/network', '/adult/updates', '/adult/headphones', '/adult/diagnostics'}:
+            if self.command == 'GET':
+                self.state.diagnostics.page('adult')
             content = (self.state.app / ('rocknix' + path + '.html')).read_bytes().replace(
                 b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
                     b'__DEVICE__', html.escape(self.state.device_label()).encode()).replace(
@@ -724,6 +743,8 @@ class Handler(assets.Handler):
         if path in {'/', '/play', '/play/', '/runtime/index.html'}:
             with self.state.lock:
                 if self.command == 'GET':
+                    self.state.diagnostics.page('hub')
+                    self.state.diagnostics.record('hub')
                     left = self.state.active_game is not None
                     self.state.active_game = None
                     self.state.activate_pending()
@@ -737,7 +758,8 @@ class Handler(assets.Handler):
                 boot_payload['library'] = self.state.library()
                 bootstrap = json.dumps(boot_payload, separators=(',', ':')).replace('<', '\\u003c')
             if left:
-                self.state.fresh.left_game()   # a web process grown over a session starts afresh (FreshWebProcess, below)
+                if self.state.fresh.left_game():
+                    self.state.diagnostics.record('web-refresh')
             content = self.state.hub_html(self.state.token, bootstrap)
             self.range_length = None
             self.send_response(200)
@@ -749,6 +771,7 @@ class Handler(assets.Handler):
             with self.state.lock:
                 _, launch = self.game_asset(self.state.games, raw)
                 if launch and not self.state.fresh.check_game():
+                    self.state.diagnostics.record('web-crash')
                     # The web process died under this game and Cog is loading it again: back to the hub, as a crash always was.
                     self.send_response(303)
                     self.send_header('Location', '/')
@@ -763,6 +786,8 @@ class Handler(assets.Handler):
                         self.send_error(409, 'Package operation in progress')
                         return None
                     self.state.active_game = launch
+                    self.state.diagnostics.page('spell-castle' if launch == 'spell-castle' else 'game')
+                    self.state.diagnostics.record('game')
                     if self.state.device_profile == 'rg34xxsp':
                         threading.Thread(target=self.state.warm_game, args=(launch,), daemon=True).start()
         return super().send_head()
@@ -841,7 +866,47 @@ class Handler(assets.Handler):
         # Skip assets.Handler.do_GET, whose library is the VM's global path.
         http.server.SimpleHTTPRequestHandler.do_GET(self)
 
+    def diagnostic_request(self):
+        recorder = self.state.diagnostics
+        consent = self.path == '/api/diagnostics'
+        token = self.state.adult_token if consent else recorder.session
+        ref = self.headers.get('Referer', '')
+        hub = {self.origin + path for path in ('/', '/play', '/play/', '/runtime/index.html')}
+        allowed = (ref == self.origin + '/adult/diagnostics' if consent else
+                   ref in hub or ref.startswith(self.origin + '/games/'))
+        if (not self.valid_host() or self.headers.get('Origin') != self.origin or not allowed
+                or not token or self.headers.get('X-Cubby-Session') != token
+                or self.headers.get('Content-Type') != 'application/json'):
+            self.send_error(403)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 96:
+                raise ValueError
+            body = json.loads(self.rfile.read(size))
+            if consent:
+                if body in ({'action': 'enable'}, {'action': 'disable'}):
+                    recorder.set_enabled(body['action'] == 'enable')
+                elif body != {'action': 'status'}:
+                    raise ValueError
+                result = recorder.status()
+            else:
+                if not isinstance(body, dict) or set(body) != {'event'} or body['event'] not in PROBE:
+                    raise ValueError
+                with recorder.lock:
+                    if token != recorder.session:
+                        raise ValueError
+                    recorder.record(body['event'])
+                result = {}
+        except (ValueError, TypeError, OSError):
+            self.json_response({'error': 'unavailable'}, 400)
+            return
+        self.json_response(result)
+
     def do_POST(self):
+        if self.path in {'/api/diagnostics', '/api/diagnostic-event'}:
+            self.diagnostic_request()
+            return
         if self.path == '/api/system-events/ack':
             self.system_event_ack()
             return
@@ -855,7 +920,7 @@ class Handler(assets.Handler):
             if ready:
                 allowed |= {self.origin+'/', self.origin+'/play', self.origin+'/play/',
                             self.origin+'/runtime/index.html', self.origin+'/adult/network',
-                            self.origin+'/adult/headphones'}
+                            self.origin+'/adult/headphones', self.origin+'/adult/diagnostics'}
                 expected_token = (self.state.adult_token if self.headers.get('Referer','').startswith(self.origin+'/adult/') else self.state.token)
             if (not self.valid_host() or self.headers.get('Origin') != self.origin
                     or self.headers.get('Referer') not in allowed
@@ -1025,10 +1090,16 @@ class Handler(assets.Handler):
                         raise ValueError('Unknown publisher')
                     self.state.busy = True
                     self.state.status[game_id] = {'phase': 'checking'}
-                    threading.Thread(target=self.state.install, args=(entry, game_id), daemon=True).start()
+                    threading.Thread(target=self.state.install, args=(entry, game_id, bool(request.get('update'))), daemon=True).start()
                     self.json_response({'accepted': True}, 202)
                 else:
-                    catalog.remove(game_id, self.state.games)
+                    self.state.diagnostics.record('remove-start')
+                    try:
+                        catalog.remove(game_id, self.state.games)
+                    except (ValueError, OSError):
+                        self.state.diagnostics.record('remove-failed')
+                        raise
+                    self.state.diagnostics.record('remove-finished')
                     self.state.status.pop(game_id, None)
                     self.json_response({'removed': True})
         except (ValueError, TypeError, OSError, KeyError):

@@ -140,9 +140,9 @@
       sha256: d293f43d0d2c5b4219801f1603e6160ddaff7dd152db3fc2e959a072df884124
       source_sha256: e2541590d6ae98b1cc01c908a49ee5c44b7fbaec5d8632af7fdd8c13381a8389
     attract:
-      url: https://media.publit.io/file/cubby-spell-castle-attract360-81811ac1d15d.webm
-      size: 1297836
-      sha256: 81811ac1d15dd8b6b4c66e69cd0d77a9fdf4f32b478e53f7388336f25ea30811
+      url: https://media.publit.io/file/cubby-spell-castle-attract360-164b360ea094.webm
+      size: 1034581
+      sha256: 164b360ea094dc25b253e51f700efca8e2a9e6104b67f59737a89ef08e511ec9
       source_sha256: 2e91937d6a3fea7fb8c104c4f02cc7dff45e22328597086a4c71601c8bd8d281
 - id: waddle-wars
   ages: "4–7"

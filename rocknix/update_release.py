@@ -50,6 +50,10 @@ def app_entries(source):
         try: app_path(name)
         except ValueError: continue
         named.append((name,p))
+    # Older coordinators do not allow new top-level rocknix/ modules.
+    relay = source / 'rocknix/link.py'
+    if relay.is_file():
+        named.append(('runtime/native/rg353v/link.py', relay))
     return named+device_entries(source)
 
 

@@ -65,11 +65,14 @@ def exercise(page, origin, width, captures, audio):
     assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth')
     positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
     columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
-    assert len(columns) == len(rows) == 3, positions_xy
-    assert positions_xy == [[x, y] for y in rows for x in columns]
+    assert len(columns) == 4 and len(rows) == 3, positions_xy
+    assert positions_xy == [[x, y] for y in rows for x in columns
+                            if y != rows[-1] or x in columns[1:3]]
     assert tiles.first.evaluate('b=>b===document.activeElement')
-    button(15)  # Right from Wi-Fi to Updates.
-    button(13)  # Down to headphones in the center.
+    button(13)  # Down from Wi-Fi to headphones.
+    button(15)
+    assert page.get_by_role('button', name='Diagnostics').evaluate('b=>b===document.activeElement')
+    button(14)
     assert tile.evaluate('b=>b===document.activeElement')
     button(0)
     page.wait_for_url(origin + '/adult/headphones')

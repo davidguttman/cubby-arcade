@@ -37,7 +37,10 @@
     }
     updateKeyboard(preferences.get());
     cleanup.push(preferences.subscribe(updateKeyboard));
-    let shouldersBlocked = false;
+    let shouldersBlocked = false, readFailed = false, disconnected = false, waitingSince = null;
+    function report(event) {
+      try { target.CubbyDiagnostic?.(event); } catch { /* Input must not depend on reporting. */ }
+    }
     let last = new Set(), repeated = {}, ready = false, identity = null, hiddenSince = null, frameId, disposed = false;
     function emit(button, source) {
       if (disposed || capture || !active() || !options.onAction) return false;
@@ -96,15 +99,36 @@
     function poll(time) {
       if (disposed) return;
       if (!active()) { reset(); frameId = requestFrame(poll); return; }
-      const pad = navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean);
-      if (!pad) { ready = false; identity = null; last.clear(); repeated = {}; if (hiddenSince === null) hiddenSince = time; }
+      let pad;
+      try {
+        pad = navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean);
+        readFailed = false;
+      } catch {
+        // A missed frame is not a disconnect: keep held buttons latched and poll again.
+        frameId = requestFrame(poll);
+        if (!readFailed) {
+          readFailed = true;
+          report('pad-read-error');
+        }
+        return;
+      }
+      if (!pad) {
+        if (identity !== null) { disconnected = true; report('pad-lost'); }
+        ready = false; identity = null; last.clear(); repeated = {}; if (hiddenSince === null) hiddenSince = time;
+      }
       else {
         const id = pad.index + ':' + pad.id;
         const down = pad.buttons.map(b => b.pressed);
         const axes = pad.axes || [];
-        // Only the axes that steer count: others (triggers, hats) can rest at -1 or +1.
-        const neutral = !down.some(Boolean) && Math.abs(axes[0] || 0) < deadzone && Math.abs(axes[1] || 0) < deadzone;
-        if (identity !== id) { identity = id; ready = hiddenSince !== null && time - hiddenSince >= revealMs; last.clear(); repeated = {}; }
+        // Wait for mapped controls, including shoulders, to be released. An unused
+        // trigger held across a reconnect must not silence every button on the pad.
+        const neutral = !down.some((pressed, i) => pressed && (i === 4 || i === 5 || Object.hasOwn(buttons, i)))
+          && Math.abs(axes[0] || 0) < deadzone && Math.abs(axes[1] || 0) < deadzone;
+        if (identity !== id) {
+          if (disconnected) { report('pad-returned'); disconnected = false; }
+          waitingSince = time;
+          identity = id; ready = hiddenSince !== null && time - hiddenSince >= revealMs; last.clear(); repeated = {};
+        }
         // Until the real pad's first press, host-osd shows only its on-screen pad.
         // Nothing held on it means the real pad is still hidden, so the press that
         // reveals it is a real press, not one held from the previous page.
@@ -121,7 +145,12 @@
           if (down[5]) current.add(options.navigationShoulders ? 'nextView' : 'r');
         }
         if (down[4] && down[5]) { shouldersBlocked = true; current.clear(); current.add('exit'); }
-        if (!ready) ready = neutral;
+        if (!ready) {
+          ready = neutral;
+          if (!ready && waitingSince !== null && time - waitingSince > 2000) {
+            report('pad-wait'); waitingSince = null;
+          }
+        }
         else current.forEach(button => {
           if (!last.has(button)) { press(button, 'gamepad'); repeated[button] = time; }
           else if (repeat && directions.has(button) && time - (repeated[button] || 0) >= repeatMs) { emit(button, 'gamepad'); repeated[button] = time; }
