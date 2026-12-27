@@ -794,6 +794,19 @@ class Handler(assets.Handler):
         if path == '/api/wifi':
             self.json_response(wifi.read_wifi())
             return
+        if path == '/api/headphones/status':
+            # Read the helper's cached audio route, not the saved preference.
+            # Names, addresses and controls stay on the adult endpoint.
+            connected = False
+            if self.state.network:
+                try:
+                    snapshot = self.state.network.dispatch({'action': 'headphones', 'request': {'action': 'status'}})
+                    active = snapshot['headphones']['active']
+                    connected = isinstance(active, str) and bool(network.BSSID.fullmatch(active))
+                except (network.NetworkError, KeyError, TypeError):
+                    pass
+            self.json_response({'connected': connected})
+            return
         if path == '/api/version':
             self.json_response({'version': app_version(self.state)})
             return

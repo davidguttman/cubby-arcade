@@ -22,7 +22,7 @@ from rocknix import network, server
 from runtime.native.rg353v.headphones import Headphones
 
 
-def exercise(page, origin, width, captures):
+def exercise(page, origin, width, captures, audio):
     page.set_viewport_size({'width': width, 'height': 480})
     page.set_default_timeout(6000)
     errors = []
@@ -46,16 +46,32 @@ def exercise(page, origin, width, captures):
 
     page.goto(origin + '/#options')
     question = page.locator('.gate-question').inner_text()
+    indicator = page.locator('.headphones-indicator')
+    wifi = page.locator('.wifi-indicator')
+    battery = page.locator('.battery-indicator')
+    wifi.wait_for()
+    battery.wait_for()
+    assert indicator.count() == 1 and indicator.is_hidden()
+    positions = [item.bounding_box() for item in (wifi, battery)]
     assert page.locator('.settings-tile').count() == 0
     a, op, b = re.fullmatch(r"What's (\d) ([+×]) (\d)\?", question).groups()
     for digit in str(int(a) + int(b) if op == '+' else int(a) * int(b)):
         page.get_by_role('button', name=digit, exact=True).click()
     page.locator('.gate-submit').click()
     tile = page.get_by_role('button', name='Bluetooth headphones')
-    tile.wait_for()
+    page.get_by_role('button', name='Phones', exact=True).wait_for()
+    tiles = page.locator('.settings-tile')
     capture('settings')
-    assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight')
-    tile.click()
+    assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth')
+    positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
+    columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
+    assert len(columns) == len(rows) == 3, positions_xy
+    assert positions_xy == [[x, y] for y in rows for x in columns]
+    assert tiles.first.evaluate('b=>b===document.activeElement')
+    button(15)  # Right from Wi-Fi to Updates.
+    button(13)  # Down to headphones in the center.
+    assert tile.evaluate('b=>b===document.activeElement')
+    button(0)
     page.wait_for_url(origin + '/adult/headphones')
     page.get_by_text('Cubby speaker').wait_for()
     capture('empty')
@@ -65,7 +81,30 @@ def exercise(page, origin, width, captures):
     button(0)  # Pair
     page.locator('.connected').wait_for()
     capture('paired')
-    button(12)
+    page.keyboard.press('Escape')
+    tile.wait_for()
+    indicator.wait_for()
+    wifi.wait_for()
+    battery.wait_for()
+    assert indicator.get_attribute('aria-label') == 'Bluetooth headphones connected'
+    assert indicator.inner_text() == ''
+    box = indicator.bounding_box()
+    nav = page.locator('.view-nav').bounding_box()
+    assert nav['x'] + nav['width'] < box['x'] < box['x'] + box['width'] < positions[0]['x']
+    assert [item.bounding_box() for item in (wifi, battery)] == positions
+    capture('connected')
+    # Lose and recover the audio sink without leaving the hub or unpairing.
+    audio.route.side_effect = lambda preferred: None
+    indicator.wait_for(state='hidden', timeout=8000)
+    assert [item.bounding_box() for item in (wifi, battery)] == positions
+    capture('disconnected')
+    audio.route.side_effect = lambda preferred: preferred
+    indicator.wait_for(timeout=8000)
+    tile.click()
+    page.locator('.connected').wait_for()
+    # Reopening the page starts on Scan, not on the previously paired row.
+    page.locator('#scan:focus').wait_for()
+    page.wait_for_function('() => new Promise(resolve => requestAnimationFrame(() => resolve(true)))')
     button(12)
     assert page.locator('#speaker').evaluate('b=>b===document.activeElement')
     button(0)
@@ -83,7 +122,7 @@ def exercise(page, origin, width, captures):
     page.keyboard.press('Escape')
     tile.wait_for()
     assert not errors, errors
-    print(width, 'gear → scan → pair → speaker → connect → forget → settings OK')
+    print(width, 'gear → scan → pair → live HUD disconnect/reconnect → speaker → connect → forget → settings OK')
 
 
 def main():
@@ -94,6 +133,8 @@ def main():
     with ExitStack() as stack:
         state = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         stack.enter_context(patch.object(server, 'mark_ui_ready'))
+        stack.enter_context(patch.object(server.wifi, 'read_wifi', return_value={'available': True, 'connected': True}))
+        stack.enter_context(patch.object(server.battery, 'read_battery', return_value={'available': True, 'level': 75, 'charging': False}))
         host = stack.enter_context(network.HostServer(str(state/'socket'), network.HostHandler))
         host.allowed_uid = os.geteuid()
         host.manager = network.Onboarding(network.Simulation(), state)
@@ -111,9 +152,10 @@ def main():
             threading.Thread(target=listener.serve_forever, daemon=True).start()
             stack.callback(listener.shutdown)
         browser = stack.enter_context(sync_playwright()).chromium.connect_over_cdp(args.cdp)
-        for width in (640, 720):
+        for width, profile in ((640, 'rg353v'), (720, 'rg34xxsp')):
+            app.device_profile = profile
             with browser.new_context() as context:
-                exercise(context.new_page(), f'http://127.0.0.1:{web.server_port}', width, args.screenshots)
+                exercise(context.new_page(), f'http://127.0.0.1:{web.server_port}', width, args.screenshots, audio)
 
 
 if __name__ == '__main__':
