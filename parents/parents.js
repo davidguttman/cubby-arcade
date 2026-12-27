@@ -8,12 +8,13 @@
   const FACES = {cubby: '🏠', fox: '🦊', frog: '🐸', bear: '🐻', bunny: '🐰', panda: '🐼', owl: '🦉', cat: '🐱', chick: '🐥'};
   function add(parent, tag, text, cls) { const node = doc.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; parent.appendChild(node); return node; }
   function head() { const h = add(app, 'header'); h.innerHTML = '<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><path class="roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/><rect class="door" x="11" y="20" width="26" height="18" rx="6"/><g class="face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/><path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>'; const t = add(h, 'div'); add(t, 'h1', 'Cubby'); add(t, 'p', 'for grown-ups', 'tagline'); }
+  const phoneStep = 'Choose Manage from your phone (the phone icon), then Add a phone.';
   function unpaired(note) {
     app.replaceChildren(); head();
     const card = add(app, 'section', '', 'card');
     add(card, 'h2', 'Pair with a Cubby');
     add(card, 'p', note || 'This phone isn’t paired with a Cubby yet.');
-    if (!note) { const steps = add(card, 'ol'); for (const step of ['On the Cubby, open the gear tab and answer the question.', 'Choose Phones, then Add a phone.', 'Point this phone’s camera at the code.']) add(steps, 'li', step); }
+    if (!note) { const steps = add(card, 'ol'); for (const step of ['On the Cubby, open the gear tab and answer the question.', phoneStep, 'Scan the code with this phone’s camera.']) add(steps, 'li', step); }
     pasteInstead(card);
     // A home-screen app that opened with no Cubbies: say what it was handed, so a failed carry can be understood.
     if (win.CubbyCarryNote) add(card, 'p', 'Home-screen app. Handed over from the browser: ' + win.CubbyCarryNote + '.', 'hint carry-note');
@@ -274,9 +275,9 @@
     }
     const another = fold(app, 'another', 'Add another Cubby', 'card');
     const steps = add(another, 'ul');
-    for (const step of ['New Cubby: point this phone’s camera at the code on its first screen.', 'Already set up: on the Cubby, open the gear tab, choose Phones, then Add a phone. Point this phone’s camera at the code.']) add(steps, 'li', step);
+    for (const step of ['New Cubby: point this phone’s camera at the code on its first screen.', 'Already set up: on the Cubby, open the gear tab and answer the question. ' + phoneStep + ' Scan the code with this phone’s camera.']) add(steps, 'li', step);
     pasteInstead(another);
-    // What this phone calls itself on the Cubby's Phones page; the Cubby hears it next time they connect.
+    // What this phone calls itself on the Cubby; the Cubby hears it next time they connect.
     const me = add(app, 'button', '', 'quiet self'); me.type = 'button';
     add(me, 'span', 'This phone: ' + (win.CubbyLinkOptions.name || 'Phone')); add(me, 'span', '✎', 'pen');
     me.addEventListener('click', () => {

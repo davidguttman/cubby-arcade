@@ -93,6 +93,15 @@ async function companionPage(pairings = [], catalog = [], extra = {}) {
   const back = () => all().find(n => n.className==='page-back').listeners.click();
   return {app,all,accepted,answers,pairings,bridges,events,visit,back,link:Promise.resolve(link),change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
 }
+test('first and additional Cubby pairing directions identify the new setting and the icon on older units', async () => {
+  const first = await companionPage(), another = await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
+  another.back();
+  for (const page of [first, another]) {
+    const text = page.all().map(n => n.textContent).join(' ');
+    assert.match(text, /gear tab.*Manage from your phone.*Add a phone/);
+    assert.match(text, /phone icon/);
+  }
+});
 test('paste action adds a second Cubby and invalid input keeps existing pairings visible', async () => {
   const p=await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
   assert.ok(!p.paste(),'a phone with one Cubby opens on that Cubby');
