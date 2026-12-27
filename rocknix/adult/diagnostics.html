@@ -6,6 +6,9 @@
 <title>Cubby · Diagnostics</title>
 <link rel="stylesheet" href="/adult/network.css">
 <link rel="stylesheet" href="/adult/diagnostics.css">
+<script defer data-api-only src="/runtime/core/link.js"></script>
+<script defer src="/adult/diagnostic-words.js"></script>
+<script defer src="/adult/diagnostic-link.js"></script>
 <script defer src="/adult/diagnostics.js"></script>
 </head>
 <body>
@@ -16,20 +19,18 @@
 </header>
 <section class="update-card">
   <p id="status" role="status">Checking…</p>
-  <p>When on, this device sends up to 64 events from the last 24 hours<br>to Cubby support over Wi-Fi.</p>
   <div class="details">
     <div id="consent">
-      <p>Includes times of game starts, installs and removals, audio stalls, screen delays, controller errors, model, version and free memory. Only Spell Castle is named.</p>
-      <p>No player data or recordings.</p>
+      <p>Keep up to 64 events from the last 24 hours on this Cubby. Share a report only with a one-time code.</p>
+      <p class="note">Includes game starts, installs, removals, audio and controller errors, screen delays, times, model, version and free memory. Only Spell Castle is named. No player data or recordings.</p>
     </div>
     <div id="access" hidden>
-      <p class="note">Private support code</p>
-      <code id="code"></code>
-      <p>Anyone with this code can read or change the report.</p>
+      <div id="code"></div>
+      <p id="instruction"></p>
+      <p class="note" id="expiry"></p>
     </div>
   </div>
   <button id="action" class="primary" aria-disabled="true">Checking…</button>
-  <p class="note">Turning this off stops sharing and clears local logs.<br>Reports expire 24 hours after the last upload.</p>
 </section>
 <p class="controls"><kbd>A</kbd> choose <kbd>B</kbd> back</p>
 </main>

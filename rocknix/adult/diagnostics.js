@@ -3,61 +3,95 @@
   const token = document.querySelector('meta[name="cubby-session"]').content;
   const $ = id => document.getElementById(id);
   const back = $('back'), action = $('action');
-  const delivery = {sent: 'Report sent', pending: 'Waiting to send', retry: 'Upload failed. Retrying…'};
-  let ready = false, next = null, timer, generation = 0;
+  const messages = {
+    connecting: 'Connecting…', ready: 'One-time support code',
+    sending: 'Sending report…', waiting: 'Waiting for confirmation…',
+    retry: 'Reconnecting… Check Wi-Fi.', sent: 'Report received',
+    expired: 'Code expired', failed: 'Could not share the report'
+  };
+  let ready = false, next = null, generation = 0, close, countdown;
 
-  function render(state) {
+  function display(status, code, deadline) {
+    clearInterval(countdown);
+    $('status').textContent = messages[status];
+    $('code').textContent = code || '';
+    $('instruction').textContent = code
+      ? 'Share these three words privately with support. Keep this screen open.'
+      : status === 'sent' ? '' : 'Reopen Diagnostics for a new code.';
+    $('expiry').textContent = '';
+    if (code) {
+      const update = () => {
+        const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+        $('expiry').textContent = 'Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' or when you leave';
+      };
+      update();
+      countdown = setInterval(update, 1000);
+    }
+  }
+
+  function stop() {
+    ++generation;
+    close?.();
+    close = null;
+    clearInterval(countdown);
+    $('code').textContent = $('instruction').textContent = $('expiry').textContent = '';
+  }
+
+  async function post(command) {
+    const response = await fetch('/api/diagnostics', {
+      method: 'POST', cache: 'no-store', redirect: 'error',
+      headers: {'Content-Type': 'application/json', 'X-Cubby-Session': token},
+      body: JSON.stringify({action: command})
+    });
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+
+  async function request(command) {
+    stop();
+    const current = generation;
+    next = null;
+    action.setAttribute('aria-disabled', 'true');
+    let state;
+    try {
+      state = await post(command);
+      if (typeof state.enabled !== 'boolean') throw Error();
+    } catch { state = null; }
+    if (current !== generation || document.hidden) return;
     const enabled = state?.enabled === true;
     $('consent').hidden = enabled;
     $('access').hidden = !enabled;
-    $('code').textContent = enabled ? state.code.match(/.{4}/g).join(' ') : '';
-    $('status').textContent = !state ? 'Could not check diagnostics.' :
-      enabled ? 'On · ' + delivery[state.delivery] : 'Off';
     action.textContent = !state ? 'Check again' : enabled ? 'Turn off and clear local logs' : 'Turn on diagnostics';
     next = !state ? 'status' : enabled ? 'disable' : 'enable';
-    if (state?.clearFailed) {
-      $('status').textContent = 'Off for now. Card error: sharing may restart on reboot.';
+    if (enabled) {
+      try {
+        close = window.openDiagnosticLink({
+          api: window.CubbyLinkAPI, crypto: window.crypto, fetch: window.fetch.bind(window),
+          snapshot: () => post('snapshot'), display
+        });
+      } catch { display('failed'); }
+    } else if (state?.clearFailed) {
+      $('status').textContent = 'Off for now. Card error: logging may restart on reboot.';
       action.textContent = 'Retry clearing local logs';
       next = 'disable';
+    } else {
+      $('status').textContent = state ? 'Off' : 'Could not check diagnostics.';
     }
     action.setAttribute('aria-disabled', 'false');
-  }
-
-  async function request(command, poll = false) {
-    clearTimeout(timer);
-    const current = ++generation;
-    if (!poll) {
-      next = null;
-      action.setAttribute('aria-disabled', 'true');
-    }
-    let state;
-    try {
-      const response = await fetch('/api/diagnostics', {
-        method: 'POST', cache: 'no-store', redirect: 'error',
-        headers: {'Content-Type': 'application/json', 'X-Cubby-Session': token},
-        body: JSON.stringify({action: command})
-      });
-      if (!response.ok) throw Error();
-      state = await response.json();
-      if (typeof state.enabled !== 'boolean' || (state.enabled &&
-          (!/^[A-Z2-7]{20}$/.test(state.code) || !Object.hasOwn(delivery, state.delivery)))) throw Error();
-    } catch {
-      state = null;
-    }
-    // Turning off must not have to wait for a status read, or be undone by its late reply.
-    if (current !== generation) return;
-    if (poll && !state) $('status').textContent = 'Could not refresh. Retrying…';
-    else render(state);
     if (state && !ready) { ready = true; window.CubbyUIReady?.(); }
-    if (state?.enabled || (poll && !state)) timer = setTimeout(() => request('status', true), 3000);
   }
 
+  window.addEventListener('pagehide', stop);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop();
+    else request('status');
+  });
   action.onclick = () => {
     if (!next) return;
     back.focus();
     request(next);
   };
-  back.onclick = () => location.replace('/#options');
+  back.onclick = () => { stop(); location.replace('/#options'); };
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') back.click();
     else if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)) {

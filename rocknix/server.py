@@ -186,6 +186,7 @@ class State:
         self.games = self.data / 'games'
         self.token = secrets.token_hex(32)
         self.adult_token = secrets.token_hex(32)
+        self.diagnostic_token = None
         self.network = network_adapter
         self.updater = None
         self.lock = threading.RLock()
@@ -637,6 +638,8 @@ class Handler(assets.Handler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(content)))
+        if self.path == '/api/diagnostics':
+            self.send_header('Cache-Control', 'no-store')
         if status >= 400:
             self.send_header('Connection', 'close')
         self.end_headers()
@@ -658,6 +661,7 @@ class Handler(assets.Handler):
             return result
         if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js',
                     '/adult/headphones.js', '/adult/headphones.css',
+                    '/adult/diagnostic-words.js', '/adult/diagnostic-link.js',
                     '/adult/diagnostics.js', '/adult/diagnostics.css'}:
             return str(self.state.app / 'rocknix/adult' / path.rsplit('/', 1)[1])
         if path.startswith('/games/'):
@@ -716,10 +720,16 @@ class Handler(assets.Handler):
                 self.end_headers()
                 return io.BytesIO(content)
         if path in {'/adult/network', '/adult/updates', '/adult/headphones', '/adult/diagnostics'}:
+            support = path == '/adult/diagnostics'
+            if support and self.headers.get('Sec-Fetch-Dest', 'document') != 'document':
+                self.send_error(403)
+                return None
+            page_token = secrets.token_hex(32) if support else self.state.adult_token
             if self.command == 'GET':
+                self.state.diagnostic_token = page_token if support else None
                 self.state.diagnostics.page('adult')
             content = (self.state.app / ('rocknix' + path + '.html')).read_bytes().replace(
-                b'__ADULT_SESSION__', self.state.adult_token.encode()).replace(
+                b'__ADULT_SESSION__', page_token.encode()).replace(
                     b'__DEVICE__', html.escape(self.state.device_label()).encode()).replace(
                     b'<head>', b'<head><script src="/rocknix/gamepad.js"></script>', 1).replace(
                     b'</head>', self.ready_script(self.state.adult_token)+b'</head>')
@@ -729,7 +739,11 @@ class Handler(assets.Handler):
             self.send_header('Content-Length', str(len(content)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Frame-Options', 'DENY')
-            self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'")
+            policy = "default-src 'self'; frame-ancestors 'none'; object-src 'none'"
+            if support:
+                policy += "; connect-src 'self' https://bouncebyte.dev"
+                self.send_header('Referrer-Policy', 'same-origin')
+            self.send_header('Content-Security-Policy', policy)
             self.end_headers()
             return io.BytesIO(content)
         if self.state.onboarding_required and (path in {'/', '/play', '/play/', '/runtime/index.html'}
@@ -743,6 +757,7 @@ class Handler(assets.Handler):
         if path in {'/', '/play', '/play/', '/runtime/index.html'}:
             with self.state.lock:
                 if self.command == 'GET':
+                    self.state.diagnostic_token = None
                     self.state.diagnostics.page('hub')
                     self.state.diagnostics.record('hub')
                     left = self.state.active_game is not None
@@ -785,6 +800,7 @@ class Handler(assets.Handler):
                     if self.state.unpacking or self.state.network_busy:
                         self.send_error(409, 'Package operation in progress')
                         return None
+                    self.state.diagnostic_token = None
                     self.state.active_game = launch
                     self.state.diagnostics.page('spell-castle' if launch == 'spell-castle' else 'game')
                     self.state.diagnostics.record('game')
@@ -869,7 +885,7 @@ class Handler(assets.Handler):
     def diagnostic_request(self):
         recorder = self.state.diagnostics
         consent = self.path == '/api/diagnostics'
-        token = self.state.adult_token if consent else recorder.session
+        token = self.state.diagnostic_token if consent else recorder.session
         ref = self.headers.get('Referer', '')
         hub = {self.origin + path for path in ('/', '/play', '/play/', '/runtime/index.html')}
         allowed = (ref == self.origin + '/adult/diagnostics' if consent else
@@ -885,11 +901,18 @@ class Handler(assets.Handler):
                 raise ValueError
             body = json.loads(self.rfile.read(size))
             if consent:
-                if body in ({'action': 'enable'}, {'action': 'disable'}):
-                    recorder.set_enabled(body['action'] == 'enable')
-                elif body != {'action': 'status'}:
+                if token != self.state.diagnostic_token:
                     raise ValueError
-                result = recorder.status()
+                if body == {'action': 'snapshot'}:
+                    result = recorder.snapshot()
+                    if result is None:
+                        raise ValueError
+                else:
+                    if body in ({'action': 'enable'}, {'action': 'disable'}):
+                        recorder.set_enabled(body['action'] == 'enable')
+                    elif body != {'action': 'status'}:
+                        raise ValueError
+                    result = recorder.status()
             else:
                 if not isinstance(body, dict) or set(body) != {'event'} or body['event'] not in PROBE:
                     raise ValueError

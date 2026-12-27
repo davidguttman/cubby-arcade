@@ -16,7 +16,11 @@
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else { root.CubbyLinkAPI = api; root.CubbyLink = api.install(root); }
+  else {
+    root.CubbyLinkAPI = api;
+    // A one-time support session must not open or modify any paired phone lines.
+    if (!root.document?.currentScript?.hasAttribute?.('data-api-only')) root.CubbyLink = api.install(root);
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   // A phone's pages may share an address with a web Cubby, so each role keeps its own storage.

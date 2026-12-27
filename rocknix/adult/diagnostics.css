@@ -1,7 +1,9 @@
-.update-card{width:100%;max-width:554px;margin:auto;line-height:1.35;padding-bottom:8px}
-.update-card #status{font-size:19px;font-weight:700}
+.update-card{width:100%;max-width:554px;margin:auto;line-height:1.4;padding-bottom:8px}
+.update-card #status{font-size:20px;font-weight:700}
 #status::before{display:none}
-.details{min-height:104px;display:grid;align-items:center}
-.details p+p{margin-top:8px}
-#code{display:block;font:700 25px monospace;white-space:nowrap;margin:5px 0 10px}
+.details{min-height:148px;display:grid;align-items:center}
+.details p+p{margin-top:12px}
+#code{font-size:min(6vw,30px);font-weight:700;word-spacing:.25em;margin-bottom:14px;color:#ffd770}
+#code:empty{display:none}
+#expiry{font-variant-numeric:tabular-nums}
 #action{min-width:280px}
