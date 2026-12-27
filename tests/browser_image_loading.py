@@ -92,11 +92,14 @@ async def open_hub(browser, width, height, profile, reduced, covers, view):
     html = fixture(profile)
     await page.route('https://media.test/art/**', covers.handle)
     await page.route('https://media.test/', lambda route: route.fulfill(content_type='text/html', body=html))
-    if view == 'feeds':
-        await page.add_init_script("try{sessionStorage.setItem('cubby:settings-return','1')}catch{}")
     # Held pictures keep the page from ever finishing its load.
     await page.goto('https://media.test/' + ('#options' if view == 'feeds' else ''), wait_until='commit')
     if view == 'feeds':
+        a, op, b = (await page.locator('.gate-question').inner_text()).removeprefix("What's ").removesuffix('?').split()
+        for digit in str(int(a) + int(b) if op == '+' else int(a) * int(b)):
+            await page.locator('.gate-pad').get_by_role('button', name=digit, exact=True).click()
+        await page.locator('.gate-submit').click()
+        await page.locator('.advanced-settings').click()
         await page.locator('.manage-feeds').click()
         await page.locator('.feed-covers img').first.wait_for(state='attached')
     else:
@@ -138,9 +141,10 @@ async def exercise(screenshots, executable=None, engine='chromium'):
                         assert item['alt'] == '', f'{label} {view}: words {item}'
                         assert item['animation'] == 'none', f'{label} {view}: the ring turns by itself; the picture does not pulse {item}'
                         assert abs(item['box'][2] / item['box'][3] - 1.5) < 0.03, f'{label} {view}: box is not 3:2 {item}'
-                    assert await page.evaluate('document.documentElement.innerText.trim()') in ('', 'Cubby'), f'{label} {view}: words on screen'
                     await save(page, f'{view}-waiting')
                     if view != 'feeds':
+                        # Only the child-facing views are wordless. Game feeds opens over labeled adult settings.
+                        assert await page.evaluate('document.documentElement.innerText.trim()') in ('', 'Cubby'), f'{label} {view}: words on screen'
                         # On the shelf a cover still on its way draws no square at all; only the card under the cursor shows the house.
                         assert await page.evaluate(SHELF) == {'drawn': 1, 'hidden_selected': 0}, f'{label} {view}: empty squares on the shelf {await page.evaluate(SHELF)}'
                         await covers.some(6)

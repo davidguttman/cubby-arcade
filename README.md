@@ -262,7 +262,7 @@ shoulder input and opens the system menu. Existing keyboard preferences are
 unchanged; X/Y and L/R are available through touch or gamepad.
 
 **Adult controller calibration** needs only the controller. Open the hub's gear
-tab, answer its math question, then choose the controller icon. Setup opens
+tab, answer its math question, then choose **Advanced → Controller setup**. Setup opens
 straight to a big **A**: release everything, then press the button physically
 printed **A**, then **B**, **X** and **Y** as each letter appears, releasing
 between presses. The four letters below fill in as each is taken. Whichever
@@ -270,7 +270,7 @@ controller presses first after everything is released is the one being set up;
 other controllers are ignored until setup closes. Pressing two buttons at once,
 or a button already taken, flashes the letter red and asks again. After **Y** the
 mapping saves itself, all four letters light up for a second, and setup closes
-back to the controller icon. Pressing A, B, X, Y onto the controller's default
+back to **Controller setup**. Pressing A, B, X, Y onto the controller's default
 buttons removes its calibration instead of storing one, so that is the reset.
 
 To leave without changes, press **Start**, or wait ten seconds without touching
@@ -328,8 +328,8 @@ Run shared input/platform/lifecycle regression tests with
 
 ## Delete a game's saves
 
-Open the hub's gear tab, select the trash-can **Game saves** tile, and answer
-its adult math check. Choose a game, then **Delete saves** to confirm, or
+Open the hub's gear tab, answer the math question, then choose **Game saves**.
+Choose a game, then **Delete saves** to confirm, or
 **Cancel** to keep its progress. This adult-only page also lists saved games
 that are no longer installed. It deletes the selected game's saves, not the
 game itself; other games, favorites, controls and settings stay unchanged.
@@ -350,7 +350,7 @@ animal is free. A child's + picks an animal and types a name (✓ stays dim unti
 the name is valid; a taken or bad name shakes red). The first + turns Cubby into
 that child in place, same saves; later ones add a player and switch to them.
 With two or more players Cubby starts on the picker; with one it goes straight
-to the hub. Behind the gear tab's adult check, the people tile renames,
+to the hub. Behind the gear tab's adult check, **Players** renames,
 re-pictures or removes players (removing deletes their saves;
 removing the last one returns a fresh Cubby). Names are trimmed, up to 12
 letters, and unique; on the handheld, and in a child's +, they are typed on
@@ -693,12 +693,17 @@ keyboard/controller focus, or tapping a cover opens the actual packaged trailer,
 and in the Store a download or uninstall control. The Library shows only the
 picture and the shelf. There one press of A (or
 one tap) on a cover plays it; Up leaves the shelf for the top row (player, Library,
-shopping bag, gear). The library,
-shopping-bag discovery tab, and gear options tab use pictures only, and the top row
-is the only way between them: shoulders and Select never switch views. Library
-games are uninstalled from the Store, where they stay checked and dimmed but selectable.
-The desktop Settings power picture quits the hub after pictorial confirmation;
-unsupported web/VM hosts do not show it. Accessible names are available to assistive technology.
+shopping bag, gear). The top row uses pictures only and is the only way between
+views: shoulders and Select never switch them. Library games are uninstalled
+from the Store, where they stay checked and dimmed but selectable.
+
+After the math question, **Settings** shows labeled buttons. To add games or
+update a handheld from a phone, choose **Parent app → Add a phone**.
+Scan the code with the phone’s camera and open the link. No app install is required.
+**Advanced** groups
+**Diagnostics** (handheld only), **Controller setup** and **Game feeds** where
+supported. B or **Back** returns to Settings. Leaving the gear tab locks it again.
+**Power** on the handheld and **Quit** on desktop require confirmation.
 
 The static/cloud `/catalog` is a **store registry**, separate from `/library`.
 Entries advertise a stable manifest URL and remotely hosted cover, trailer, and

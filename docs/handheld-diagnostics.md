@@ -1,6 +1,6 @@
 # Handheld diagnostics
 
-On each handheld separately: gear → adult question → pulse line (Diagnostics)
+On each handheld separately: gear → adult question → **Advanced → Diagnostics**
 → **Turn on diagnostics**. Leave the page with B. This is off by default.
 Opting in creates a random, private support code. It is neither a serial number
 nor a phone pairing. The first upload confirms connectivity; no USB or phone is

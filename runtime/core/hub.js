@@ -156,6 +156,11 @@ function mount(host){
  const device=['rg353v','rg34xxsp'].includes(win.CubbyDeviceProfile);host.classList.toggle('device-hub',device||!!win.CubbyHandheldEmbed);
  const nav=host.querySelector('.view-nav'),body=host.querySelector('.view-body'),backdrop=host.querySelector('.hero-backdrop'),restArt=host.querySelector('.hero-rest img'),shelf=host.querySelector('.shelf'),detail=host.querySelector('.detail'),options=host.querySelector('.options-panel'),dialog=host.querySelector('dialog.adult-setup');
  function button(parent,name,label,fn,cls){const b=doc.createElement('button');b.type='button';b.className=cls||'';b.setAttribute('aria-label',label);b.innerHTML=icon(name);b.addEventListener('click',fn);parent.appendChild(b);return b;}
+ function labeledButton(parent,name,label,fn,cls,caption=label){
+  const control=button(parent,name,label,fn,cls);
+  element(control,'span','setting-label').textContent=caption;
+  return control;
+ }
  function element(parent,tag,cls){const e=doc.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e;}
  const hud=host.querySelector('.hud');
  if(device)hud.classList.add('device-status');
@@ -184,7 +189,7 @@ function mount(host){
  // and closes. Start (on a standard pad) or ten idle seconds leave it unchanged;
  // the close button and Escape are extras for a mouse, touch or keyboard.
  function openController(){
-  if(!settingsUnlocked||!calibration||controllerDialog.open)return;
+  if(!settingsPage||!calibration||controllerDialog.open)return;
   controllerDialog.replaceChildren();
   const close=element(controllerDialog,'button','cancel-controller');close.type='button';close.setAttribute('aria-label','Cancel');close.innerHTML=icon('cancel');close.addEventListener('click',closeController);
   // Wordless: the big glyph is the prompt, a check or alert is the result.
@@ -209,33 +214,34 @@ function mount(host){
  }
  controllerDialog.addEventListener('cancel',e=>{e.preventDefault();closeController();});
  const quitDialog=element(host,'dialog','quit-confirm');quitDialog.setAttribute('aria-label','Quit application?');
- let quitting=false,quitOpener=null,powerTimer=null;
- function closeQuit(){if(quitting)return;quitDialog.close();quitOpener?.focus();quitOpener=null;}
- function openQuit(){if(!platform.capabilities.quit||quitting)return;quitOpener=options.querySelector('.quit-app');quitDialog.setAttribute('aria-label','Quit application?');quitDialog.replaceChildren();const picture=element(quitDialog,'div','quit-picture');picture.innerHTML=icon('quit');const actions=element(quitDialog,'div','quit-actions');const cancel=button(actions,'back','Cancel quit',closeQuit,'cancel-quit');button(actions,'quit','Confirm quit',async()=>{if(quitting)return;quitting=true;try{await platform.quit();}catch{quitting=false;closeQuit();}},'confirm-quit');quitDialog.showModal();cancel.focus();}
+ let quitting=false,quitTarget=null,powerTimer=null;
+ // Phones may have appeared while the dialog was open; focus the current button.
+ function closeQuit(){if(quitting)return;quitDialog.close();options.querySelector(quitTarget)?.focus();quitTarget=null;}
+ function openQuit(){if(!platform.capabilities.quit||quitting)return;quitTarget='.quit-app';quitDialog.setAttribute('aria-label','Quit application?');quitDialog.replaceChildren();const picture=element(quitDialog,'div','quit-picture');picture.innerHTML=icon('quit');const actions=element(quitDialog,'div','quit-actions');const cancel=labeledButton(actions,'back','Cancel quit',closeQuit,'cancel-quit','Cancel');labeledButton(actions,'quit','Confirm quit',async()=>{if(quitting)return;quitting=true;try{await platform.quit();}catch{quitting=false;closeQuit();}},'confirm-quit','Quit');quitDialog.showModal();cancel.focus();}
  // The device goes dark once the host accepts, so a screen still lit well after
  // that means the request did not take.
- function openPower(mode,glyph,label,busyText,opener){
+ function openPower(mode,glyph,label,busyText){
   if(!platform.capabilities.power||quitting)return;
-  quitOpener=opener;quitDialog.setAttribute('aria-label',label+'?');quitDialog.replaceChildren();
+  quitDialog.setAttribute('aria-label',label+'?');quitDialog.replaceChildren();
   const picture=element(quitDialog,'div','quit-picture');picture.innerHTML=icon(glyph);
   const note=element(quitDialog,'p','power-note');note.setAttribute('role','status');note.textContent=label+'?';
   const actions=element(quitDialog,'div','quit-actions');
-  const cancel=button(actions,'back','Cancel',closeQuit,'cancel-quit');
+  const cancel=labeledButton(actions,'back','Cancel',closeQuit,'cancel-quit');
   const failed=()=>{win.clearTimeout(powerTimer);quitting=false;note.textContent='Could not '+label.toLowerCase()+'. Try again.';for(const b of actions.querySelectorAll('button'))b.disabled=false;cancel.focus();};
-  button(actions,glyph,label,async()=>{
+  labeledButton(actions,glyph,label,async()=>{
    if(quitting)return;quitting=true;note.textContent=busyText;for(const b of actions.querySelectorAll('button'))b.disabled=true;
    try{await platform.power(mode);if(!disposed)powerTimer=win.setTimeout(failed,30000);}catch{if(!disposed)failed();}
   },'confirm-quit');
   if(!quitDialog.open)quitDialog.showModal();cancel.focus();
  }
- function openPowerMenu(opener){
+ function openPowerMenu(){
   if(!platform.capabilities.power||quitting)return;
-  quitOpener=opener;quitDialog.setAttribute('aria-label','Power');quitDialog.replaceChildren();
+  quitTarget='.power-menu';quitDialog.setAttribute('aria-label','Power');quitDialog.replaceChildren();
   const picture=element(quitDialog,'div','quit-picture');picture.innerHTML=icon('quit');
   const actions=element(quitDialog,'div','quit-actions');
-  const cancel=button(actions,'back','Cancel',closeQuit,'cancel-quit');
-  button(actions,'retry','Restart',()=>openPower('reboot','retry','Restart','Restarting…',opener),'power-restart');
-  button(actions,'quit','Power off',()=>openPower('poweroff','quit','Power off','Powering off…',opener),'power-off');
+  const cancel=labeledButton(actions,'back','Cancel',closeQuit,'cancel-quit');
+  labeledButton(actions,'retry','Restart',()=>openPower('reboot','retry','Restart','Restarting…'),'power-restart');
+  labeledButton(actions,'quit','Power off',()=>openPower('poweroff','quit','Power off','Powering off…'),'power-off');
   quitDialog.showModal();cancel.focus();
  }
  quitDialog.addEventListener('cancel',e=>{e.preventDefault();closeQuit();});
@@ -404,7 +410,8 @@ function mount(host){
  saveDialog.addEventListener('cancel',e=>{e.preventDefault();if(saveBusy)return;saveBack();});
  // Phones: a grown-up pairs a phone by scanning a code. Who is paired, and everything
  // sent between them, is decided in link.js; this is only its settings page.
- const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label','Phones');
+ const phoneHeading='Manage from your phone';
+ const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label',phoneHeading);
  let link=null,linkWatch=null,linkBusy=false;
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
@@ -413,7 +420,7 @@ function mount(host){
    // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
    // computer): hand it over each time the hub opens, so a host that lost it has it again.
    if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
-  if(state.view==='options'&&settingsUnlocked&&!adult){
+  if(state.view==='options'&&settingsPage==='main'&&!adult){
    // Phones can arrive after the question. Keep the selected action, not its old position.
    const active=doc.activeElement,label=active?.closest?.('.options-panel')===options&&active.getAttribute('aria-label');
    renderOptions();
@@ -462,11 +469,12 @@ function mount(host){
   });
   phoneWork=job.catch(()=>{});return job;
  }
- function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;tabs.options.focus();}
+ function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;options.querySelector('.manage-link')?.focus();}
  function linkBack(){if(linkBusy)return;if(linkDialog.querySelector('.cancel-reset,.link-code'))renderPhones();else closeLink();}
  function renderPhones(message=''){
-  linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1','Phones');
-  saveText(linkDialog,'p','Pair a grown-up’s phone to manage games that have a phone side.');
+  linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneHeading);
+  const actionsText=platform.updateNow?'Add games and update this Cubby.':platform.install?'Add games and rename this Cubby.':'Open controls for supported games.';
+  saveText(linkDialog,'p',actionsText+' No app to install.');
   const feedback=saveText(linkDialog,'p',message,'save-feedback');feedback.setAttribute('role','status');
   const phones=link.pairings().filter(phone=>phone.confirmed),rows=element(linkDialog,'div','save-rows');
   for(const phone of phones){const b=saveButton(rows,(phone.name||'Phone')+(phone.connected?' · connected':''),()=>confirmPhoneRemoval(phone),'choose-save');b.setAttribute('aria-label','Remove '+(phone.name||'Phone'));}
@@ -479,7 +487,7 @@ function mount(host){
   try{address=link.pairingAddress(await link.beginPairing());}catch{linkBusy=false;renderPhones('A code could not be made. Try again.');return;}
   linkBusy=false;if(disposed||!linkDialog.open)return;
   linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1','Add a phone');
-  saveText(linkDialog,'p','Point the phone’s camera at this code and open the link.');
+  saveText(linkDialog,'p','Scan this code with your phone’s camera and open the link.');
   const code=element(linkDialog,'div','link-code');code.setAttribute('role','img');code.setAttribute('aria-label','Pairing code');
   const squares=win.CubbyQR.matrix(address),size=squares.length+8;let path='';
   squares.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)path+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';}));
@@ -489,7 +497,7 @@ function mount(host){
   linkWatch=link.onChange(()=>{if(linkDialog.open&&link.pairings().some(phone=>phone.confirmed&&!known.has(phone.id)))renderPhones('Phone paired.');});
  }
  function confirmPhoneRemoval(phone){
-  linkWatch?.();linkWatch=null;linkDialog.replaceChildren();saveText(linkDialog,'h1','Phones');saveText(linkDialog,'h2',phone.name||'Phone');
+  linkWatch?.();linkWatch=null;linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneHeading);saveText(linkDialog,'h2',phone.name||'Phone');
   saveText(linkDialog,'p','Remove this phone? It will stop reaching this Cubby until it is paired again.');
   const actions=element(linkDialog,'div','save-actions');
   const cancel=saveButton(actions,'Cancel',()=>renderPhones(),'cancel-reset');
@@ -606,7 +614,7 @@ function mount(host){
   try{const config=await platform.feedConfig(),statuses=await platform.feedStatus?.()||{};if(disposed||!feedDialog.open||generation!==feedLoad)return;feedConfig=config;feedStatuses=statuses;renderFeeds();feedDialog.scrollTop=0;}
   catch{if(disposed||!feedDialog.open||generation!==feedLoad)return;feedTop();element(feedDialog,'div','feed-wait').innerHTML=icon('error');iconButton(element(feedDialog,'div','icon-actions'),'retry','Try again',loadFeeds,'retry-feeds').focus();}
  }
- function openFeeds(){if(adult||!settingsUnlocked)return;adult=true;feedDialog.showModal();loadFeeds();}
+ function openFeeds(){if(adult||!settingsPage)return;adult=true;feedDialog.showModal();loadFeeds();}
  feedDialog.addEventListener('cancel',e=>{e.preventDefault();feedBack();});
  // The child's side of players: their face and name at the top of the hub, and a picker
  // of faces. A child's own name is the one word the child hub shows (AGENTS.md); nothing
@@ -760,13 +768,15 @@ function mount(host){
  // The gear tab shows this keypad instead of settings until it is answered, and
  // locks again on leaving the tab. It is the tab's content, not a modal, so the
  // shoulder buttons and Back still move a wandering child straight on.
- let settingsUnlocked=false,gateSubmit=null;
+ // Only an answered question (or its one-use return from a device page)
+ // can enter either menu. A URL alone never selects an unlocked page.
+ let settingsPage=null,gateSubmit=null;
  function renderGate(){
   const gate=element(options,'div','settings-gate');gate.setAttribute('role','group');gate.setAttribute('aria-label','Adult check');
   const question=element(gate,'h1','gate-question'),entry=element(gate,'output','gate-entry'),note=element(gate,'p','gate-feedback'),pad=element(gate,'div','gate-pad');note.setAttribute('role','status');
   let current,typed='';
   function ask(){current=challenge();question.textContent=current.text;typed='';entry.textContent='';}
-  gateSubmit=()=>{if(!typed)return;if(typed===current.answer){settingsUnlocked=true;gateSubmit=null;renderOptions();focusView();return;}note.textContent='Try again.';ask();};
+  gateSubmit=()=>{if(!typed)return;if(typed===current.answer){settingsPage='main';gateSubmit=null;renderOptions();focusView();return;}note.textContent='Try again.';ask();};
   for(const key of ['1','2','3','4','5','6','7','8','9','back','0','ok']){
    if(key==='back')button(pad,'backspace','Backspace',()=>{typed=typed.slice(0,-1);entry.textContent=typed;},'gate-erase');
    else if(key==='ok')button(pad,'check','Submit answer',()=>gateSubmit(),'gate-submit');
@@ -777,11 +787,20 @@ function mount(host){
  // A worded page is a separate document, so one marker carries the answered gate
  // back to it. It is spent on the next load whatever that load turns out to be.
  const settingsReturn='cubby:settings-return';
- function openSetting(href){if(href==='#adult-saves'){openSaveManagement();return;}if(href==='#adult-players'){openPlayers();return;}if(href==='#adult-link'){openPhones();return;}try{win.sessionStorage.setItem(settingsReturn,'1');}catch{}win.location.href=href;}
- function returningToSettings(){try{const marked=win.sessionStorage.getItem(settingsReturn)==='1';win.sessionStorage.removeItem(settingsReturn);return marked&&win.location?.hash==='#options';}catch{return false;}}
+ function openSetting(href){
+  try{session.setItem(settingsReturn,href);}catch{}
+  win.location.href=href;
+ }
+ function returningSetting(){
+  try{
+   const href=session.getItem(settingsReturn);
+   session.removeItem(settingsReturn);
+   if(href&&win.location?.hash==='#options')return devicePages.find(page=>page.href===href);
+  }catch{}
+ }
 
  const views=['library','store','options'],tabs={};let pendingTabFocus=null;for(const name of views)tabs[name]=button(nav,name,name,()=>activateView(name),'view-tab');
- function show(view,initial=false){if(adult)return;if(view!=='options')settingsUnlocked=false;pendingTabFocus=null;if(!initial)initialViewPending=false;retirePreview();state.show(view);tabs[view].setAttribute('aria-current','page');nav.style.setProperty('--active',views.indexOf(view));Object.keys(tabs).filter(x=>x!==view).forEach(x=>tabs[x].removeAttribute('aria-current'));body.hidden=view==='options';options.hidden=view!=='options';detail.hidden=true;body.classList.remove('has-detail');if(view==='options')renderOptions();else renderGrid();}
+ function show(view,initial=false){if(adult)return;if(view!=='options')settingsPage=null;pendingTabFocus=null;if(!initial)initialViewPending=false;retirePreview();state.show(view);tabs[view].setAttribute('aria-current','page');nav.style.setProperty('--active',views.indexOf(view));Object.keys(tabs).filter(x=>x!==view).forEach(x=>tabs[x].removeAttribute('aria-current'));body.hidden=view==='options';options.hidden=view!=='options';detail.hidden=true;body.classList.remove('has-detail');if(view==='options')renderOptions();else renderGrid();}
  // Activating a tab enters its content; merely navigating across tabs does not.
  function selectedCard(){const card=cardsById.get(state.detail?.id);return card&&!card.disabled?card:selectableCards[0];}
  function focusView(){if(state.view==='store'&&!state.detail&&body.classList.contains('all-owned'))return;(state.view==='options'?options.querySelector('button:not(:disabled)'):selectedCard()||shelf.querySelector('.retry-starter'))?.focus();}
@@ -1102,30 +1121,49 @@ function mount(host){
  function hideDetail(){retirePreview();detail.replaceChildren();previewShell=null;state.detail=null;detail.hidden=true;body.classList.remove('has-detail');markSelection();}
  // Back changes focus, not selection: a populated shelf always has usable actions.
  function returnToGames(toTab=false){const card=cardsById.get(state.detail?.id);(toTab?tabs[state.view]:card||tabs[state.view]).focus();}
- function renderOptions(){options.replaceChildren();gateSubmit=null;
- if(!settingsUnlocked){renderGate();return;}
- // Everyday management first; setup and advanced feeds follow, exit/power last.
- // DOM order is also the initial focus and keyboard/controller traversal order.
- const tiles=element(options,'div','settings-tiles'),controller=()=>{if(calibration)button(tiles,'controller','Adult controller setup',openController,'controller-settings settings-tile');};
- const feeds=()=>{if(platform.feedConfig&&platform.setFeedConfig)button(tiles,'store','Game feeds',openFeeds,'manage-feeds settings-tile');};
- const quit=()=>{if(platform.capabilities.quit)button(options,'quit','Quit application',openQuit,'quit-app');};
- // Everyday device settings first, optional accessories after saves.
- function devicePages(afterSaves){
-  for(const entry of platform.settings||[]){
-   if(entry.href?.startsWith('#adult-')||!!entry.afterSaves!==afterSaves)continue;
-   const tile=button(tiles,entry.icon,entry.label,()=>openSetting(entry.href),'settings-tile');
-   if(entry.notice)tile.dataset.notice='';
-  }
+ const devicePages=(platform.settings||[]).filter(page=>!page.href?.startsWith('#adult-'));
+ function openAdvanced(){
+  if(settingsPage!=='main')return;
+  settingsPage='advanced';renderOptions();focusView();
  }
- devicePages(false);
- if(profiles)button(tiles,'players','Players',()=>openSetting('#adult-players'),'manage-players settings-tile');
- button(tiles,'trash','Game saves',()=>openSetting('#adult-saves'),'manage-saves settings-tile');
- devicePages(true);
- if(link)button(tiles,'phone','Phones',()=>openSetting('#adult-link'),'manage-link settings-tile');
- controller();feeds();if(platform.capabilities.power){const powerTile=button(tiles,'quit','Power',()=>openPowerMenu(powerTile),'settings-tile power-menu');}quit();
- tiles.classList.toggle('many',tiles.children.length>6);
- tiles.classList.toggle('nine',tiles.children.length===9);
- showNotice();showVersion();
+ function backToSettings(){
+  if(settingsPage!=='advanced')return;
+  settingsPage='main';renderOptions();options.querySelector('.advanced-settings')?.focus();
+ }
+ function renderOptions(){
+  options.replaceChildren();gateSubmit=null;
+  if(!settingsPage){renderGate();return;}
+  const advanced=settingsPage==='advanced',feeds=platform.feedConfig&&platform.setFeedConfig;
+  element(options,'h1','settings-title').textContent=advanced?'Advanced':'Settings';
+  const tiles=element(options,'div','settings-tiles'+(advanced?' advanced-tiles':''));
+  function tile(name,label,fn,cls='',caption){
+   return labeledButton(tiles,name,label,fn,cls?'settings-tile '+cls:'settings-tile',caption);
+  }
+  function deviceTiles(afterSaves){
+   for(const entry of devicePages){
+    if(!!entry.advanced!==advanced||!!entry.afterSaves!==afterSaves)continue;
+    const control=tile(entry.icon,entry.label,()=>openSetting(entry.href),'',entry.caption);
+    if(entry.notice)control.dataset.notice='';
+   }
+  }
+  // Visual order is also DOM and default focus order. Never start on power or exit.
+  deviceTiles(false);
+  if(!advanced){
+   if(profiles)tile('players','Players',openPlayers,'manage-players');
+   tile('trash','Game saves',openSaveManagement,'manage-saves');
+  }
+  deviceTiles(true);
+  if(advanced){
+   if(calibration)tile('controller','Adult controller setup',openController,'controller-settings','Controller setup');
+   if(feeds)tile('store','Game feeds',openFeeds,'manage-feeds');
+   tile('back','Back',backToSettings,'back-settings');
+  }else{
+   if(link)tile('phone','Parent app',openPhones,'manage-link');
+   if(calibration||feeds||devicePages.some(page=>page.advanced))tile('options','Advanced',openAdvanced,'advanced-settings');
+   if(platform.capabilities.power)tile('quit','Power',openPowerMenu,'power-menu');
+   if(platform.capabilities.quit)tile('quit','Quit application',openQuit,'quit-app','Quit');
+  }
+  showNotice();showVersion();
  }
  // A quiet badge for adults: gear tab, then the tile that needs attention.
  let notice=false,noticeTimer=null;
@@ -1135,7 +1173,7 @@ function mount(host){
  async function refreshNotice(){try{const said=await platform.updateAttention();notice=!!said.attention;const before=JSON.stringify(updateInfo);updateInfo=typeof said.installed==='string'?{installed:said.installed.slice(0,40),available:typeof said.available==='string'?said.available.slice(0,40):null,updating:!!said.updating}:null;if(JSON.stringify(updateInfo)!==before)link?.announce?.();}catch{notice=false;}if(!disposed)showNotice();}
  if(platform.updateAttention){refreshNotice();noticeTimer=win.setInterval(refreshNotice,60000);}
  let appVersion='';
- function showVersion(){if(!settingsUnlocked||!appVersion||options.querySelector('.app-version'))return;element(options,'span','app-version').textContent=appVersion;}
+ function showVersion(){if(!settingsPage||!appVersion||options.querySelector('.app-version'))return;element(options,'span','app-version').textContent=appVersion;}
  platform.version?.().then(value=>{appVersion=value?.version||'';if(!disposed)showVersion();}).catch(()=>{});
  function stopCapture(){if(cancelCapture){cancelCapture();cancelCapture=null;}}
  function closeAdult(apply){stopCapture();if(draft){if(apply)draft.apply();else draft.cancel();}draft=null;adult=false;dialog.close();tabs.options.focus();}
@@ -1157,7 +1195,7 @@ function mount(host){
   // Keys are a grid: the D-pad moves across it, a shoulder changes case and Start saves.
   if(nameBoard&&playerDialog.querySelector('.name-keyboard')){if(a==='back'||a==='exit')playersBack();else if(a==='nextView'||a==='previousView')nameBoard.toggleCase();else if(a==='pause')nameSave?.();else if(a==='confirm')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))(nearest(nodes,doc.activeElement,a)||nodes[0])?.focus();return;}
   if(a==='back'||a==='exit')playersBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(controllerDialog.open){if(event.source==='gamepad')return;if(a==='back'||a==='exit')closeController();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const nodes=Array.from(controllerDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();}return;}if(uninstallDialog.open){if(uninstallBusy)return;const nodes=Array.from(uninstallDialog.querySelectorAll('button')).filter(b=>!b.disabled);if(a==='back'||a==='exit')closeUninstall();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(quitDialog.open){if(quitting)return;const nodes=Array.from(quitDialog.querySelectorAll('button'));if(a==='back'||a==='exit')closeQuit();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(feedDialog.open){if(feedBusy)return;const nodes=Array.from(feedDialog.querySelectorAll('button,input')).filter(b=>!b.disabled),active=doc.activeElement;if(a==='back'||a==='exit')feedBack();else if(feedBoard&&(a==='nextView'||a==='previousView'))feedBoard.toggleCase();else if(feedSave&&a==='pause')feedSave();else if(a==='confirm'||a==='pause'){if(active?.tagName?.toLowerCase()==='input'){if(feedBoard)feedBoard.focus();else feedSave?.();}else active?.click();}else if(['left','right','up','down'].includes(a))(nearest(nodes,active,a)||nodes[0])?.focus();return;}if(linkDialog.open){if(linkBusy)return;const nodes=Array.from(linkDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')linkBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(saveDialog.open){if(saveBusy)return;const nodes=Array.from(saveDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')saveBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(adult){const nodes=Array.from(dialog.querySelectorAll('button')),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')closeAdult(false);else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}
- if(a==='exit'||a==='back'){if(!detail.hidden)returnToGames(doc.activeElement?.classList.contains('game-card')||doc.activeElement===tabs[state.view]);else activateView('library');return;}
+ if(a==='exit'||a==='back'){if(settingsPage==='advanced')backToSettings();else if(!detail.hidden)returnToGames(doc.activeElement?.classList.contains('game-card')||doc.activeElement===tabs[state.view]);else activateView('library');return;}
  // Pages change only from the top row: shoulders and Select no longer switch them.
  if(a==='select'||a==='nextView'||a==='previousView')return;
  const padKeys=Array.from(doc.activeElement?.closest?.('.gate-pad')?.querySelectorAll('button')||[]);
@@ -1216,7 +1254,12 @@ function mount(host){
  for(const [view,request] of [...(!starterGame?[['library',platform.library()]]:[]),['store',platform.catalog()]])request.then(entries=>{if(disposed||initialProfileLoad!==profileLoad)return;if(view==='library')library=entries;else catalog=entries;loading[view]=false;if(device&&!loading.library&&!loading.store&&catalog.some(game=>game.media))refreshLibrary();if(view==='library'&&initialViewPending&&!entries.length){const stayed=doc.activeElement===tabs.library;show('store');if(stayed){tabs.store.focus();focusView();if(loading.store)pendingTabFocus='store';}}else if(state.view===view)renderGrid();if(view==='library'){initialViewPending=false;settleStore();refreshOwnership();}finishTabFocus(view);}).catch(()=>{if(disposed||initialProfileLoad!==profileLoad)return;failed[view]=true;loading[view]=false;if(view==='library')initialViewPending=false;if(state.view===view)renderGrid();finishTabFocus(view);});
  // Adult pages return here so Back lands where the adult left, not on the library.
  function openSettingsFromHash(){if(win.location?.hash!=='#options'||quitDialog.open)return;if(picking)hidePicker();initialViewPending=false;show('options');options.querySelector('button')?.focus();win.history.replaceState(null,'',win.location.pathname);}
- settingsUnlocked=returningToSettings();activateView(win.location?.hash==='#options'?'options':'library',true);openSettingsFromHash();win.addEventListener('hashchange',openSettingsFromHash);
+ const returning=returningSetting();
+ if(returning)settingsPage=returning.advanced?'advanced':'main';
+ activateView(win.location?.hash==='#options'?'options':'library',true);
+ openSettingsFromHash();
+ if(returning)Array.from(options.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===returning.label)?.focus();
+ win.addEventListener('hashchange',openSettingsFromHash);
  // Hold L+R+Start for two seconds on any pad: the gear tab, which still asks the question. Every host.
  let shortcutHeld=0,shortcutFired=false;
  const shortcutTimer=win.setInterval?.(()=>{if(disposed)return;let pad=null;try{pad=[...(win.navigator?.getGamepads?.()||[])].find(p=>p?.connected);}catch{}

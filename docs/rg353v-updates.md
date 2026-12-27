@@ -89,7 +89,7 @@ whose `-p2` trial failed needs a later release published on the baseline runtime
 
 ## Adult experience
 
-After required Wi-Fi setup, open the updates tile on the hub's gear tab and answer its math question. Cubby
+After required Wi-Fi setup, open the gear tab, answer the math question, then choose **Updates**. Cubby
 checks the feed about a minute after starting and every 15 minutes while online,
 and marks the gear tab and updates tile with a shimmer when an update is ready. Check, download, and verify an update; install outside
 active gameplay. Download failure leaves the running app unchanged. An offline

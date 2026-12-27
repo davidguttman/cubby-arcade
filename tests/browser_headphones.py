@@ -59,19 +59,63 @@ def exercise(page, origin, width, captures, audio):
         page.get_by_role('button', name=digit, exact=True).click()
     page.locator('.gate-submit').click()
     tile = page.get_by_role('button', name='Bluetooth headphones')
-    page.get_by_role('button', name='Phones', exact=True).wait_for()
+    phone = page.get_by_role('button', name='Parent app', exact=True)
+    phone.wait_for()
     tiles = page.locator('.settings-tile')
-    capture('settings')
-    assert page.locator('.options-panel').evaluate('p=>p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth')
+
+    def check_menu(name, labels):
+        assert tiles.all_inner_texts() == labels
+        fits = 'p=>p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth'
+        assert page.locator('.options-panel').evaluate(fits)
+        assert tiles.evaluate_all(f'ts=>ts.every({fits})')
+        capture(name)
+
+    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Parent app', 'Advanced', 'Power'])
+    # Every tile in the main grid keeps a single line at the same type size.
+    assert page.locator(".settings-tiles .setting-label").evaluate_all("""labels => {
+        const size = getComputedStyle(labels[0]).fontSize;
+        return labels.length === 8 && labels.every(label => getComputedStyle(label).fontSize === size &&
+            label.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)));
+    }""")
     positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
     columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
-    assert len(columns) == 4 and len(rows) == 3, positions_xy
-    assert positions_xy == [[x, y] for y in rows for x in columns
-                            if y != rows[-1] or x in columns[1:3]]
+    assert len(columns) == 4 and len(rows) == 2, positions_xy
+    assert positions_xy == [[x, y] for y in rows for x in columns]
     assert tiles.first.evaluate('b=>b===document.activeElement')
     button(13)  # Down from Wi-Fi to headphones.
+    assert tile.evaluate('b=>b===document.activeElement')
     button(15)
-    assert page.get_by_role('button', name='Diagnostics').evaluate('b=>b===document.activeElement')
+    assert phone.evaluate('b=>b===document.activeElement')
+    button(0)
+    page.get_by_role('button', name='Add a phone').wait_for()
+    capture('phone')
+    button(0)
+    page.get_by_role('img', name='Pairing code').wait_for()
+    assert page.locator('.phone-link').evaluate('d=>d.scrollHeight<=d.clientHeight && d.scrollWidth<=d.clientWidth')
+    button(1)
+    page.locator('.add-phone:focus').wait_for()
+    button(1)
+    assert phone.evaluate('b=>b===document.activeElement')
+    button(15)
+    advanced = page.get_by_role('button', name='Advanced', exact=True)
+    assert advanced.evaluate('b=>b===document.activeElement')
+    button(0)
+    check_menu('advanced', ['Diagnostics', 'Controller setup', 'Game feeds', 'Back'])
+    diagnostics = page.get_by_role('button', name='Diagnostics')
+    assert diagnostics.evaluate('b=>b===document.activeElement')
+    button(0)
+    page.wait_for_url(origin + '/adult/diagnostics')
+    page.get_by_text('Turn on diagnostics', exact=True).wait_for()
+    assert page.locator('#status').inner_text() == 'Off'
+    page.keyboard.press('Escape')
+    diagnostics.wait_for()
+    assert diagnostics.evaluate('b=>b===document.activeElement')
+    button(1)  # B goes up one level without asking the question again.
+    assert advanced.evaluate('b=>b===document.activeElement')
+    button(0)
+    page.get_by_role('button', name='Back', exact=True).click()
+    assert advanced.evaluate('b=>b===document.activeElement')
+    button(14)
     button(14)
     assert tile.evaluate('b=>b===document.activeElement')
     button(0)
@@ -86,6 +130,7 @@ def exercise(page, origin, width, captures, audio):
     capture('paired')
     page.keyboard.press('Escape')
     tile.wait_for()
+    assert tile.evaluate('b=>b===document.activeElement')
     indicator.wait_for()
     wifi.wait_for()
     battery.wait_for()
@@ -150,6 +195,7 @@ def main():
         stack.callback(host.headphones.stop)
         app = server.State(ROOT, state, network.HostClient(str(state/'socket')))
         app.fetch_feed = lambda url: []  # no remote catalogs
+        app.link.set_rooms = lambda me, rooms, relay: {}  # no real pairing relay
         web = stack.enter_context(server.make_server(app, 0))
         for listener in (host, web):
             threading.Thread(target=listener.serve_forever, daemon=True).start()
