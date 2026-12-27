@@ -8,9 +8,9 @@
       "files": {
         "runtime/native/rg353v/device/chroot-run.sh": "e18b479a97167437d84034ee7c598612d14b689f11db6619665a0d2a5a972e0e",
         "runtime/native/rg353v/hardware.py": "fe1c6712b9be210a3c2a48ebcc0dd2651a8611cc7c4aaeb5ab650ccba933668d",
-        "rocknix/server.py": "2c64f743db1b1d3ebd16e8997a9b6d3ae9b046250e47a08ab17f723d86bad932",
+        "rocknix/server.py": "44edd610cc218216059ec9324345bdeeda833a354e980032fafd88270f9cdcc5",
         "runtime/core/preferences.js": "798a64d7c741b93b00bd3a0e96a125d85066c8967498c3da08c649c586554e89",
-        "runtime/core/hub.js": "67400cc7229290c96dd95dd938f1db6970824992ae896376e07d69a218b66a86",
+        "runtime/core/hub.js": "0616006f31735b029ac5bb7e025e633e1169292fda9d1f24292a5b79bf7d87e7",
         "rocknix/updates.py": "001b2988992ee3d050457312a205961583a1d338261c554b1d56fc8825422ab4",
         "rocknix/session.sh": "10b10a81afea78a6370d2c990433a8b839f0fd8e23edb58bb3011d3907b892b0",
         "runtime/native/rg353v/cog-wl/libcogplatform-wl.so": "4e2dfbd62e67889732ac7e4cc7447d922124bb1d5023446c41160e8dcee344f9"

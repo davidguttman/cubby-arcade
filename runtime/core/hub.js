@@ -7,6 +7,7 @@ function createState(){
  return {view:'library',detail:null,show(view){if(!['library','store','options'].includes(view))throw Error('Unknown view');this.view=view;this.detail=null;},select(game){this.detail=game;}};
 }
 const paths={controller:'M7 7h10q4 0 5 11l-2 2-5-4H9l-5 4-2-2Q3 7 7 7ZM6 10v5M3.5 12.5h5M16 11h.01M19 14h.01',trash:'M3 6h18M9 6V3h6v3M6 6l1 16h10l1-16M10 10v7M14 10v7',library:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v7H3zM14 15h7v7h-7z',store:'M4 8h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',options:'M10.2 4.51 10.07 1.58h3.86L13.8 4.51l2.22.92 1.98-2.17L20.74 6l-2.17 1.98.92 2.22 2.93-.13v3.86l-2.93-.13-.92 2.22L20.74 18 18 20.74l-1.98-2.17-2.22.92.13 2.93h-3.86l.13-2.93-2.22-.92L6 20.74 3.26 18l2.17-1.98-.92-2.22-2.93.13v-3.86l2.93.13.92-2.22L3.26 6 6 3.26l1.98 2.17ZM12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z',wifi:'M2 9.5a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01',update:'M3 11 12 3l9 8v10H3ZM12 18v-7M8.5 14.5 12 11l3.5 3.5',retry:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',play:'m8 4 13 8-13 8Z',back:'m14 4-8 8 8 8M6 12h16',phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18.5h2',check:'m4 12 5 5L21 5',pencil:'M15.5 4.5l4 4L8 20H4v-4ZM13 7l4 4',swap:'M4 9a8 8 0 0 1 14-4l2 2M20 3v4h-4M20 15a8 8 0 0 1-14 4l-2-2M4 21v-4h4',plus:'M12 5v14M5 12h14',players:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21M16 4.3a3.5 3.5 0 0 1 0 6.4M19 14.4a5.5 5.5 0 0 1 3 4.9V21',keyboard:'M2 5h20v14H2ZM5 9h2m2 0h2m2 0h2m2 0h2M5 13h2m2 0h2m2 0h2m2 0h2M7 16h10',adult:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 23v-5a7 7 0 0 1 14 0v5',empty:'M3 9h18v12H3ZM3 9l3-5h12l3 5M9 13h6',error:'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9ZM9.5 12.5h.01M14.5 12.5h.01M9.5 16.2q2.5-2 5 0',quit:'M12 2v10M6 5a9 9 0 1 0 12 0',cancel:'m5 5 14 14M19 5 5 19',loading:'M12 3a9 9 0 1 1-9 9',down:'M12 2v13m-5-5 5 5 5-5M3 18v4h18v-4',pick:'m6 9 6 6 6-6',alert:'m12 2 11 20H1ZM12 8v6m0 3v1',backspace:'M9 5h12v14H9l-6-7ZM12 9.5l5 5M17 9.5l-5 5',raise:'m6 15 6-6 6 6',lower:'m6 9 6 6 6-6',tag:'M3 3h8l10 10-8 8L3 11ZM7.5 7.5h.01',link:'M10 14a4.2 4.2 0 0 0 6 0l3.5-3.5a4.2 4.2 0 0 0-6-6L12 6M14 10a4.2 4.2 0 0 0-6 0l-3.5 3.5a4.2 4.2 0 0 0 6 6L12 18',unlink:'M13.5 6.5 15 5a4.2 4.2 0 0 1 6 6l-1.5 1.5M10.5 17.5 9 19a4.2 4.2 0 0 1-6-6l1.5-1.5M8 2v3M2 8h3M16 22v-3M22 16h-3',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2'};
+paths.diagnostics='M2 12h5l3-9 4 18 3-9h5';
 paths.headphones='M3 15v-3a9 9 0 0 1 18 0v3M3 15a3 3 0 0 1 3-3h2v9H6a3 3 0 0 1-3-3ZM21 15a3 3 0 0 0-3-3h-2v9h2a3 3 0 0 0 3-3Z';
 function faceArt(avatar,Avatars){return avatar==='cubby'?cubbyFace:Avatars.svg(avatar);}
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';}
@@ -43,6 +44,7 @@ function startGameUpdates(win,platform){
  check();
  return {
   // Installing or removing a game waits for its turn; hosts run one package job at a time.
+  busy:()=>!!running,
   idle:()=>running||Promise.resolve(),
   stop(){if(stopped)return;stopped=true;controller.abort();win.clearInterval(timer);win.removeEventListener('online',check);win.document.removeEventListener('visibilitychange',visible);}
  };
@@ -262,27 +264,48 @@ function mount(host){
  function watchArt(image){image.addEventListener('load',event=>artLoaded(image,event));image.addEventListener('error',event=>artFailed(image,event));}
  function showArt(image,url){image.alt='';watchArt(image);image.src=url;artWaiting(image);}
  let uninstallTarget=null,uninstallBusy=false,uninstallPreview=null;
- function closeUninstall(){if(uninstallBusy)return;uninstallDialog.close();uninstallTarget=null;refreshOwnership();(detail.querySelector('.uninstall-game')||primaryAction()||cardsById.get(state.detail?.id))?.focus();if(!detail.hidden&&(startPreview||uninstallPreview?.isConnected))queuePreview();uninstallPreview=null;}
+ function closeUninstall(done=false){if(uninstallBusy)return;if(done!==true)win.CubbyDiagnostic?.('trash-cancel');uninstallDialog.close();uninstallTarget=null;refreshOwnership();(detail.querySelector('.uninstall-game')||primaryAction()||cardsById.get(state.detail?.id))?.focus();if(!detail.hidden&&(startPreview||uninstallPreview?.isConnected))queuePreview();uninstallPreview=null;}
  function openUninstall(game){
   if(!platform.capabilities?.uninstall||uninstallBusy||launchBusy||!library.some(x=>x.id===game.id))return;
+  win.CubbyDiagnostic?.('trash-open');
   uninstallTarget={...game};const video=detail.querySelector('video');uninstallPreview=video&&!video.paused?video:null;pausePreview();uninstallDialog.replaceChildren();
   const picture=element(uninstallDialog,'div','uninstall-picture');showArt(element(picture,'img'),game.artwork);
   const symbol=element(picture,'span','uninstall-symbol');symbol.innerHTML=icon('trash');
   const actions=element(uninstallDialog,'div','uninstall-actions');const cancel=button(actions,'back','Cancel uninstall',closeUninstall,'cancel-uninstall');
   button(actions,'trash','Confirm uninstall; keep saves',confirmUninstall,'confirm-uninstall');
-  uninstallDialog.showModal();cancel.focus();
+  uninstallDialog.showModal();cancel.focus();win.CubbyDiagnostic?.('trash-shown');
  }
  async function confirmUninstall(){
   if(uninstallBusy||!uninstallTarget)return;
-  const id=uninstallTarget.id;uninstallBusy=true;uninstallDialog.classList.add('busy');uninstallDialog.querySelector('.uninstall-error')?.remove();
+  const target=uninstallTarget,id=target.id;
+  win.CubbyDiagnostic?.('trash-confirm');
+  uninstallDialog.querySelector('.uninstall-error')?.remove();
+  // Waiting on the update sweep is not deletion. Back must still work and a
+  // cancelled request must never fire later, even if the same title is reopened.
+  if(gameUpdates.busy?.()){
+   if(target.waiting)return;
+   target.waiting=true;win.CubbyDiagnostic?.('trash-wait');
+   const remove=uninstallDialog.querySelector('.confirm-uninstall');
+   remove.disabled=true;remove.innerHTML=icon('clock');
+   uninstallDialog.querySelector('.cancel-uninstall').focus();
+   await gameUpdates.idle();
+   if(disposed||uninstallTarget!==target)return;
+   target.waiting=false;remove.innerHTML=icon('trash');
+  }
+  uninstallBusy=true;uninstallDialog.classList.add('busy');
   for(const b of uninstallDialog.querySelectorAll('button'))b.disabled=true;
   try{
-   await gameUpdates.idle();await platform.uninstall(id);hideDetail();library=library.filter(game=>game.id!==id);if(state.view==='library')renderGrid();await refreshLibrary();
-   try{catalog=await platform.catalog();failed.store=false;}catch{catalog=[];failed.store=true;}
-   if(disposed)return;if(state.view==='store')renderGrid();uninstallBusy=false;closeUninstall();
-   (shelf.querySelector('.game-card')||tabs[state.view]).focus();
+   win.CubbyDiagnostic?.('trash-request');
+   await platform.uninstall(id);if(disposed)return;
+   // Removal has committed. Do not hold the modal or controller hostage to
+   // a slow feed. The existing shelf already has the offer to show again.
+   hideDetail();library=library.filter(game=>game.id!==id);
+   renderGrid();uninstallBusy=false;closeUninstall(true);
+   (selectedCard()||shelf.querySelector('.game-card')||tabs[state.view]).focus();
+   win.CubbyDiagnostic?.('trash-done');
+   refreshLibrary();refreshCatalog();
   }catch{
-   if(disposed)return;const failure=element(uninstallDialog,'span','uninstall-error');failure.setAttribute('role','status');failure.setAttribute('aria-label','Unable to uninstall; try again');failure.innerHTML=icon('alert');
+   if(disposed)return;win.CubbyDiagnostic?.('trash-failed');const failure=element(uninstallDialog,'span','uninstall-error');failure.setAttribute('role','status');failure.setAttribute('aria-label','Unable to uninstall; try again');failure.innerHTML=icon('alert');
    uninstallBusy=false;for(const b of uninstallDialog.querySelectorAll('button'))b.disabled=false;uninstallDialog.querySelector('.cancel-uninstall').focus();
   }finally{uninstallBusy=false;uninstallDialog.classList.remove('busy');for(const b of uninstallDialog.querySelectorAll('button'))b.disabled=false;if(!disposed)refreshOwnership();}
  }
@@ -1133,7 +1156,7 @@ function mount(host){
   else if(['left','right','up','down'].includes(a))(nearest(nodes,doc.activeElement,a)||nodes[0])?.focus();return;}if(playerDialog.open){if(playerBusy)return;const nodes=Array.from(playerDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);
   // Keys are a grid: the D-pad moves across it, a shoulder changes case and Start saves.
   if(nameBoard&&playerDialog.querySelector('.name-keyboard')){if(a==='back'||a==='exit')playersBack();else if(a==='nextView'||a==='previousView')nameBoard.toggleCase();else if(a==='pause')nameSave?.();else if(a==='confirm')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))(nearest(nodes,doc.activeElement,a)||nodes[0])?.focus();return;}
-  if(a==='back'||a==='exit')playersBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(controllerDialog.open){if(event.source==='gamepad')return;if(a==='back'||a==='exit')closeController();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const nodes=Array.from(controllerDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();}return;}if(uninstallDialog.open){if(uninstallBusy)return;const nodes=Array.from(uninstallDialog.querySelectorAll('button'));if(a==='back'||a==='exit')closeUninstall();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(quitDialog.open){if(quitting)return;const nodes=Array.from(quitDialog.querySelectorAll('button'));if(a==='back'||a==='exit')closeQuit();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(feedDialog.open){if(feedBusy)return;const nodes=Array.from(feedDialog.querySelectorAll('button,input')).filter(b=>!b.disabled),active=doc.activeElement;if(a==='back'||a==='exit')feedBack();else if(feedBoard&&(a==='nextView'||a==='previousView'))feedBoard.toggleCase();else if(feedSave&&a==='pause')feedSave();else if(a==='confirm'||a==='pause'){if(active?.tagName?.toLowerCase()==='input'){if(feedBoard)feedBoard.focus();else feedSave?.();}else active?.click();}else if(['left','right','up','down'].includes(a))(nearest(nodes,active,a)||nodes[0])?.focus();return;}if(linkDialog.open){if(linkBusy)return;const nodes=Array.from(linkDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')linkBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(saveDialog.open){if(saveBusy)return;const nodes=Array.from(saveDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')saveBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(adult){const nodes=Array.from(dialog.querySelectorAll('button')),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')closeAdult(false);else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}
+  if(a==='back'||a==='exit')playersBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(controllerDialog.open){if(event.source==='gamepad')return;if(a==='back'||a==='exit')closeController();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const nodes=Array.from(controllerDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();}return;}if(uninstallDialog.open){if(uninstallBusy)return;const nodes=Array.from(uninstallDialog.querySelectorAll('button')).filter(b=>!b.disabled);if(a==='back'||a==='exit')closeUninstall();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(quitDialog.open){if(quitting)return;const nodes=Array.from(quitDialog.querySelectorAll('button'));if(a==='back'||a==='exit')closeQuit();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a)){const index=nodes.indexOf(doc.activeElement);nodes[(index+1)%nodes.length]?.focus();}return;}if(feedDialog.open){if(feedBusy)return;const nodes=Array.from(feedDialog.querySelectorAll('button,input')).filter(b=>!b.disabled),active=doc.activeElement;if(a==='back'||a==='exit')feedBack();else if(feedBoard&&(a==='nextView'||a==='previousView'))feedBoard.toggleCase();else if(feedSave&&a==='pause')feedSave();else if(a==='confirm'||a==='pause'){if(active?.tagName?.toLowerCase()==='input'){if(feedBoard)feedBoard.focus();else feedSave?.();}else active?.click();}else if(['left','right','up','down'].includes(a))(nearest(nodes,active,a)||nodes[0])?.focus();return;}if(linkDialog.open){if(linkBusy)return;const nodes=Array.from(linkDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')linkBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(saveDialog.open){if(saveBusy)return;const nodes=Array.from(saveDialog.querySelectorAll('button')).filter(b=>!b.disabled),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')saveBack();else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}if(adult){const nodes=Array.from(dialog.querySelectorAll('button')),index=nodes.indexOf(doc.activeElement);if(a==='back'||a==='exit')closeAdult(false);else if(a==='confirm'||a==='pause')doc.activeElement?.click();else if(['left','right','up','down'].includes(a))nodes[(index+(['left','up'].includes(a)?-1:1)+nodes.length)%nodes.length]?.focus();return;}
  if(a==='exit'||a==='back'){if(!detail.hidden)returnToGames(doc.activeElement?.classList.contains('game-card')||doc.activeElement===tabs[state.view]);else activateView('library');return;}
  // Pages change only from the top row: shoulders and Select no longer switch them.
  if(a==='select'||a==='nextView'||a==='previousView')return;

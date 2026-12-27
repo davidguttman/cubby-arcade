@@ -83,7 +83,8 @@
   win.HandheldPlatformOptions = {kind: 'kiosk', bridge, settings: [
     {icon: 'wifi', label: 'Wi-Fi settings', href: '/adult/network'},
     {icon: 'update', label: 'Cubby updates', href: '/adult/updates', notice: true},
-    {icon: 'headphones', label: 'Bluetooth headphones', href: '/adult/headphones', afterSaves: true}
+    {icon: 'headphones', label: 'Bluetooth headphones', href: '/adult/headphones', afterSaves: true},
+    {icon: 'diagnostics', label: 'Diagnostics', href: '/adult/diagnostics', afterSaves: true}
   ]};
   // Players, saves, Phones, controller, feeds and power are the shared hub's own tiles.
   // Hold L+R+Start for the gear tab lives in the shared hub (runtime/core/hub.js).

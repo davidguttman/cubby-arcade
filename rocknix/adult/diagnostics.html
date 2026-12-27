@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="cubby-session" content="__ADULT_SESSION__">
+<title>Cubby · Diagnostics</title>
+<link rel="stylesheet" href="/adult/network.css">
+<link rel="stylesheet" href="/adult/diagnostics.css">
+<script defer src="/adult/diagnostics.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <button id="back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4-8 8 8 8M6 12h16"/></svg></button>
+  <h1>Diagnostics</h1>
+</header>
+<section class="update-card">
+  <p id="status" role="status">Checking…</p>
+  <p>When on, this device sends up to 64 events from the last 24 hours<br>to Cubby support over Wi-Fi.</p>
+  <div class="details">
+    <div id="consent">
+      <p>Includes times of game starts, installs and removals, audio stalls, screen delays, controller errors, model, version and free memory. Only Spell Castle is named.</p>
+      <p>No player data or recordings.</p>
+    </div>
+    <div id="access" hidden>
+      <p class="note">Private support code</p>
+      <code id="code"></code>
+      <p>Anyone with this code can read or change the report.</p>
+    </div>
+  </div>
+  <button id="action" class="primary" aria-disabled="true">Checking…</button>
+  <p class="note">Turning this off stops sharing and clears local logs.<br>Reports expire 24 hours after the last upload.</p>
+</section>
+<p class="controls"><kbd>A</kbd> choose <kbd>B</kbd> back</p>
+</main>
+</body></html>

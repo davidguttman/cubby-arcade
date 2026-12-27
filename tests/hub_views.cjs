@@ -813,7 +813,7 @@ for(const device of [false,true])test('everyday settings precede setup and feeds
   updateAttention:async()=>({attention:true})
  },windowOverrides:{HandheldOSD:{calibration,reset(){}},setInterval:()=>0,clearInterval(){}}});
  await settle();hub.show('options');assert.equal(host.querySelector('.manage-feeds'),null);passGate(host);
- const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Adult controller setup','Game feeds','Power','Quit application']:['Players','Game saves','Adult controller setup','Game feeds','Quit application'];
+ const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Diagnostics','Adult controller setup','Game feeds','Power','Quit application']:['Players','Game saves','Adult controller setup','Game feeds','Quit application'];
  assert.deepEqual(settingsLabels(host),expected);
  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),expected[0]);
  if(device){const update=host.querySelectorAll('.settings-tile').find(tile=>tile.getAttribute('aria-label')==='Cubby updates');assert.ok(Object.hasOwn(update.dataset,'notice'),'Update tile retains its attention marker');assert.ok(host.querySelectorAll('.view-tab')[2].classList.contains('has-notice'),'Gear retains update attention');}
@@ -829,9 +829,9 @@ for(const target of ['.manage-feeds','.power-menu','gear'])test('adding Phones a
  },windowOverrides:{HandheldOSD:{calibration},CubbyLink:{ready}}});
  await settle();hub.show('options');passGate(host);
  const selected=()=>target==='gear'?host.querySelectorAll('.view-tab')[2]:host.querySelector(target);
- assert.equal(settingsLabels(host).length,8);selected().focus();
+ assert.equal(settingsLabels(host).length,9);selected().focus();
  connect({});await settle();
- assert.deepEqual(settingsLabels(host).slice(5),['Phones','Adult controller setup','Game feeds','Power']);
+ assert.deepEqual(settingsLabels(host).slice(6),['Phones','Adult controller setup','Game feeds','Power']);
  assert.ok(host.ownerDocument.activeElement===selected());
  hub.dispose();
 });
@@ -840,7 +840,7 @@ test('settings omit unsupported advanced actions without displacing everyday def
  assert.deepEqual(settingsLabels(host),['Game saves']);
  assert.equal(host.ownerDocument.activeElement,host.querySelector('.manage-saves'));hub.dispose();
  const device=mountedHub(games,[],{},{settings:deviceSettings()});await settle();device.hub.show('options');passGate(device.host);
- assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones']);
+ assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones','Diagnostics']);
  assert.equal(device.host.ownerDocument.activeElement.getAttribute('aria-label'),'Wi-Fi settings');device.hub.dispose();
 });
 const picker=host=>host.querySelector('.player-picker');
@@ -1427,4 +1427,30 @@ test('downloads picked one after another queue up and every Store card shows its
  assert.deepEqual(started,['one','two','three']);assert.equal(kind('two'),'failed');assert.equal(kind('three'),'downloading');
  owned=[three[0],three[2]];finish.three.resolve();await settle();await settle();
  assert.equal(storeTab.classList.contains('has-downloads'),false);
+});
+
+test('removing a game unlocks the Store before an offline catalog refresh, preserving controls',async()=>{
+ let installed=[games[0]],slow=false,read=false;
+ const entries=games.map(game=>({...game,manifest_url:'https://example.org/'+game.id}));
+ const events=[],{host,hub,action}=mountedHub(installed,entries,{install:true,uninstall:true},{
+  library:async()=>installed,uninstall:async()=>{installed=[];slow=true;},
+  catalog:async()=>{if(slow){read=true;return new Promise(()=>{});}return entries;}
+ },{CubbyDiagnostic:name=>events.push(name)});
+ await settle();hub.show('store');host.querySelector('[data-game-id="one"]').focus();
+ host.querySelector('.uninstall-game').click();host.querySelector('.confirm-uninstall').click();await settle();
+ assert.equal(host.querySelector('.uninstall-confirm').open,false);
+ assert.equal(read,true);assert.equal(host.ownerDocument.activeElement.dataset.gameId,'one');
+ assert.ok(host.querySelector('.download-game'));action('right');assert.equal(hub.state.detail.id,'two');
+ assert.deepEqual(events,['trash-open','trash-shown','trash-confirm','trash-request','trash-done']);hub.dispose();
+});
+test('Back cancels a pending uninstall during a game update and it never deletes later',async()=>{
+ let release,removed=false;
+ const entries=games.map(game=>({...game,manifest_url:'https://example.org/'+game.id}));
+ const {host,hub,action}=mountedHub([entries[0]],entries,{install:true,uninstall:true},{
+  update:()=>new Promise(resolve=>{release=resolve;}),uninstall:async()=>{removed=true;}
+ },{AbortController,document:{addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){}});
+ await settle();hub.show('store');host.querySelector('[data-game-id="one"]').focus();
+ host.querySelector('.uninstall-game').click();host.querySelector('.confirm-uninstall').click();await settle();
+ action('back');assert.equal(host.querySelector('.uninstall-confirm').open,false);
+ release();await settle();assert.equal(removed,false);hub.dispose();
 });
