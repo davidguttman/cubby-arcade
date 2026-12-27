@@ -180,7 +180,7 @@ test('an app brought back from the background reloads itself once onto a newer v
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const p = await resumablePage({served:'bbbbbbbbbbbbbbbb',cubby:{settings:{feeds}}});
   // With the feeds screen open (something may be half typed) it waits for the home screen.
-  p.all().find(n => n.tag==='button' && n.children.some(c => c.textContent==='Game feeds')).listeners.click();
+  p.all().find(n => n.tag==='button' && n.textContent==='All game feeds').listeners.click();
   await p.resume(); assert.equal(p.page.reloads, 0);
   p.events.popstate(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(p.page.reloads, 1, 'back on the home screen it reloads');
@@ -193,10 +193,10 @@ test('an app brought back from the background reloads itself once onto a newer v
 test('a Cubby that has not told its settings says what makes them appear; one that has offers Game feeds', async () => {
   const old = await resumablePage();
   assert.ok(old.text().some(text => /Settings show here once this Cubby is on its home screen with version 0\.60 or newer/.test(text)));
-  assert.ok(!old.text().includes('Game feeds'));
+  assert.ok(!old.text().includes('All game feeds'));
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const current = await resumablePage({cubby:{settings:{feeds}}});
-  assert.ok(current.text().includes('Game feeds'));
+  assert.ok(current.text().includes('All game feeds'));
   assert.ok(!current.text().some(text => /Settings show here once/.test(text)));
   const pairing = await resumablePage({cubby:{confirmed:false}});
   assert.ok(!pairing.text().some(text => /Settings show here once/.test(text)), 'not while still pairing');
@@ -367,7 +367,7 @@ test('a Store too long to tell says there is more, and a feed list too big to se
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const p = await resumablePage({cubby:{settings:{feeds,store:{player:'p_first',games:[],more:true}}}, linkExtra:{settings:{send() { throw Error('Too big to send: a message must be JSON under 11000 bytes'); }, waiting:() => 0}}});
   assert.ok(p.text().includes('There are more games in the Store on the Cubby itself.')); assert.ok(!p.text().some(t => /nothing to add/.test(t)));
-  p.all().find(n => n.tag === 'button' && n.children.some(c => c.textContent === 'Game feeds')).listeners.click();
+  p.all().find(n => n.tag === 'button' && n.textContent === 'All game feeds').listeners.click();
   p.all().find(n => n.className === 'feed-switch').listeners.click();
   assert.ok(p.text().some(t => /too much to send at once/.test(t)));
 });
@@ -376,8 +376,20 @@ test('a Cubby\'s page is in the order a grown-up needs it, and a long Store is f
   const games = ['a','b','c','d','e','f'].map(id => ({id,title:'Game '+id,state:'store'})); games[5].state = 'installing';
   const p = await companionPage([{id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:['mine'],companions:[],settingsDone:[],settings:{store:{games},update:{installed:'0.75.0',available:'0.76.0'}}}]);
   const at = text => p.all().findIndex(n => n.textContent === text || n.className === text);
-  const order = ['Indigo','Online','Update to 0.76.0','install-slot','On this Cubby','Mine','Add games','Settings','Version 0.75.0','Forget Indigo'].map(at);
+  const order = ['Indigo','Online','Update to 0.76.0','install-slot','On this Cubby','Mine','Add games','Cubby software','Version 0.75.0','Forget Indigo'].map(at);
   assert.ok(order.every(i => i >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(at('Game c') > 0 && at('Game d') < 0 && at('Game f') > 0);
   p.all().find(n => n.textContent === 'Show all 6').listeners.click(); assert.ok(at('Game d') > 0);
+});
+
+test('a family\'s own feeds come first on the page, with how each is doing, and adding one opens ready to paste', async () => {
+  const own = {url:'https://games.example/catalog.json',name:'Dad games',enabled:true,state:'loaded',count:2}, cubbys = {url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8};
+  const players = [{id:'p_first',name:'Lex',avatar:'cat'},{id:'p_two',name:'June',avatar:'bunny'}];
+  const p = await resumablePage({cubby:{players,settings:{update:{installed:'0.75.0',available:'0.76.0'},feeds:{max:16,players:{p_first:[cubbys,own],p_two:[cubbys,own,{...own,url:'https://broken.example/c',name:'Broken',state:'unavailable'}]}}}}});
+  const said = p.text(), at = text => said.indexOf(text);
+  assert.ok(at('Your own games') > 0 && at('Your own games') < at('Update to 0.76.0') && at('Update to 0.76.0') < at('On this Cubby'));
+  assert.equal(said.filter(t => t === 'Dad games').length, 1, 'one row, whoever has it'); assert.ok(at('2 games · Lex, June') > 0); assert.ok(at('Couldn’t load · June') > 0);
+  assert.ok(at('Cubby Arcade') < 0, 'the feed every Cubby has is not theirs');
+  p.all().find(n => n.textContent === 'Add a game feed').listeners.click();
+  const order = p.all().map(n => n.className); assert.ok(order.indexOf('card feed-add') < order.indexOf('feed-list'), 'the form is above the list');
 });

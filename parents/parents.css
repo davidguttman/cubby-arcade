@@ -50,8 +50,11 @@ button.page-back{background:transparent;color:var(--honey);padding:10px 8px;min-
 button.name{background:none;padding:0;min-height:0;color:inherit;font-weight:800;font-size:24px;letter-spacing:-.2px;line-height:1.15;text-align:left;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px}
 .away-note{font-size:14px;color:var(--soft);margin:-6px 4px 16px}
 .face{font-size:20px;line-height:1}
-button.setting{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;width:100%;background:var(--raised);color:inherit;font-weight:700;text-align:left}
-.setting .chevron{grid-area:1/2/3/3}.setting-about{grid-row:2;font-size:14px;font-weight:500;color:var(--soft)}
+button.own-feed{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:var(--raised);color:inherit;text-align:left}
+.feed-line{font-size:14px;font-weight:600;color:var(--soft);overflow-wrap:anywhere}.feed-line.bad{color:var(--bad)}
+.add-feed{width:100%}.own-feeds .offers{margin-bottom:12px}
+.own-links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;margin:6px 0 -8px}
+.text-link,button.text-link{display:inline-flex;align-items:center;min-height:44px;padding:0;background:none;color:var(--honey);font-weight:600;font-size:15px;text-decoration:none}
 .offers{display:flex;flex-direction:column;gap:10px}
 .offer,button.game{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:16px;background:var(--raised);color:inherit;text-align:left}
 .game .chevron{padding-right:8px}.offer-title>span{display:block}.game-controls{font-size:14px;font-weight:600;color:var(--honey)}
@@ -75,7 +78,6 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 .steps li.done .step-mark{background:#17422f;color:var(--good)}.steps li.done .step-text{opacity:.6}
 .step-text{display:flex;flex-direction:column;gap:2px;min-width:0}.step-text span{font-size:15px;color:var(--soft)}
 .waiting{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--raised);font-size:15px;font-weight:600}
-.guide-link{display:inline-block;margin-top:12px;color:var(--honey);font-weight:700;text-decoration:none}
 @media (prefers-reduced-motion:reduce){.waiting::before,.offer-state.busy::before{animation-duration:4s}button:active{transform:none}}
 
 #install-button{margin-top:14px;width:100%}
@@ -111,7 +113,7 @@ ol{padding-left:22px;margin:12px 0 0}li{margin:6px 0}
 main:has(.with-companion){max-width:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .companion-panel{height:100%;display:flex;flex-direction:column}
 .companion-bar{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.companion-back{flex:none}.companion-title{min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.companion-back{flex:none;background:transparent;color:var(--honey);padding:10px 4px}.companion-title{min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .companion-frame{border:0;display:block;width:100%;flex:1;min-height:0;background:var(--bg)}
 .companion-status{padding:12px;margin:0!important}.companion-retry{align-self:flex-start;margin:0 12px 12px}
 

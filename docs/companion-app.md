@@ -18,10 +18,11 @@ both sides. A phone that already looks after other Cubbies lands on the new one'
 all the same.
 
 A Cubby's page is in the order a grown-up needs it: its name, whether it is on and who
-plays; an update, only when there is one; **Add Cubby to your home screen**, one row that
+plays; **Your own games**, the feeds a family has added and a button to add one, which is
+what most of them come for; an update, only when there is one; **Add Cubby to your home screen**, one row that
 opens in place (absent in the installed app); **On this Cubby**, its games, where one with
-grown-up controls opens them; **Add games**, three until **Show all**; **Settings**, with
-the version; and Forget last. The page of a Cubby being set up has the guide first.
+grown-up controls opens them; **Add games**, three until **Show all**; the software
+version; and Forget last. The page of a Cubby being set up has the guide first.
 
 ## Ownership and discovery
 
@@ -173,7 +174,7 @@ CUBBY_LINK_LIVE=1 node --test --test-name-pattern 'changes game feeds' tests/lin
 
 A paired phone can change some of the Cubby's own settings, so a grown-up can paste
 a long address instead of typing it with a controller. Game feeds are the first.
-Each Cubby card shows **Settings → Game feeds** when that Cubby says it supports it;
+A Cubby's page shows **Your own games → Add a game feed** when that Cubby says it supports it;
 an older Cubby says nothing and the card shows no settings.
 
 - The Cubby tells every paired phone each player's feeds, and how each last loaded,
@@ -223,8 +224,8 @@ it is taken when the Cubby is on its home screen. A Cubby from before this tells
 
 ## Updating a Cubby from the phone
 
-A Cubby's page shows the version it runs under **Settings** and, when there is a newer
-one, **Update ready** at the top with a button to install it. The handheld's server says both in its update-attention
+A Cubby's page shows the version it runs near the bottom and, when there is a newer
+one, **Update ready** near the top with a button to install it. The handheld's server says both in its update-attention
 answer (`installed`, `available`), the hub passes them on in its settings (`update`), and
 the phone sends `{update: {}}` on `link.settings`. The hub asks its host
 (`platform.updateNow`, `/api/update-now` on the handheld), which walks the updater through
