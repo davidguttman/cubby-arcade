@@ -77,6 +77,28 @@ class RelayTest(unittest.TestCase):
         with urllib.request.urlopen(f'{base}/v1/rooms/{ROOM}/messages?me={B}&after=0&wait=0', timeout=5) as reply:
             self.assertEqual(json.loads(reply.read()), {'seq': 1, 'messages': [{'seq': 1, 'from': A, 'blob': 'x'}], 'peers': []})
 
+    def test_each_device_is_logged_once_a_day_by_kind_and_never_by_its_id_or_room(self):
+        import urllib.request
+        lines, day = [], ['2027-01-01']
+        usage = link_relay.Usage(lines.append, lambda: day[0])
+        server = link_relay.make_server(port=0, usage=usage)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def poll(member, **headers):
+            url = f'http://127.0.0.1:{server.server_address[1]}/v1/rooms/{ROOM}/messages?me={member}&wait=0'
+            urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5).close()
+        poll(A)
+        poll(A)
+        poll(B, Origin='https://play.cubbyarcade.com')
+        poll('3' * 16, Origin='http://127.0.0.1:8080')
+        self.assertEqual([line.split()[2] for line in lines], ['kind=handheld', 'kind=phone', 'kind=desktop'])
+        self.assertFalse(any(secret in line for line in lines for secret in (ROOM, A, B, '127.0.0.1')))
+        day[0] = '2027-01-02'
+        poll(A)
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines[3].split()[2:], lines[0].split()[2:])
+
 
 if __name__ == '__main__':
     unittest.main()
