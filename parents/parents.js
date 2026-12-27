@@ -277,7 +277,7 @@
     });
   }
   // The guide a new Cubby's first code opens: this phone is linked, the Cubby is not online yet.
-  function guide(page) {
+  function guide(page, cubby) {
     const card = add(page, 'section', '', 'card guide');
     add(card, 'p', 'Welcome', 'eyebrow');
     add(card, 'h2', 'This phone is linked to your new Cubby', 'big');
@@ -291,7 +291,7 @@
       const words = add(li, 'span', '', 'step-text'); add(words, 'strong', title); add(words, 'span', text);
     }
     add(card, 'p', 'Waiting for your Cubby to get online…', 'waiting');
-    add(card, 'p', mayNeedUpdate, 'hint may-update');
+    if (unheard(cubby)) add(card, 'p', mayNeedUpdate, 'hint may-update');
     const about = add(page, 'section', '', 'card');
     add(about, 'h2', 'What this page is for');
     add(about, 'p', 'It’s the grown-up’s side of Cubby. The games you make with your own agent show up here, along with each game’s grown-up controls and Cubby’s settings.');
@@ -330,8 +330,10 @@
     }
     if (store.more) add(card, 'p', 'There are more games in the Store on the Cubby itself.', 'hint');
   }
-  // This line replaced an older one. A Cubby from before cannot be heard on it, and looks the same as one
-  // that is off; so say what else it could be, until it has been heard here once.
+  // This line replaced an older one. While older-cubbies.js is part of this page it hears both kinds of Cubby,
+  // and one that is away is only away. Without it, a Cubby from before cannot be heard and looks the same as
+  // one that is off; so say what else it could be, until it has been heard here once.
+  const unheard = cubby => !win.CubbyOlder && cubby.reached === false;
   const mayNeedUpdate = 'If it’s on and on Wi-Fi, it may need its software update: on the Cubby, open the gear tab and choose updates.';
   // The Cubby's own software: which version it runs, and a newer one installed from here. The Cubby
   // says both; this phone only asks, and the Cubby's updater does the rest by its own rules.
@@ -345,7 +347,7 @@
     const line = add(card, 'div', '', 'software-line'); add(line, 'span', 'Version ' + told.installed, 'software-version');
     if (updating.has(cubby.id) || told.updating) { add(line, 'span', 'Updating…', 'offer-state busy'); add(card, 'p', 'The Cubby downloads the update, then restarts by itself. This takes a few minutes.', 'hint'); return; }
     // Never heard on this line, so what it said is old and a request would not reach it.
-    if (cubby.reached === false) { add(card, 'p', 'If this Cubby stays away, update it on the Cubby itself: open the gear tab and choose updates.', 'hint may-update'); return; }
+    if (unheard(cubby)) { add(card, 'p', 'If this Cubby stays away, update it on the Cubby itself: open the gear tab and choose updates.', 'hint may-update'); return; }
     if (!next) { add(line, 'span', 'Up to date ✓', 'offer-state done'); return; }
     const go = add(line, 'button', 'Update to ' + next, 'offer-add'); go.type = 'button';
     add(card, 'p', cubby.connected ? 'The Cubby restarts when it installs. It waits for a game to finish first.' : 'This Cubby is off or out of reach. It updates when it’s next on its home screen.', 'hint');
@@ -367,10 +369,10 @@
     title.addEventListener('click', () => rename(link, cubby));
     const [word, cls] = said(cubby); add(hero, 'span', word, 'state' + cls);
     const page = add(app, 'div', '', 'page');
-    if (!cubby.confirmed && cubby.setup) guide(page);
-    else if (!cubby.confirmed) { const card = add(page, 'section', '', 'card'); add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); add(card, 'p', 'Still pairing? The Cubby may need its software update first: open its gear tab and choose updates, then show a new code.', 'hint may-update'); }
+    if (!cubby.confirmed && cubby.setup) guide(page, cubby);
+    else if (!cubby.confirmed) { const card = add(page, 'section', '', 'card'); add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'hint'); if (unheard(cubby)) add(card, 'p', 'Still pairing? The Cubby may need its software update first: open its gear tab and choose updates, then show a new code.', 'hint may-update'); }
     else {
-      if (!cubby.connected) add(page, 'p', 'This Cubby is off or out of reach. You’re seeing what it last told this phone.' + (cubby.reached === false ? ' ' + mayNeedUpdate : ''), 'away-note');
+      if (!cubby.connected) add(page, 'p', 'This Cubby is off or out of reach. You’re seeing what it last told this phone.' + (unheard(cubby) ? ' ' + mayNeedUpdate : ''), 'away-note');
       const who = add(page, 'section', '', 'card'); add(who, 'h2', 'Players');
       const players = add(who, 'ul', '', 'players');
       for (const player of cubby.players) { const li = add(players, 'li'); add(li, 'span', FACES[player.avatar] || '🙂', 'face'); add(li, 'span', player.name); }

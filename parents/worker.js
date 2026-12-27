@@ -1,8 +1,8 @@
 /* Only the grown-ups' shell. Games, catalogs, pairing state and relay traffic
  * remain network-owned. Bump this version when changing the offline shell. */
 'use strict';
-const CACHE = 'cubby-parents-v18';
-const SHELL = ['/parents/', '/parents/index.html', '/parents/shell.js', '/parents/parents.css', '/parents/pairing.js',
+const CACHE = 'cubby-parents-v19';
+const SHELL = ['/parents/', '/parents/index.html', '/parents/shell.js', '/parents/parents.css', '/parents/pairing.js', '/parents/older-cubbies.js',
   '/parents/parents.js', '/parents/companion-host.js', '/parents/install.js', '/parents/manifest.webmanifest',
   '/parents/icons/favicon.svg', '/parents/icons/icon-192.png', '/parents/icons/icon-512.png',
   '/parents/icons/maskable-512.png', '/parents/icons/apple-touch-icon.png', '/runtime/core/link.js', '/runtime/core/game-feeds.js'];

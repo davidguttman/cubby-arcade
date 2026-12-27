@@ -78,12 +78,12 @@ test('installed app can consume a pasted trusted pairing link, rejecting arbitra
   assert.equal(parse('https://preview.example/parents/#pair='+code+'&relay=https%3A%2F%2Frelay.example').relay,'https://relay.example');
   for (const link of ['https://evil.example/parents/#pair='+code,'https://cubbyarcade.com/parents/game/#pair='+code,'https://cubbyarcade.com/parents/#pair=bad','https://cubbyarcade.com/parents/#pair='+code+'&relay=javascript%3Aalert(1)']) assert.throws(() => parse(link));
 });
-async function companionPage(pairings = [], catalog = []) {
+async function companionPage(pairings = [], catalog = [], extra = {}) {
   function node(tag) { return {tag,children:[],textContent:'',remove(){this.removed=true;},listeners:{},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; }}; }
   const app=node('div'), accepted=[], answers=[], bridges=[], events={}; let changed;
   const CubbyCompanionHost={connect(win,options){bridges.push(options); return {close(){bridges.push('closed');}};}};
   const link={pairings:() => pairings,onChange(fn) {changed=fn;},async acceptPairing(code) { accepted.push(code); pairings.push({id:'second',name:'Second Cubby',confirmed:false,players:[]}); }};
-  const window={CubbyCompanionHost,addEventListener(type,fn){events[type]=fn;},document:{getElementById:() => app,createElement:node},location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt:() => answers.shift(),confirm:() => true};
+  const window={CubbyCompanionHost,addEventListener(type,fn){events[type]=fn;},document:{getElementById:() => app,createElement:node},location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt:() => answers.shift(),confirm:() => true,...extra};
   vm.runInNewContext(read('parents/pairing.js').toString(),{window,URL,URLSearchParams,navigator:{userAgent:'iPhone'}});
   vm.runInNewContext(read('parents/parents.js').toString(),{window,setTimeout:() => 1,clearTimeout(){},fetch:async () => { throw Error('Dashboard must not fetch public catalogs'); }});
   await new Promise(resolve => setImmediate(resolve));
@@ -347,6 +347,19 @@ test('a Cubby never heard on this line says it may need its update, offers no bu
   Object.assign(cubby, {connected:true}); p.change(); assert.ok(text().includes('Update to 0.75.0'));
   const pairing = await companionPage([{id:'n',name:null,confirmed:false,reached:false,players:[]}]);
   assert.ok(pairing.all().some(n => /Still pairing\?.*software update first/.test(n.textContent)));
+});
+
+test('while the page also hears older Cubbies, one that connects gets its update button and one that is away is only away', async () => {
+  const sent = [], cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,reached:false,players:[],games:[],companions:[],settingsDone:[],settings:{update:{installed:'0.74.0',available:'0.75.0'}}};
+  const p = await companionPage([cubby], [], {CubbyOlder:{}}); (await p.link).settings = {send(body, to) { sent.push([body, to]); return 'm'; }}; p.change();
+  const text = () => p.all().map(n => n.textContent).filter(Boolean), hint = page => page.all().some(n => n.className === 'hint may-update' || /may need its software update/.test(n.textContent));
+  p.all().find(n => n.tag === 'button' && n.textContent === 'Update to 0.75.0').listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{update:{}},{to:'room'}]]); assert.ok(text().includes('Updating…'));
+  Object.assign(cubby, {reached:true,settings:{update:{installed:'0.75.0',available:null}}}); p.change(); assert.ok(text().includes('Up to date ✓'), 'back on the new version');
+  Object.assign(cubby, {reached:false,connected:false}); p.change(); assert.ok(text().some(t => /off or out of reach/.test(t))); assert.ok(!hint(p));
+  for (const setup of [true, false]) assert.ok(!hint(await companionPage([{id:'n',name:null,confirmed:false,setup,reached:false,players:[]}], [], {CubbyOlder:{}})));
+  const html = read('parents/index.html').toString(), shell = read('parents/worker.js').toString();
+  for (const [, file] of html.matchAll(/<script src="([a-z-]+\.js)"/g)) assert.ok(shell.includes("'/parents/" + file + "'"), file + ' opens offline too');
 });
 
 test('a Store too long to tell says there is more, and a feed list too big to send says so', async () => {

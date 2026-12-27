@@ -207,23 +207,25 @@
      * stored, so two changes never land in the wrong order when the first is lost and sent again. */
     async function flush(room, line) {
       if (!line.open || !present(line)) return;
-      const busy = new Set();
+      const busy = new Set(), over = [];
       for (const item of held()) {
         if (resting()) return;
-        if (item.to !== room || busy.has(item.game)) continue;
+        if (item.to !== room || item.passed || busy.has(item.game)) continue;
+        // From before messages had to be small. It cannot go on this line, and must not hold up the rest.
+        if (byteLength(packet(item)) > most(room)) { over.push(item); continue; }
         let turn = line.sent.get(item.id);
-        if (!turn) {
-          line.sent.set(item.id, turn = {tries: 0, due: 0});
-          // From before messages had to be small. It can never go, and must not hold up the rest.
-          if (byteLength(packet(item)) > MAX_PLAIN) turn.due = Infinity;
-        }
-        if (turn.due === Infinity) continue;
+        if (!turn) line.sent.set(item.id, turn = {tries: 0, due: 0});
         busy.add(item.game);
         if (turn.due > clock()) continue;
+        // Once something newer has gone ahead of it, it must never follow.
+        const passed = new Set(over.filter(each => each.game === item.game).map(each => each.id));
+        if (passed.size) write(OUTBOX_KEY, held().map(each => each.to === room && passed.has(each.id) ? {...each, passed: true} : each));
         turn.due = clock() + backoff(turn.tries++);
         await wire(room, packet(item)).catch(() => {});
       }
     }
+    // A transport may carry more than usual to one device (`max`); none on a Cubby does.
+    const most = room => transport.max?.(room) || MAX_PLAIN;
     function packet(item) { return {t: 'msg', id: item.id, game: item.game, player: item.player, body: item.body, by: role}; }
     const applying = new Set();
     function applied(id) {
@@ -456,14 +458,14 @@
           /* Held until each receiver has stored it. `to` is one paired device; without it, every paired grown-up. */
           send(body, target = {}) {
             const encoded = JSON.stringify(body);
-            if (encoded === undefined || encoder.encode(encoded).length > MAX_MESSAGE) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
+            if (selectedPeer && !target.to) target = {...target, to: selectedPeer};
+            if (encoded === undefined || encoder.encode(encoded).length > MAX_MESSAGE && !(target.to && most(target.to) > MAX_PLAIN)) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
             if (selectedPeer && target.to && target.to !== selectedPeer) throw Error('Not the selected Cubby');
-            if (selectedPeer) target = {...target, to: selectedPeer};
             const to = target.to ? [target.to] : load().pairings.filter(item => item.confirmed && item.role === 'parent').map(item => item.room);
             if (target.to && !pairing(target.to)) throw Error('Unknown paired device');
             if (!target.to && role !== 'cubby') throw Error('Say which Cubby this is for');
             const player = target.player || (role === 'cubby' ? currentPlayer() : null) || null, id = crypto.newId() + crypto.newId();
-            if (byteLength(packet({id, game, player, body})) > MAX_PLAIN) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
+            if (byteLength(packet({id, game, player, body})) > (target.to ? most(target.to) : MAX_PLAIN)) throw Error('Too big to send: a message must be JSON under ' + MAX_MESSAGE + ' bytes');
             const waiting = held();
             if (waiting.length + to.length > MAX_HELD) throw Error('Too many messages waiting');
             write(OUTBOX_KEY, [...waiting, ...to.map(room => ({id, to: room, game, player, body, at: now()}))]);

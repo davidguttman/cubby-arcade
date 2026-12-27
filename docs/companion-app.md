@@ -97,17 +97,66 @@ more on the Cubby), companion titles, then the whole list of games, and last the
 phone that hears no list keeps the one it had; it is never sent part of the games list,
 which would look like games removed. An ordinary shelf of seven games fits whole.
 
-### Cubbies from before this
+### Older Cubbies, for now
 
-Versions up to 0.74.0 used another relay and cannot be heard on this one. To a phone they
-look switched off. Until a Cubby has been heard here once (`reached` in `pairings()`), its
-page adds that it may need its software update from its own gear tab, and offers no update
-button, since the request could not arrive. Feeds, games and updates can all still be
-managed on the Cubby. Pairing is kept: after its update it connects by itself, and
-changes made on the phone meanwhile are delivered.
+Versions up to 0.74.0 use another relay (`hosting/link_relay.py`, at
+`gbo-link-relay.onrender.com`) and an older protocol. Until they have updated, the **phone
+page alone** speaks both, in `parents/older-cubbies.js`: a transport that stands in front of
+the ordinary one and translates. `link.js` sees one line, so there is one pairing list, one
+queue and one set of message ids whichever relay carries them. Nothing on a Cubby knows of
+it, and the older relay must stay up while it is in use.
+
+- **Which kind a Cubby is** is found out per pairing and remembered on the phone
+  (`cubby:parent-link:kinds:v1`), never asked. A word on BounceByte, which stores nothing,
+  means new. An answer to an offer made just now on the older relay means older. Nothing else
+  heard there counts: that relay keeps posts for a minute and says a device is there for 40
+  seconds after it left. If both answer, new wins.
+- **Until it is known, and for an older Cubby,** the page listens on both. While an older
+  Cubby is connected nothing is posted on BounceByte, only listened for. The older relay is
+  asked no more than the older page asked it.
+- **For a new Cubby** the older relay is not asked at all while it answers. Quiet for 30
+  seconds (or not heard 8 seconds after the page opens), it is looked for there once, then
+  again after 30 seconds, 1, 2, 4 and every 5 minutes. That is how a rollback is noticed.
+- **A change is held on the phone until the Cubby says it has it**, one at a time per game, and
+  a Cubby keeps the ids it has seen through an update or rollback. So a change sent on one
+  relay and again on the other is used once, and in order.
+- **Always through the relay.** The page offers every older Cubby the relay, never a direct
+  (WebRTC) connection. All of them from 0.41.0 on accept that, desktop and web too.
+- **Sizes.** A connected older Cubby still takes messages up to about 180 KB. One that is away
+  gets the new limit, since it may come back updated. A large message still held when its
+  Cubby updates cannot be sent any more: it stays counted as waiting, and once a newer message
+  has passed it, it is never sent.
+
+A phone page from before this one, still open or opened offline, cannot hear a new Cubby and
+shows it as away. An open page looks for a newer one each time it is brought to the front and
+every 15 minutes, and reloads itself unless a game's controls or the feeds screen is open. What
+was changed meanwhile is held on the phone and delivered after that.
+
+#### Removing the older line
+
+When no Cubby on 0.74.0 or earlier needs its phone any more:
+
+1. Delete `parents/older-cubbies.js`, `tests/older_cubbies.cjs`, `tests/fixtures/cubby-0.74.0/`,
+   and its test in `tests/parents_pwa.cjs` (`while the page also hears older Cubbies`).
+2. Take its `<script>` out of `parents/index.html` and its path out of `SHELL` in
+   `parents/worker.js`, and bump `CACHE`.
+3. Release the phone page. Only then stop the Render service, and delete
+   `hosting/link_relay.py` and `tests/test_link_relay.py`.
+4. Delete this section, and say here that a Cubby on 0.74.0 or earlier looks switched off until it is
+   updated from its own gear tab.
+
+Nothing else depends on it. `max` in `link.js` (a transport that carries more) and `unheard`
+in `parents.js` then do nothing and may go or stay. The page goes back to saying that a Cubby
+never heard on BounceByte (`reached` in `pairings()`) may need its software update from its
+own gear tab, and to offering it no update button. Pairings, names and held changes stay.
+
+To see whether the older relay is still needed, look at its requests. This page marks its own
+`GET`s with `app=2`; `GET`s without it come from older Cubbies (and older phone pages). An
+older Cubby with a paired phone asks all the time it is on. The relay keeps no log itself.
 
 `tests/link.cjs` covers the rules, `tests/link_relay.cjs` real connections and the
-handheld's server, `tests/test_rocknix_link.py` the pipe. To run the end-to-end test
+handheld's server, `tests/test_rocknix_link.py` the pipe, and `tests/older_cubbies.cjs` runs
+0.74.0's own link code against this phone page. To run the end-to-end test
 through the real relay, with a random channel and made-up data:
 
 ```sh
