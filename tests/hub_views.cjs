@@ -602,7 +602,7 @@ test('controller setup is adult-gated and runs from the pad alone: A, B, X, Y, a
  const fire=ms=>{for(const timer of timers.splice(0))if(timer.fn&&timer.ms===ms)timer.fn();else timers.push(timer);};
  const calibration=require('../runtime/core/host-osd.js').createCalibration(()=>[pad],storage,()=>time);
  const {host,hub,action}=mountedHub(games,[],{},{},{HandheldOSD:{calibration,reset(){}},setTimeout,clearTimeout});await settle();hub.show('options');
- assert.equal(host.querySelector('.controller-settings'),null);passGate(host);
+ assert.equal(host.querySelector('.controller-settings'),null);passGate(host);host.querySelector('.advanced-settings').click();
  const press=(...indices)=>{buttons.forEach((b,n)=>{b.pressed=indices.includes(n);b.value=b.pressed?1:0;});return calibration.getGamepads();};
  const dialog=host.querySelector('.controller-setup'),prompt=()=>dialog.querySelector('.calibration-prompt'),lit=()=>dialog.querySelectorAll('.calibration-glyph').filter(g=>g.classList.contains('is-set')).map(g=>g.textContent).join('');
  // Chosen with the pad's own A: setup opens straight into capture, with no choices to make.
@@ -805,22 +805,53 @@ function deviceSettings(){
  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../rocknix/bridge.js'),'utf8'),{window});
  return window.HandheldPlatformOptions.settings;
 }
-const settingsLabels=host=>host.querySelector('.options-panel').querySelectorAll('button').map(button=>button.getAttribute('aria-label'));
-for(const device of [false,true])test('everyday settings precede setup and feeds, with safe default focus; device='+device,async()=>{
+const settingsLabels=host=>host.querySelector('.options-panel').querySelectorAll('button').map(button=>{
+ const label=button.getAttribute('aria-label'),text=button.querySelector('.setting-label')?.textContent;
+ assert.ok(text?.trim()&&label.toLowerCase().includes(text.toLowerCase()),'Visible label for '+label);
+ return label;
+});
+for(const device of [false,true])test('parent settings label everyday controls and group technical actions in Advanced; device='+device,async()=>{
  const calibration=require('../runtime/core/host-osd.js').createCalibration(()=>[],memory());
  const {host,hub}=playersHub({pin:Profiles.FIRST,capabilities:{quit:true,power:device},overrides:{
   settings:device?deviceSettings():[],feedConfig:async()=>({feeds:[]}),setFeedConfig:async value=>value,
   updateAttention:async()=>({attention:true})
  },windowOverrides:{HandheldOSD:{calibration,reset(){}},setInterval:()=>0,clearInterval(){}}});
- await settle();hub.show('options');assert.equal(host.querySelector('.manage-feeds'),null);passGate(host);
- const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Diagnostics','Adult controller setup','Game feeds','Power','Quit application']:['Players','Game saves','Adult controller setup','Game feeds','Quit application'];
+ await settle();hub.show('options');assert.equal(host.querySelector('.setting-label'),null);passGate(host);
+ const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Advanced','Power','Quit application']:['Players','Game saves','Advanced','Quit application'];
  assert.deepEqual(settingsLabels(host),expected);
  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),expected[0]);
  if(device){const update=host.querySelectorAll('.settings-tile').find(tile=>tile.getAttribute('aria-label')==='Cubby updates');assert.ok(Object.hasOwn(update.dataset,'notice'),'Update tile retains its attention marker');assert.ok(host.querySelectorAll('.view-tab')[2].classList.contains('has-notice'),'Gear retains update attention');}
- hub.show('library');hub.show('options');assert.ok(host.querySelector('.settings-gate'));assert.equal(host.querySelector('.manage-feeds'),null);
+ host.querySelector('.advanced-settings').click();
+ const advanced=[...(device?['Diagnostics']:[]),'Adult controller setup','Game feeds','Back'];
+ assert.deepEqual(settingsLabels(host),advanced);
+ assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),advanced[0]);
+ hub.show('library');hub.show('options');assert.ok(host.querySelector('.settings-gate'));assert.equal(host.querySelector('.setting-label'),null);
+ passGate(host);assert.deepEqual(settingsLabels(host),expected);
  hub.dispose();
 });
-for(const target of ['.manage-feeds','.power-menu','gear'])test('adding Phones as settings open keeps focus on '+target,async()=>{
+test('Back leaves Advanced one level at a time and restores focus without another question',async()=>{
+ const {host,hub,action}=mountedHub(games,[],{},{settings:deviceSettings()});await settle();hub.show('options');passGate(host);
+ host.querySelector('.advanced-settings').focus();
+ for(const control of ['back','exit','button']){
+  action('confirm','gamepad');
+  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),'Diagnostics');
+  if(control==='button')host.querySelector('.back-settings').click();else action(control,'gamepad');
+  assert.equal(hub.state.view,'options');
+  assert.equal(host.ownerDocument.activeElement,host.querySelector('.advanced-settings'));
+ }
+ action('back','gamepad');assert.equal(hub.state.view,'library');hub.dispose();
+});
+test('return from Diagnostics restores Advanced once, focused on Diagnostics',async()=>{
+ const sessionStorage=memory(),settings=deviceSettings();
+ const visit=()=>mountedHub(games,[],{},{settings},{sessionStorage,history:{replaceState(){}},location:{hash:'#options',pathname:'/'}});
+ const first=visit();await settle();passGate(first.host);first.host.querySelector('.advanced-settings').click();first.action('confirm');
+ assert.equal(first.host.ownerDocument.defaultView.location.href,'/adult/diagnostics');first.hub.dispose();
+ const back=visit();await settle();
+ assert.deepEqual(settingsLabels(back.host),['Diagnostics','Back']);
+ assert.equal(back.host.ownerDocument.activeElement.getAttribute('aria-label'),'Diagnostics');back.hub.dispose();
+ const again=visit();await settle();assert.ok(again.host.querySelector('.settings-gate'));again.hub.dispose();
+});
+for(const target of ['.manage-feeds','.advanced-settings','.power-menu','gear'])test('adding Phones as settings open keeps focus on '+target,async()=>{
  let connect;
  const ready=new Promise(resolve=>{connect=resolve;});
  const calibration=require('../runtime/core/host-osd.js').createCalibration(()=>[],memory());
@@ -829,19 +860,39 @@ for(const target of ['.manage-feeds','.power-menu','gear'])test('adding Phones a
  },windowOverrides:{HandheldOSD:{calibration},CubbyLink:{ready}}});
  await settle();hub.show('options');passGate(host);
  const selected=()=>target==='gear'?host.querySelectorAll('.view-tab')[2]:host.querySelector(target);
- assert.equal(settingsLabels(host).length,9);selected().focus();
+ assert.deepEqual(settingsLabels(host).slice(5),['Advanced','Power']);
+ if(target==='.manage-feeds')host.querySelector('.advanced-settings').click();
+ selected().focus();
  connect({});await settle();
- assert.deepEqual(settingsLabels(host).slice(6),['Phones','Adult controller setup','Game feeds','Power']);
  assert.ok(host.ownerDocument.activeElement===selected());
+ if(target==='.manage-feeds')host.querySelector('.back-settings').click();
+ assert.deepEqual(settingsLabels(host).slice(5),['Phones','Advanced','Power']);
  hub.dispose();
 });
+for(const [target,labels] of [['.power-menu',['Cancel','Restart','Power off']],['.quit-app',['Cancel','Quit']]]){
+ test('late Phones does not lose the return target of '+target,async()=>{
+  let connect;
+  const ready=new Promise(resolve=>{connect=resolve;});
+  const {host,hub,action}=mountedHub(games,[],{power:target==='.power-menu',quit:target==='.quit-app'},{},{CubbyLink:{ready}});
+  await settle();hub.show('options');passGate(host);
+  host.querySelector(target).click();
+  const dialog=host.querySelector('.quit-confirm');
+  assert.deepEqual(dialog.querySelectorAll('.setting-label').map(label=>label.textContent),labels);
+  if(target==='.power-menu')dialog.querySelector('.power-off').click();
+  connect({});await settle();action('back');
+  assert.ok(host.querySelector('.manage-link'));
+  assert.ok(host.ownerDocument.activeElement===host.querySelector(target));
+  hub.dispose();
+ });
+}
 test('settings omit unsupported advanced actions without displacing everyday defaults',async()=>{
  const {host,hub}=mountedHub(games);await settle();hub.show('options');passGate(host);
  assert.deepEqual(settingsLabels(host),['Game saves']);
  assert.equal(host.ownerDocument.activeElement,host.querySelector('.manage-saves'));hub.dispose();
  const device=mountedHub(games,[],{},{settings:deviceSettings()});await settle();device.hub.show('options');passGate(device.host);
- assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones','Diagnostics']);
- assert.equal(device.host.ownerDocument.activeElement.getAttribute('aria-label'),'Wi-Fi settings');device.hub.dispose();
+ assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones','Advanced']);
+ assert.equal(device.host.ownerDocument.activeElement.getAttribute('aria-label'),'Wi-Fi settings');
+ device.host.querySelector('.advanced-settings').click();assert.deepEqual(settingsLabels(device.host),['Diagnostics','Back']);device.hub.dispose();
 });
 const picker=host=>host.querySelector('.player-picker');
 test('startup resumes the last player; the picture opens switching and Back keeps that player',async()=>{
@@ -1021,7 +1072,7 @@ function feedHub(extra={},windowOverrides={},fetchCatalog=null){
  const mounted=mountedHub(games,[],{}, {feedConfig:()=>manager.config(),setFeedConfig:config=>manager.setConfig(config),catalog:()=>manager.catalog(),feedStatus:()=>manager.status(),...extra},windowOverrides);
  return {...mounted,manager,saved:()=>saved,writes:()=>writes};
 }
-async function openFeedsPage(host,hub){hub.show('options');passGate(host);host.querySelector('.manage-feeds').click();await settle();return host.querySelector('.feed-management');}
+async function openFeedsPage(host,hub){hub.show('options');passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.manage-feeds').click();await settle();return host.querySelector('.feed-management');}
 function typeFeed(dialog,name,url){dialog.querySelector('.feed-name-input').value=name;dialog.querySelector('.feed-url-input').value=url;}
 const feedNames=dialog=>dialog.querySelectorAll('.feed-card').map(card=>card.querySelector('.feed-title').textContent);
 const coversOf=card=>card.querySelector('.feed-covers').querySelectorAll('img');

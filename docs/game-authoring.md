@@ -343,8 +343,8 @@ game feed and the player's adult adds it once on the device.
 4. Give the user the feed URL.
 5. Add it for a player. From a paired phone: open Cubby's grown-ups app, choose the
    Cubby, **Add a game feed**, pick the player and paste the URL. Or on the
-   Cubby: select the player, open the gear, pass the adult check, open **Game
-   feeds**, press **+**, give the feed a name and type the URL. The game appears in
+   Cubby: select the player, open the gear, pass the adult check, open **Advanced →
+   Game feeds**, press **+**, give the feed a name and type the URL. The game appears in
    that player's Store; install it and play.
 
 ```json
