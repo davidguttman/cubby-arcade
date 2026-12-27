@@ -6,6 +6,10 @@ their name. A scan takes about ten seconds. Cubby supports classic Bluetooth
 stereo (A2DP) headphones that pair without a PIN. It doesn't set up microphones,
 phone calls, or LE Audio-only devices.
 
+On the launcher, a headphones icon appears beside Wi-Fi only while Cubby
+is using Bluetooth headphones for audio. It disappears when you switch to
+the speaker or the headphones disconnect, even if they’re still paired.
+
 - Use the volume buttons as usual. Cubby remembers a level for the speaker and
   for each headset. Start with the headphones off your ears and check the level.
 - Cubby retries the preferred headphones when they turn on, including after

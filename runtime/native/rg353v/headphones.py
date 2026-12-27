@@ -115,11 +115,19 @@ class Headphones:
         self._save(saved, self.preferred)
         self.error = None
 
+    def _set_active(self, address):
+        # The speaker may already be playing while BlueZ spends seconds
+        # reconnecting, disconnecting or forgetting the previous headset.
+        if self.active != address:
+            self.active = address
+            with self.lock:
+                self.status = self._snapshot()
+
     def _route(self):
         try:
-            self.active = self.audio.route(self.preferred)
+            self._set_active(self.audio.route(self.preferred))
         except OSError:
-            self.active = None
+            self._set_active(None)
             self.error = 'audio_failed'
             return
         if self.error == 'audio_failed' or (self.active and self.error == 'connect_failed'):
@@ -149,7 +157,7 @@ class Headphones:
             # Preserve the bond and last speaker level for a retry if there
             # is no local sink yet (e.g. PipeWire is restarting on wake).
             if self.preferred == address:
-                self.active = self.audio.route(None)
+                self._set_active(self.audio.route(None))
             self.radio.forget(address)
             saved = self.saved.copy()
             del saved[address]

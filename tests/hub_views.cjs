@@ -179,6 +179,40 @@ function devicePreviewClock(){
  function advance(ms){const until=now+ms;for(;;){const due=[...jobs].filter(([,job])=>job.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;const [id,job]=due;jobs.delete(id);now=job.at;job.fn();}now=until;}
  return {jobs,advance,window:{CubbyDeviceProfile:'rg353v',AbortController,fetch:()=>new Promise(()=>{}),setTimeout(fn,delay){const id=++next;jobs.set(id,{fn,delay,at:now+delay});return id;},clearTimeout(id){jobs.delete(id);}},run(){advance(280);}};
 }
+test('the HUD shows headphones next to Wi-Fi only for a confirmed live connection',async()=>{
+ for(const profile of ['rg353v','rg34xxsp']){
+  const clock=devicePreviewClock();let reading={connected:false},calls=0;
+  async function fetch(path){
+   if(path!=='/api/headphones/status')return {ok:false};
+   calls++;
+   if(reading instanceof Error)throw reading;
+   return {ok:true,json:async()=>reading};
+  }
+  const {host,hub}=mountedHub(games,[],{},{},{...clock.window,CubbyDeviceProfile:profile,fetch});
+  const headphones=host.querySelector('.headphones-indicator'),hud=host.querySelector('.hud');
+  assert.deepEqual(hud.children.map(el=>el.className),['headphones-indicator','wifi-indicator','battery-indicator']);
+  assert.equal(headphones.hidden,true);await settle();
+  assert.equal(calls,1);assert.equal(headphones.hidden,true);
+  async function poll(value){reading=value;clock.advance(5000);await settle();}
+  for(const value of [{connected:false},{connected:'true'},{},null,Error('offline')]){
+   await poll({connected:true});
+   assert.equal(headphones.hidden,false);
+   assert.equal(headphones.getAttribute('role'),'img');
+   assert.equal(headphones.getAttribute('aria-label'),'Bluetooth headphones connected');
+   assert.match(headphones.innerHTML,/<svg/);assert.doesNotMatch(headphones.innerHTML,/<button|tabindex|undefined/);
+   await poll(value);assert.equal(headphones.hidden,true);
+  }
+  const before=calls;hub.dispose();await poll({connected:true});assert.equal(calls,before);
+ }
+});
+test('non-device hosts neither display nor poll for headphones',async()=>{
+ const calls=[];
+ const {host,hub}=mountedHub(games,[],{},{},{fetch:async path=>{calls.push(path);return {ok:false};}});
+ await settle();
+ assert.equal(host.querySelector('.headphones-indicator').hidden,true);
+ assert.ok(!calls.includes('/api/headphones/status'));
+ hub.dispose();
+});
 test('selection reuses preview shell and poster without stale targets',async()=>{
  const {host,hub}=mountedHub(games,[],{uninstall:true});await settle();
  const stage=host.querySelector('.stage'),close=host.querySelector('.detail-close'),poster=host.querySelector('.preview-media'),actions=host.querySelector('.detail-actions');
