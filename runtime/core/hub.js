@@ -410,7 +410,8 @@ function mount(host){
  saveDialog.addEventListener('cancel',e=>{e.preventDefault();if(saveBusy)return;saveBack();});
  // Phones: a grown-up pairs a phone by scanning a code. Who is paired, and everything
  // sent between them, is decided in link.js; this is only its settings page.
- const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label','Phones');
+ const phoneLabel='Manage from your phone';
+ const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label',phoneLabel);
  let link=null,linkWatch=null,linkBusy=false;
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
@@ -468,11 +469,12 @@ function mount(host){
   });
   phoneWork=job.catch(()=>{});return job;
  }
- function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;tabs.options.focus();}
+ function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;options.querySelector('.manage-link')?.focus();}
  function linkBack(){if(linkBusy)return;if(linkDialog.querySelector('.cancel-reset,.link-code'))renderPhones();else closeLink();}
  function renderPhones(message=''){
-  linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1','Phones');
-  saveText(linkDialog,'p','Pair a grown-up’s phone to manage games that have a phone side.');
+  linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneLabel);
+  const actionsText=platform.updateNow?'Add games and update this Cubby.':platform.install?'Add games and rename this Cubby.':'Open controls for supported games.';
+  saveText(linkDialog,'p',actionsText+' No app to install.');
   const feedback=saveText(linkDialog,'p',message,'save-feedback');feedback.setAttribute('role','status');
   const phones=link.pairings().filter(phone=>phone.confirmed),rows=element(linkDialog,'div','save-rows');
   for(const phone of phones){const b=saveButton(rows,(phone.name||'Phone')+(phone.connected?' · connected':''),()=>confirmPhoneRemoval(phone),'choose-save');b.setAttribute('aria-label','Remove '+(phone.name||'Phone'));}
@@ -485,7 +487,7 @@ function mount(host){
   try{address=link.pairingAddress(await link.beginPairing());}catch{linkBusy=false;renderPhones('A code could not be made. Try again.');return;}
   linkBusy=false;if(disposed||!linkDialog.open)return;
   linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1','Add a phone');
-  saveText(linkDialog,'p','Point the phone’s camera at this code and open the link.');
+  saveText(linkDialog,'p','Scan this code with your phone’s camera and open the link.');
   const code=element(linkDialog,'div','link-code');code.setAttribute('role','img');code.setAttribute('aria-label','Pairing code');
   const squares=win.CubbyQR.matrix(address),size=squares.length+8;let path='';
   squares.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)path+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';}));
@@ -495,7 +497,7 @@ function mount(host){
   linkWatch=link.onChange(()=>{if(linkDialog.open&&link.pairings().some(phone=>phone.confirmed&&!known.has(phone.id)))renderPhones('Phone paired.');});
  }
  function confirmPhoneRemoval(phone){
-  linkWatch?.();linkWatch=null;linkDialog.replaceChildren();saveText(linkDialog,'h1','Phones');saveText(linkDialog,'h2',phone.name||'Phone');
+  linkWatch?.();linkWatch=null;linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneLabel);saveText(linkDialog,'h2',phone.name||'Phone');
   saveText(linkDialog,'p','Remove this phone? It will stop reaching this Cubby until it is paired again.');
   const actions=element(linkDialog,'div','save-actions');
   const cancel=saveButton(actions,'Cancel',()=>renderPhones(),'cancel-reset');
@@ -1156,7 +1158,7 @@ function mount(host){
    if(feeds)tile('store','Game feeds',openFeeds,'manage-feeds');
    tile('back','Back',backToSettings,'back-settings');
   }else{
-   if(link)tile('phone','Phones',openPhones,'manage-link');
+   if(link)tile('phone',phoneLabel,openPhones,'manage-link');
    if(calibration||feeds||devicePages.some(page=>page.advanced))tile('options','Advanced',openAdvanced,'advanced-settings');
    if(platform.capabilities.power)tile('quit','Power',openPowerMenu,'power-menu');
    if(platform.capabilities.quit)tile('quit','Quit application',openQuit,'quit-app','Quit');

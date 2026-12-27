@@ -10,7 +10,7 @@
         "runtime/native/rg353v/hardware.py": "fe1c6712b9be210a3c2a48ebcc0dd2651a8611cc7c4aaeb5ab650ccba933668d",
         "rocknix/server.py": "44edd610cc218216059ec9324345bdeeda833a354e980032fafd88270f9cdcc5",
         "runtime/core/preferences.js": "798a64d7c741b93b00bd3a0e96a125d85066c8967498c3da08c649c586554e89",
-        "runtime/core/hub.js": "02d36bae1fd0ae82222bb64d612c48d264b139db18540ddbcdac6701092da769",
+        "runtime/core/hub.js": "561d95d3a2cd26133c00cb440aff082592aee296baea75105735ecaf5521d071",
         "rocknix/updates.py": "001b2988992ee3d050457312a205961583a1d338261c554b1d56fc8825422ab4",
         "rocknix/session.sh": "10b10a81afea78a6370d2c990433a8b839f0fd8e23edb58bb3011d3907b892b0",
         "runtime/native/rg353v/cog-wl/libcogplatform-wl.so": "4e2dfbd62e67889732ac7e4cc7447d922124bb1d5023446c41160e8dcee344f9"

@@ -244,8 +244,10 @@ class RouteTests(unittest.TestCase):
         self.assertLess(page.index(b'/runtime/core/qr.js'), page.index(b'/runtime/core/hub.js'))
         for name in ('link.js', 'qr.js'):
             self.assertEqual(self.request('GET', '/runtime/core/' + name), (200, (ROOT / 'runtime/core' / name).read_bytes()))
-        # Phones is the shared hub's own settings tile on every host, not a bridge entry.
-        self.assertIn(b"'Phones',openPhones,'manage-link'", self.request('GET', '/runtime/core/hub.js')[1])
+        # Phone management is the shared hub's own tile, not a bridge entry.
+        hub = self.request('GET', '/runtime/core/hub.js')[1]
+        self.assertIn(b"Manage from your phone", hub)
+        self.assertIn(b"openPhones,'manage-link'", hub)
 
 
 if __name__ == '__main__':

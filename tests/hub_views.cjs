@@ -866,7 +866,22 @@ for(const target of ['.manage-feeds','.advanced-settings','.power-menu','gear'])
  connect({});await settle();
  assert.ok(host.ownerDocument.activeElement===selected());
  if(target==='.manage-feeds')host.querySelector('.back-settings').click();
- assert.deepEqual(settingsLabels(host).slice(5),['Phones','Advanced','Power']);
+ assert.deepEqual(settingsLabels(host).slice(5),['Manage from your phone','Advanced','Power']);
+ hub.dispose();
+});
+for(const handheld of [true,false])test('phone management explains available actions before pairing and returns focus; handheld='+handheld,async()=>{
+ const link={pairings:()=>[],onChange:()=>()=>{}};
+ const {host,hub,action}=mountedHub(games,[],{},handheld?{updateNow:async()=>{}}:{},{CubbyLink:{ready:Promise.resolve(link)}});
+ await settle();hub.show('options');assert.equal(host.querySelector('.manage-link'),null);passGate(host);
+ const tile=host.querySelector('.manage-link'),dialog=host.querySelector('.phone-link');
+ tile.focus();action('confirm','gamepad');
+ assert.equal(dialog.getAttribute('aria-label'),'Manage from your phone');
+ assert.equal(dialog.children[0].textContent,dialog.getAttribute('aria-label'));
+ const explanation=dialog.children[1].textContent;
+ assert.match(explanation,/add games/i);
+ assert.equal(/update this Cubby/i.test(explanation),handheld);
+ assert.ok(host.ownerDocument.activeElement===dialog.querySelector('.add-phone'));
+ action('back','gamepad');assert.ok(host.ownerDocument.activeElement===tile);
  hub.dispose();
 });
 for(const [target,labels] of [['.power-menu',['Cancel','Restart','Power off']],['.quit-app',['Cancel','Quit']]]){

@@ -697,7 +697,10 @@ shopping bag, gear). The top row uses pictures only and is the only way between
 views: shoulders and Select never switch them. Library games are uninstalled
 from the Store, where they stay checked and dimmed but selectable.
 
-After the math question, **Settings** shows labeled buttons. **Advanced** groups
+After the math question, **Settings** shows labeled buttons. To add games or
+update a handheld from a phone, choose **Manage from your phone → Add a phone**.
+Scan the code with the phone’s camera and open the link. No app install is required.
+**Advanced** groups
 **Diagnostics** (handheld only), **Controller setup** and **Game feeds** where
 supported. B or **Back** returns to Settings. Leaving the gear tab locks it again.
 **Power** on the handheld and **Quit** on desktop require confirmation.

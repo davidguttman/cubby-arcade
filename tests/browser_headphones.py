@@ -59,7 +59,8 @@ def exercise(page, origin, width, captures, audio):
         page.get_by_role('button', name=digit, exact=True).click()
     page.locator('.gate-submit').click()
     tile = page.get_by_role('button', name='Bluetooth headphones')
-    page.get_by_role('button', name='Phones', exact=True).wait_for()
+    phone = page.get_by_role('button', name='Manage from your phone', exact=True)
+    phone.wait_for()
     tiles = page.locator('.settings-tile')
 
     def check_menu(name, labels):
@@ -69,7 +70,7 @@ def exercise(page, origin, width, captures, audio):
         assert tiles.evaluate_all(f'ts=>ts.every({fits})')
         capture(name)
 
-    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Phones', 'Advanced', 'Power'])
+    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Manage from your phone', 'Advanced', 'Power'])
     positions_xy = tiles.evaluate_all('ts=>ts.map(t=>[t.offsetLeft,t.offsetTop])')
     columns, rows = (sorted(set(axis)) for axis in zip(*positions_xy))
     assert len(columns) == 4 and len(rows) == 2, positions_xy
@@ -78,6 +79,17 @@ def exercise(page, origin, width, captures, audio):
     button(13)  # Down from Wi-Fi to headphones.
     assert tile.evaluate('b=>b===document.activeElement')
     button(15)
+    assert phone.evaluate('b=>b===document.activeElement')
+    button(0)
+    page.get_by_role('button', name='Add a phone').wait_for()
+    capture('phone')
+    button(0)
+    page.get_by_role('img', name='Pairing code').wait_for()
+    assert page.locator('.phone-link').evaluate('d=>d.scrollHeight<=d.clientHeight && d.scrollWidth<=d.clientWidth')
+    button(1)
+    page.locator('.add-phone:focus').wait_for()
+    button(1)
+    assert phone.evaluate('b=>b===document.activeElement')
     button(15)
     advanced = page.get_by_role('button', name='Advanced', exact=True)
     assert advanced.evaluate('b=>b===document.activeElement')
@@ -177,6 +189,7 @@ def main():
         stack.callback(host.headphones.stop)
         app = server.State(ROOT, state, network.HostClient(str(state/'socket')))
         app.fetch_feed = lambda url: []  # no remote catalogs
+        app.link.set_rooms = lambda me, rooms, relay: {}  # no real pairing relay
         web = stack.enter_context(server.make_server(app, 0))
         for listener in (host, web):
             threading.Thread(target=listener.serve_forever, daemon=True).start()
