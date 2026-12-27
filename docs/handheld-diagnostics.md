@@ -68,13 +68,15 @@ allowlisted events, never read a report. Retries repeat the same sealed reply.
 The reader validates the snapshot and acknowledges its random receipt before
 the page reports success. A lost final confirmation is indicated to support.
 
-Versions 0.76 and 0.77 use the legacy memory-only receiver (diagnostics/receiver.py
-and diagnostics/Dockerfile). Existing opt-ins migrate locally: history is
-preserved and the old reusable credential is removed. After a successful
-rewrite, older releases see no consent on rollback. Updating cannot recall
-earlier uploads; legacy snapshots expire within 24 hours of the last upload.
-Do not remove the legacy service as part of a preview. Retire it separately
-when cutting over old clients. The new flow never calls or falls back to it.
+**Upgrade from 0.76 or 0.77:** choose Settings → Updates on each unit.
+Opted-in units on those versions still try to send reports to the old
+receiver until updated or switched off. That service retires when the
+0.78.0 update is available. Do not reuse its hostname for another service.
+Old support codes do not work with the live reader.
+
+Existing opt-ins migrate locally: history is preserved and the old reusable
+credential is removed. After a successful rewrite, older releases see no
+consent on rollback. 0.78.0 never calls or falls back to the old receiver.
 
 Run the protocol and device checks with:
 
