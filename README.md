@@ -1025,4 +1025,4 @@ For a packaged `--uninstall-smoke` run, set
 `uv run python tests/sample_game.py /tmp/sample-game.game.zip`. The desktop
 distribution does not contain that game archive.
 
-[Opt-in handheld diagnostics](docs/handheld-diagnostics.md) keep logs on each unit. Open Advanced → Diagnostics to share one report with a temporary code.
+[Opt-in handheld diagnostics](docs/handheld-diagnostics.md) keep logs on each unit. Open Advanced → Diagnostics to share one report with support using three temporary words.

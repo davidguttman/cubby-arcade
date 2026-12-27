@@ -3,22 +3,26 @@
 # requires-python = ">=3.11"
 # dependencies = ["cryptography>=44"]
 # ///
-"""Read one live report with a private prompt. No account, pairing or stored key."""
+"""Read one live report with a support signing key and a private three-word prompt."""
+import argparse
 import base64
 import datetime
 import getpass
 from http.client import HTTPException
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 from time import monotonic
 import urllib.request
 import warnings
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives import hashes
+from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -30,25 +34,74 @@ from runtime.native.rg353v.diagnostic_schema import valid_snapshot
 RELAY = 'https://bouncebyte.dev'
 
 
+def encode(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii')
+
+
+def derive(secret, label, size):
+    return HKDF(algorithm=hashes.SHA256(), length=size, salt=b'', info=label).derive(secret)
+
+
+def require_signer(key):
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise ValueError('Expected a P-256 support signing key.')
+    return key
+
+
+def load_signing_key(path):
+    try:
+        with path.open('rb') as stream:
+            mode = os.fstat(stream.fileno()).st_mode
+            if not stat.S_ISREG(mode) or mode & 0o077:
+                raise ValueError('Use a private signing key file (mode 0600).')
+            data = stream.read()
+    except OSError:
+        raise ValueError('Cannot read the support signing key.') from None
+    try:
+        key = serialization.load_pem_private_key(data, password=None)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        raise ValueError('Expected a PEM support signing key.') from None
+    return require_signer(key)
+
+
 class Channel:
-    """Match runtime/core/link.js createCrypto, with a diagnostics-only secret."""
+    """The words locate a room. Only a fresh key exchange protects the report."""
 
-    def __init__(self, code):
-        code = re.sub(r'[\s-]', '', code)
-        if not re.fullmatch(r'[A-Za-z2-7]{20}', code):
-            raise ValueError('Expected five groups of four letters or digits.')
+    def __init__(self, code, signing_key):
+        words = re.split(r'[\s,-]+', code.strip().removesuffix('.').strip())
+        if (len(words) != 3 or not all(re.fullmatch('[A-Za-z]{3,7}', word) for word in words)
+                or len({word.lower() for word in words}) != 3):
+            raise ValueError('Expected three different words from the Diagnostics screen.')
+        context = b'cubby-diagnostics-v2:' + ' '.join(words).lower().encode('ascii')
+        self.room = derive(context, b'cubby-link room v1', 16).hex()
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        public = self.key.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        self.signed = context + b':' + public
+        signature = require_signer(signing_key).sign(self.signed, ec.ECDSA(hashes.SHA256()))
+        # WebCrypto takes the two fixed-width integers, not a DER signature.
+        r, s = utils.decode_dss_signature(signature)
+        self.hello = 'R.' + encode(public) + '.' + encode(r.to_bytes(32) + s.to_bytes(32))
+        self.cipher = None
 
-        def derive(label, size):
-            return HKDF(algorithm=hashes.SHA256(), length=size, salt=b'', info=label).derive(
-                b'cubby-diagnostics-v1:' + code.upper().encode('ascii'))
-
-        self.room = derive(b'cubby-link room v1', 16).hex()
-        self.cipher = AESGCM(derive(b'cubby-link signal v1', 32))
+    def accept(self, data):
+        if self.cipher is not None or not re.fullmatch(r'D\.[A-Za-z0-9_-]{87}', data):
+            return False
+        device = base64.urlsafe_b64decode(data[2:] + '=')
+        if encode(device) != data[2:]:
+            return False
+        try:
+            peer = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), device)
+            shared = self.key.exchange(ec.ECDH(), peer)
+        except ValueError:
+            return False
+        self.cipher = AESGCM(derive(self.signed + device + shared, b'cubby-link signal v1', 32))
+        return True
 
     def seal(self, message):
         iv = secrets.token_bytes(12)
         sealed = self.cipher.encrypt(iv, json.dumps(message, separators=(',', ':')).encode(), None)
-        return base64.urlsafe_b64encode(iv + sealed).rstrip(b'=').decode('ascii')
+        return encode(iv + sealed)
 
     def open(self, data):
         try:
@@ -58,9 +111,9 @@ class Channel:
             return None
 
 
-def receive(code, timeout=60, *, link=None):
+def receive(code, timeout=60, *, signing_key, link=None):
     """Return (validated snapshot, receipt confirmed). Never queue work after the session."""
-    channel = Channel(code)
+    channel = Channel(code, signing_key)
     me, request = secrets.token_hex(8), secrets.token_hex(8)
     outgoing = {'type': 'get', 'id': request}
     deadline = monotonic() + timeout
@@ -79,7 +132,8 @@ def receive(code, timeout=60, *, link=None):
                 delay = 3
                 sent = True
                 try:
-                    transport.send(channel.room, channel.seal(outgoing))
+                    packet = channel.hello if channel.cipher is None else channel.seal(outgoing)
+                    transport.send(channel.room, packet)
                 except Refused as error:
                     delay = max(delay, error.retry)
                 except (OSError, HTTPException):
@@ -92,7 +146,11 @@ def receive(code, timeout=60, *, link=None):
                 if event['type'] in ('open', 'close'):
                     connected = event['type'] == 'open'
                     continue
-                if not sent or event['type'] != 'message':
+                if not sent or event['type'] != 'message' or not isinstance(event.get('data'), str):
+                    continue
+                if channel.cipher is None:
+                    if channel.accept(event['data']):
+                        sent, next_send = False, 0
                     continue
                 message = channel.open(event['data'])
                 if not isinstance(message, dict) or message.get('id') != request:
@@ -117,12 +175,16 @@ def receive(code, timeout=60, *, link=None):
     return report, False
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--signing-key', type=Path, required=True, help='Private support key file (P-256 PEM)')
+    args = parser.parse_args(argv)
     try:
+        signing_key = load_signing_key(args.signing_key)
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
             code = getpass.getpass('One-time support code: ')
-        report, confirmed = receive(code)
+        report, confirmed = receive(code, signing_key=signing_key)
     except (EOFError, getpass.GetPassWarning):
         raise SystemExit('Enter the code at a private terminal prompt.') from None
     except (ValueError, TimeoutError) as error:

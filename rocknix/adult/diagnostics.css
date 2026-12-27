@@ -3,7 +3,7 @@
 #status::before{display:none}
 .details{min-height:148px;display:grid;align-items:center}
 .details p+p{margin-top:12px}
-#code{display:block;font:700 min(6vw,28px) monospace;white-space:nowrap;margin-bottom:14px;color:#ffd770}
+#code{font-size:min(6vw,30px);font-weight:700;word-spacing:.25em;margin-bottom:14px;color:#ffd770}
 #code:empty{display:none}
 #expiry{font-variant-numeric:tabular-nums}
 #action{min-width:280px}

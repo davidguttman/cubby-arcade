@@ -2,14 +2,18 @@
  * This page owns the connection, not the handheld's always-on phone transport. */
 'use strict';
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory;
-  else root.openDiagnosticLink = factory;
+  // Only the public verification key ships. The support signer is separate from release signing.
+  const supportKey = 'BI-GU7sBHdx28xn4SXO8_1iRf38LvXsY9xWTnaK4BTQe1DhoKwMu1IbkIOEU04dUZ2coT87FkoUdHgc7XokU8xg';
+  if (typeof module === 'object' && module.exports)
+    module.exports = options => factory(options, require('./diagnostic-words.js'), options.supportKey || supportKey);
+  else root.openDiagnosticLink = options => factory(options, root.diagnosticWords, supportKey);
 })(globalThis, function openDiagnosticLink({api, crypto, fetch, snapshot, display,
-                                           clock = Date.now, visible = () => !document.hidden}) {
+                                           clock = () => performance.now(), visible = () => !document.hidden}, words, supportKey) {
   const box = api.createCrypto(crypto);
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const code = Array.from(box.random(20), byte => alphabet[byte & 31]).join('');
-  const key = btoa('cubby-diagnostics-v1:' + code);
+  const code = words(box.random);
+  const context = 'cubby-diagnostics-v2:' + code;
+  const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
   const deadline = clock() + 300000;
   const posts = new Set();
   let closed = false, received = false, sending = false, room, id, receipt, sealed, retryAt = 0;
@@ -54,8 +58,45 @@
   }
   const expiry = setTimeout(() => close('expired'), 300000);
 
+  // The words locate a session, not its encryption key. Only a signed reader
+  // can start an exchange, and even a repeat of its hello must prove possession
+  // of the ephemeral key with a fresh encrypted get before we read any logs.
+  let hello, offer, key, negotiating = false, offerAt = 0;
+  async function handshake(blob) {
+    if (id || negotiating || clock() < offerAt || (hello && hello !== blob)) return;
+    const parts = /^R\.([\w-]{87})\.([\w-]{86})$/.exec(blob);
+    if (!parts) return;
+    negotiating = true;
+    try {
+      if (!hello) {
+        const peer = decode(parts[1]);
+        const signed = new Uint8Array([...new TextEncoder().encode(context + ':'), ...peer]);
+        const subtle = crypto.subtle;
+        const signer = await subtle.importKey('raw', decode(supportKey), {name:'ECDSA', namedCurve:'P-256'}, false, ['verify']);
+        if (!await subtle.verify({name:'ECDSA', hash:'SHA-256'}, signer, decode(parts[2]), signed)) return;
+        const algorithm = {name:'ECDH', namedCurve:'P-256'};
+        const reader = await subtle.importKey('raw', peer, algorithm, false, []);
+        const pair = await subtle.generateKey(algorithm, false, ['deriveBits']);
+        const pub = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+        const shared = new Uint8Array(await subtle.deriveBits({name:'ECDH', public:reader}, pair.privateKey, 256));
+        if (!active()) return;
+        key = encode([...signed, ...pub, ...shared]);
+        hello = blob;
+        offer = 'D.' + encode(pub);
+      }
+      offerAt = clock() + 1500;
+      await line.send(room, offer);
+    } catch (error) {
+      if (!hello) throw error;
+      offerAt = clock() + Math.max(2000, (error?.retry || 0) * 1000);
+      show('retry');
+    } finally { negotiating = false; }
+  }
+
   async function message(blob) {
     if (!active() || received || !blob || blob.length > 512) return;
+    if (blob.startsWith('R.')) return handshake(blob);
+    if (!key) return;
     let request;
     try { request = await box.open(key, blob); } catch { return; }
     if (!active() || received || typeof request?.id !== 'string' || !/^[0-9a-f]{16}$/.test(request.id)) return;
@@ -101,7 +142,7 @@
     if (event.type === 'close') show('retry');
   });
   show('connecting');
-  box.room(key).then(name => {
+  box.room(btoa(context)).then(name => {
     room = name;
     if (active()) return line.setRooms(box.newId(), [room]);
   }).catch(() => close('failed'));

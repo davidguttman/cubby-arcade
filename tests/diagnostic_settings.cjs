@@ -24,13 +24,13 @@ async function page(...replies) {
     };
   }
   vm.runInNewContext(fs.readFileSync('rocknix/adult/diagnostics.js', 'utf8'), {
-    document, location: {replace(path) { went.push(path); }},
+    document, performance: {now: () => 12345}, location: {replace(path) { went.push(path); }},
     window: {
       CubbyUIReady() { ready++; }, fetch() {},
       addEventListener(event, handler) { if (event === 'pagehide') hide = handler; },
       openDiagnosticLink(options) {
         link = options;
-        options.display('ready', 'ABCD2345EFGH67IJKLMN', Date.now() + 300000);
+        options.display('ready', 'apple river moon', 12345 + 300000);
         return () => { closed++; };
       }
     },
@@ -70,10 +70,11 @@ test('holding A on entry cannot opt in; only an explicit press on the toggle sen
   await p.pad(Error('input')); await p.pad(0); await p.pad();
   assert.equal(p.calls.length, 2);
   assert.deepEqual(p.calls[1][3], {action: 'enable'});
-  assert.equal(p.code.textContent, 'ABCD 2345 EFGH 67IJ KLMN');
+  assert.equal(p.code.textContent, 'apple river moon');
+  assert.match(p.instruction.textContent, /three words privately/i);
   assert.equal(p.counting(), true);
   assert.match(p.status.textContent, /one-time/i);
-  assert.match(p.expiry.textContent, /expires/i);
+  assert.equal(p.expiry.textContent, 'Expires in 5:00 or when you leave');
   p.key('ArrowDown');
   assert.equal(p.focus(), p.action);
   await p.pad(0);
@@ -113,6 +114,7 @@ test('hide closes the session, return reads consent again, and only a request re
   assert.equal(p.calls.at(-1)[3].action, 'snapshot');
   p.link().display('sent');
   assert.match(p.status.textContent, /received/i);
+  assert.equal(p.instruction.textContent, '');
   assert.equal(p.counting(), false);
   assert.equal(p.code.textContent, '');
   p.key('Escape');
@@ -132,6 +134,15 @@ test('on status or consent failure, retry only reads the state and never display
   assert.match(p.status.textContent, /one-time/i);
   p.key('Escape');
   assert.deepEqual(p.went, ['/#options']);
+});
+
+test('expiry clears the words and explains how to get another code', async () => {
+  const p = await page(on);
+  p.link().display('expired');
+  assert.equal(p.code.textContent, '');
+  assert.equal(p.expiry.textContent, '');
+  assert.equal(p.counting(), false);
+  assert.match(p.instruction.textContent, /reopen diagnostics/i);
 });
 
 test('failure to share keeps the off switch accessible', async () => {

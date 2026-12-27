@@ -9,21 +9,22 @@ the background, even with Wi-Fi on.
 
 1. After a problem, open Diagnostics and leave that screen visible on Wi-Fi.
    If the handheld froze, restart it first. The saved history survives a reboot.
-2. Give the five groups of four characters privately to support. Anyone with
-   this one-time code can request one report while the page is open.
+2. Tell support the three words on screen in order, privately. For example:
+   **apple river moon**. No need to spell them or read out punctuation.
 3. Wait for **Report received**. B, leaving the page, five minutes or
    confirmed receipt ends the session. A transfer already sent cannot be
-   recalled. If the reader times out, reopen Diagnostics for a new code.
+   recalled. If the reader times out, reopen Diagnostics for new words.
 
-Support runs this in the repository root (the dependency is for the reader
-only, not the handheld):
+Support runs the reader from the repository root with its dedicated signing
+key (P-256 PEM, mode 0600, outside the checkout):
 
-    uv run --script diagnostics/read.py
+    uv run --script diagnostics/read.py --signing-key /private/path/to/reader.pem
 
-Enter the code at the hidden prompt, never in a URL or command argument.
-The reader prints the model, version and UTC timeline with free memory in
-MiB when available. It writes no report file. Treat terminal output as
-private. No phone pairing, account or dedicated server is needed.
+Enter the words at the hidden prompt, never in a URL or command argument.
+Capitalization, repeated spaces, commas and hyphens are fine. The reader
+prints the model, version and UTC timeline with free memory in MiB when
+available. It writes no report file. Treat terminal output as private.
+No phone pairing, account or dedicated server is needed.
 
 ## What's recorded
 
@@ -44,11 +45,22 @@ private. No phone pairing, account or dedicated server is needed.
 ## Transport and compatibility
 
 Only the visible adult page with logging enabled listens on BounceByte.
-It generates a fresh random 100-bit code in memory. As in Cubby Link, separate
-HKDF labels derive a room and AES-GCM key. The secret has its own diagnostics
-prefix. No use of phone pairings, saved rooms, retry queues or local storage.
-The relay sees addresses, timing, a derived room name and encrypted message
-sizes, not codes or reports. It only forwards to current listeners.
+The page picks three distinct words from a list of 1,024. They find a room;
+they are **not** the key protecting the report. Treat the room as public.
+A reader signs its fresh P-256 ECDH public key and the session phrase with
+a dedicated ECDSA key. The page verifies the signature against the public
+key pinned in diagnostic-link.js and returns its own fresh public key.
+Cubby Link's HKDF and AES-GCM protect the request, report and receipts
+using the shared ECDH secret and session context. A repeated signed hello
+alone cannot fetch a report. No use of phone pairings or saved rooms.
+
+The relay sees timing, addresses, a derived room name, the public handshake
+and encrypted message sizes. It only forwards to current listeners.
+The device authenticates support, not the reverse: this is not a hardware
+identity or attestation. Never reuse a release or management key for support.
+To rotate the reader key, distribute an updated verification key via the
+signed handheld update; keep the matching signer available to support for
+each supported release. Only the public verification key goes in the app.
 
 The first authenticated request fixes a request ID and takes one schema-checked
 snapshot through the adult page's session. The game probe can only submit
@@ -71,5 +83,6 @@ Run the protocol and device checks with:
     uv run --script tests/browser_diagnostics.py
 
 With Playwright WebKit and Chromium installed, add --live to the last command
-to transfer a synthetic report through the real relay. Without it, the test
+to transfer a synthetic report through the real relay using a disposable
+test signer and matching test verification key. Without it, the test
 blocks relay access and checks the offline flow.

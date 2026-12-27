@@ -170,6 +170,8 @@ class Routes(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(self.state.diagnostic_token.encode(), html)
         self.assertIn("connect-src 'self' https://bouncebyte.dev", self.headers['Content-Security-Policy'])
+        self.assertIn(b'/adult/diagnostic-words.js', html)
+        self.assertEqual(self.request('/adult/diagnostic-words.js')[0], 200)
         self.assertEqual(self.request('/adult/diagnostic-link.js')[0], 200)
         self.assertEqual(self.request(path, {'action': 'snapshot'})[0], 400)
         self.assertEqual(self.request(path, start, token=self.state.adult_token)[0], 403)
@@ -220,7 +222,7 @@ class Routes(unittest.TestCase):
             files = dict(entries(ROOT))
             for name in ['diagnostic_schema.py', 'diagnostics.py']:
                 self.assertIn('runtime/native/rg353v/' + name, files)
-            for name in ['diagnostic-link.js', 'diagnostic-probe.js', 'diagnostics.html', 'diagnostics.js', 'diagnostics.css']:
+            for name in ['diagnostic-words.js', 'diagnostic-link.js', 'diagnostic-probe.js', 'diagnostics.html', 'diagnostics.js', 'diagnostics.css']:
                 self.assertIn('rocknix/adult/' + name, files)
             self.assertNotIn('diagnostics/receiver.py', files)
             self.assertNotIn('diagnostics/read.py', files)

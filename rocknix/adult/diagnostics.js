@@ -14,14 +14,14 @@
   function display(status, code, deadline) {
     clearInterval(countdown);
     $('status').textContent = messages[status];
-    $('code').textContent = code ? code.match(/.{4}/g).join(' ') : '';
+    $('code').textContent = code || '';
     $('instruction').textContent = code
-      ? 'Give this code privately to support. Keep this screen open.'
-      : 'Reopen Diagnostics for a new code.';
+      ? 'Share these three words privately with support. Keep this screen open.'
+      : status === 'sent' ? '' : 'Reopen Diagnostics for a new code.';
     $('expiry').textContent = '';
     if (code) {
       const update = () => {
-        const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
         $('expiry').textContent = 'Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' or when you leave';
       };
       update();
@@ -34,7 +34,7 @@
     close?.();
     close = null;
     clearInterval(countdown);
-    $('code').textContent = $('expiry').textContent = '';
+    $('code').textContent = $('instruction').textContent = $('expiry').textContent = '';
   }
 
   async function post(command) {

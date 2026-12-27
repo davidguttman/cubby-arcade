@@ -5,6 +5,7 @@
 # ///
 """Exercise the real adult page with disposable state. Only --live contacts BounceByte."""
 import argparse
+import base64
 import re
 from contextlib import ExitStack
 from pathlib import Path
@@ -13,6 +14,8 @@ import tempfile
 import threading
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +42,21 @@ def exercise(browser, state, origin, width, args):
 
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('request', monitor)
-    if not args.live:
+    if args.live:
+        # Only this disposable test device trusts the test reader.
+        authority = ec.generate_private_key(ec.SECP256R1())
+        public = authority.public_key().public_bytes(serialization.Encoding.X962,
+                                                     serialization.PublicFormat.UncompressedPoint)
+        def test_pin(route):
+            response = route.fetch()
+            body, count = re.subn(rb"const supportKey = '[\w-]{87}'",
+                                  b"const supportKey = '" + base64.urlsafe_b64encode(public).rstrip(b'=') + b"'",
+                                  response.body())
+            assert count == 1
+            route.fulfill(response=response, body=body)
+
+        page.route(origin + '/adult/diagnostic-link.js', test_pin)
+    else:
         page.route('https://bouncebyte.dev/**', lambda route: route.abort())
 
     def capture(name):
@@ -50,7 +67,10 @@ def exercise(browser, state, origin, width, args):
 
     def code():
         page.locator('#code:not(:empty)').wait_for()
-        return page.locator('#code').inner_text()
+        phrase = page.locator('#code').inner_text()
+        assert re.fullmatch(r'[a-z]{3,7} [a-z]{3,7} [a-z]{3,7}', phrase)
+        assert len(set(phrase.split())) == 3
+        return phrase
 
     def enter():
         question = page.locator('.gate-question').inner_text()
@@ -74,7 +94,7 @@ def exercise(browser, state, origin, width, args):
     assert not posts and actions == ['status', 'enable']
     state.diagnostics.record('audio-stall')
     state.diagnostics.tick()
-    assert first.replace(' ', '') not in state.diagnostics.path.read_text()
+    assert first not in state.diagnostics.path.read_text()
     if args.live:
         page.get_by_text('One-time support code', exact=True).wait_for()
     else:
@@ -88,12 +108,12 @@ def exercise(browser, state, origin, width, args):
     assert not posts and actions == ['status', 'enable', 'status']
     if args.live:
         page.get_by_text('One-time support code', exact=True).wait_for()
-        report, confirmed = receive(second, timeout=26)
+        report, confirmed = receive(second.upper().replace(' ', '-'), timeout=26, signing_key=authority)
         page.get_by_text('Report received', exact=True).wait_for()
         assert confirmed and report == state.diagnostics.snapshot()
         assert any(row[1] == 'audio-stall' for row in report['events'])
         assert actions.count('snapshot') == 1
-        assert len(posts) >= 2 and all('audio-stall' not in item and second.replace(' ', '') not in item for item in posts)
+        assert len(posts) >= 3 and all('audio-stall' not in item and second not in item for item in posts)
         assert not page.locator('#code').text_content()
         capture('received')
     page.locator('#action').click()
@@ -102,7 +122,7 @@ def exercise(browser, state, origin, width, args):
     assert not page.locator('#code').text_content()
     assert not errors and not unexpected, (errors, unexpected)
     context.close()
-    print(browser.browser_type.name, width, 'online' if args.live else 'offline', actions, len(posts), 'encrypted posts', flush=True)
+    print(browser.browser_type.name, width, 'online' if args.live else 'offline', actions, len(posts), 'relay posts', flush=True)
 
 
 def main():

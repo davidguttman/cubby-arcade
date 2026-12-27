@@ -661,7 +661,8 @@ class Handler(assets.Handler):
             return result
         if path in {'/adult/network.js', '/adult/network.css', '/adult/updates.js', '/adult/ready.js',
                     '/adult/headphones.js', '/adult/headphones.css',
-                    '/adult/diagnostic-link.js', '/adult/diagnostics.js', '/adult/diagnostics.css'}:
+                    '/adult/diagnostic-words.js', '/adult/diagnostic-link.js',
+                    '/adult/diagnostics.js', '/adult/diagnostics.css'}:
             return str(self.state.app / 'rocknix/adult' / path.rsplit('/', 1)[1])
         if path.startswith('/games/'):
             target, _ = self.game_asset(self.state.games, raw)
