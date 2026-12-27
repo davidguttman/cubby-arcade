@@ -8,9 +8,11 @@ polling at once. Standard library only.
 import hashlib
 import http.server
 import json
+import queue
 import re
 import threading
 import time
+import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
 ROOM = re.compile(r'^/v1/rooms/([0-9a-f]{32})/messages$')
@@ -101,12 +103,44 @@ def caller(headers):
     return 'desktop' if origin else 'other'
 
 
+class Counter:
+    """Adds one to Cubby's own daily counts (marketing.david.app) for a kind of device.
+
+    Only the kind is sent, never the device. It has its own thread, so a slow or missing
+    count never holds up a phone or a Cubby; a count that fails is logged and dropped."""
+
+    def __init__(self, url, origin='https://cubbyarcade.com', opener=urllib.request.urlopen):
+        self.url, self.origin, self.opener = url, origin, opener
+        self.waiting = queue.Queue(1000)
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def add(self, kind):
+        try:
+            self.waiting.put_nowait(kind)
+        except queue.Full:
+            pass
+
+    def run(self):
+        while True:
+            kind = self.waiting.get()
+            body = {'event': 'old_relay_device', 'path': '/', 'campaign': '', 'referrer': '', 'details': {'kind': kind}}
+            request = urllib.request.Request(self.url, method='POST', data=json.dumps(body).encode(), headers={
+                'Content-Type': 'application/json', 'Origin': self.origin, 'User-Agent': 'cubby-link-relay'})
+            try:
+                with self.opener(request, timeout=10) as reply:
+                    reply.read()
+            except Exception as error:  # noqa: BLE001 -- counting must never stop
+                print(f'link-usage count failed kind={kind} error={type(error).__name__} status={getattr(error, "code", "")}', flush=True)
+            self.waiting.task_done()
+
+
 class Usage:
     """Says who still needs this relay, so it can be retired: one log line for each device
     the first time it is heard each UTC day, and again after a restart. A device is a short
     hash of its random id. No addresses, room names or messages are logged."""
 
-    def __init__(self, write=None, today=None):
+    def __init__(self, write=None, today=None, count=None):
+        self.count = count or (lambda kind: None)
         self.write = write or (lambda line: print(line, flush=True))
         self.today = today or (lambda: time.strftime('%Y-%m-%d', time.gmtime()))
         self.lock, self.day, self.seen = threading.Lock(), None, set()
@@ -121,6 +155,7 @@ class Usage:
                 return
             self.seen.add((kind, device))
         self.write(f'link-usage day={day} kind={kind} device={device}')
+        self.count(kind)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -196,4 +231,7 @@ def make_server(host='127.0.0.1', port=8790, rooms=None, usage=None):
 
 if __name__ == '__main__':
     import os
-    make_server(os.environ.get('HOST', '0.0.0.0'), int(os.environ.get('PORT', '8790'))).serve_forever()
+    # Render sets RENDER; a relay run anywhere else counts nothing unless told where.
+    counts = os.environ.get('USAGE_URL', 'https://list.cubbyarcade.com/events' if os.environ.get('RENDER') else '')
+    make_server(os.environ.get('HOST', '0.0.0.0'), int(os.environ.get('PORT', '8790')),
+                usage=Usage(count=Counter(counts).add if counts else None)).serve_forever()

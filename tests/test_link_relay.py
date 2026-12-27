@@ -99,6 +99,27 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(len(lines), 4)
         self.assertEqual(lines[3].split()[2:], lines[0].split()[2:])
 
+    def test_a_count_sends_only_the_kind_and_a_failure_does_not_stop_the_next(self):
+        import contextlib
+        import io
+        import json
+        sent = []
+
+        def opener(request, timeout):
+            sent.append((request.get_header('Origin'), json.loads(request.data)))
+            if len(sent) == 1:
+                raise OSError('down')
+            return io.BytesIO(b'')
+        counter = link_relay.Counter('https://counts.example/events', opener=opener)
+        usage = link_relay.Usage(lambda line: None, lambda: '2027-01-01', counter.add)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            for kind, member in (('handheld', A), ('handheld', A), ('phone', B)):
+                usage.note(kind, member)
+            counter.waiting.join()
+        self.assertIn('count failed kind=handheld error=OSError', out.getvalue())
+        self.assertEqual(sent, [('https://cubbyarcade.com', {'event': 'old_relay_device', 'path': '/', 'campaign': '', 'referrer': '',
+                                                             'details': {'kind': kind}}) for kind in ('handheld', 'phone')])
+
 
 if __name__ == '__main__':
     unittest.main()
