@@ -27,11 +27,18 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 .battery-fill{fill:currentColor;stroke:none}
 .battery-indicator[data-low=true]{color:#ff8f7f}
 .hub .battery-indicator .battery-bolt{fill:#ffd770;stroke:#291e40;stroke-width:1.5}
-.wifi-indicator{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:34px;color:#86ecc4}
-.wifi-indicator[hidden]{display:none}
-.hub .wifi-indicator svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.headphones-indicator,.wifi-indicator{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:34px;color:#86ecc4}
+.headphones-indicator[hidden],.wifi-indicator[hidden]{display:none}
+.hub .headphones-indicator svg,.hub .wifi-indicator svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .wifi-indicator[data-connected=false]{color:#a39bb0}
 .hub .wifi-indicator .wifi-slash-gap{stroke:#291e40;stroke-width:4.8}
+/* Keep the tabs still on narrow device previews, leaving room for the player and navigation. */
+@media(max-width:600px){.device-status{width:122px}}
+@media(max-width:420px){
+ .device-status{width:clamp(64px,100vw - 296px,106px);gap:4px}
+ .device-status :is(.headphones-indicator,.wifi-indicator){width:26%}
+ .device-status .battery-indicator{width:35%}
+}
 /* Device settings: picture tiles that open the worded adult pages. */
 .settings-tiles{display:flex;gap:24px}
 .hub .settings-tile{width:150px;height:130px;border-radius:30px;background:rgba(255,255,255,.1);box-shadow:0 6px 0 rgba(0,0,0,.28),inset 0 2px 0 rgba(255,255,255,.08)}
@@ -162,8 +169,10 @@ body.hub{display:block;touch-action:manipulation;color:#fff4e6;font-family:syste
 @media (max-height:520px){.hub .player-button{height:50px;min-width:50px;min-height:50px;padding:4px}.player-disc{width:42px;height:42px}.player-label{font-size:17px;padding-right:14px}.hub .avatar-choice svg{width:52px;height:52px}.player-rows{margin:10px 0}.player-face{width:44px;height:44px}}
 .player-management .save-feedback:empty{min-height:0;margin:0}
 @media (max-height:540px){.player-management p{margin:6px 0}.player-rows{gap:8px}.player-row{padding:6px 10px}.hub .player-management .player-row button{min-height:42px;padding:8px 14px}}
-/* A seventh settings tile: a short screen fits four smaller tiles a row, still two rows. */
+/* Smaller tiles on short screens. Nine fit best as three equal rows and columns. */
 @media (max-height:520px){.settings-tiles.many{gap:16px}.hub .settings-tiles.many .settings-tile{width:128px;height:116px;border-radius:26px}.hub .settings-tiles.many .settings-tile svg{width:56px;height:56px}}
+.settings-tiles.nine{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));max-width:100%;max-height:min(100%,90vw);gap:16px}
+.hub .settings-tiles.nine .settings-tile{max-width:100%;max-height:100%}
 
 /* Naming a player: a big field, and on the handheld Cubby's shared keyboard under it. */
 .name-entry{margin:10px 0 12px}

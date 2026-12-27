@@ -495,6 +495,34 @@ class NetworkHttpTests(unittest.TestCase):
         client.dispatch.assert_called_once_with(body)
         self.assertFalse(self.state.network_busy)
 
+    def test_headphone_indicator_only_reports_an_active_audio_route(self):
+        client = self.state.network = Mock()
+        address = '11:22:33:44:55:66'
+        status = {'devices': [{'name': 'Private', 'address': address, 'paired': True}],
+                  'preferred': address, 'active': None}
+        client.dispatch.return_value = {'headphones': status}
+        path = '/api/headphones/status'
+        self.assertEqual(self.request('GET', path, Host='evil.example')[0], 403)
+        client.dispatch.assert_not_called()
+        for active, connected in [(None, False), (address, True), (True, False), ('', False)]:
+            status['active'] = active
+            code, _, data = self.request('GET', path + '?action=scan', Referer=self.origin + '/',
+                                         **{'X-Cubby-Session': ''})
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(data), {'connected': connected})
+            client.dispatch.assert_called_once_with({'action': 'headphones', 'request': {'action': 'status'}})
+            client.dispatch.reset_mock()
+        self.assertNotEqual(self.request('POST', path, {'action': 'scan'})[0], 200)
+        client.dispatch.assert_not_called()
+
+    def test_headphone_indicator_hides_when_helper_unavailable(self):
+        client = self.state.network = Mock()
+        client.dispatch.side_effect = [network.NetworkError('unavailable'), {}, {'headphones': None}]
+        for _ in range(3):
+            self.assertEqual(json.loads(self.request('GET', '/api/headphones/status')[2]), {'connected': False})
+        self.state.network = None
+        self.assertEqual(json.loads(self.request('GET', '/api/headphones/status')[2]), {'connected': False})
+
     def test_network_reply_is_sent_only_after_the_busy_flag_clears(self):
         from rocknix.server import Handler
         seen = []

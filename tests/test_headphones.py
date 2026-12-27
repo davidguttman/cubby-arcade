@@ -97,6 +97,25 @@ class HeadphonesTest(unittest.TestCase):
         self.radio.connect.assert_not_called()
         self.assertEqual(self.do('connect', A)['active'], A)
 
+    def test_lost_route_is_visible_before_slow_bluetooth_operations_finish(self):
+        self.pair()
+        during = []
+
+        def read_during_radio_call(address):
+            during.append(self.manager.dispatch({'action': 'status'})['active'])
+
+        self.radio.connect.side_effect = read_during_radio_call
+        self.radio.disconnect.side_effect = read_during_radio_call
+        self.radio.forget.side_effect = read_during_radio_call
+        self.audio.route.side_effect = lambda _: None
+        self.manager.step()  # Lost the sink; retry while the headset is still preferred.
+        self.audio.route.side_effect = lambda preferred: preferred
+        self.manager.step()
+        self.do('speaker')
+        self.do('connect', A)
+        self.do('forget', A)
+        self.assertEqual(during, [None, None, None])
+
     def test_failed_connection_keeps_bond_and_retries_without_busy_loop(self):
         self.radio.connect.side_effect = OSError()
         self.audio.route.side_effect = lambda _: None
