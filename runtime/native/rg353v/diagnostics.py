@@ -1,5 +1,4 @@
-"""Opt-in handheld fault recorder. No stdout, text logs, hardware IDs or user input."""
-import base64
+"""Local-only handheld fault recorder. No network, text logs, hardware IDs or user input."""
 import json
 import os
 import re
@@ -10,24 +9,8 @@ from pathlib import Path
 
 from .diagnostic_schema import EVENTS, LIMIT, valid_snapshot
 
-ENDPOINT = 'https://cubby-diagnostics.spa.sh/v1/snapshot'
 PROBE = {e for e in EVENTS if e.startswith(('audio-', 'js-', 'trash-'))} | {'pulse', 'ui-delay', 'pad-read-error', 'pad-lost', 'pad-returned', 'pad-wait'}
 DAY = 86400
-
-
-def upload(key, snapshot):
-    # Never follow a redirect carrying the unit's private report or code.
-    from http.client import HTTPSConnection
-    from urllib.parse import urlsplit
-    url = urlsplit(ENDPOINT)
-    conn = HTTPSConnection(url.hostname, timeout=8)
-    try:
-        conn.request('POST', url.path, json.dumps(snapshot, separators=(',', ':')),
-                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
-        if conn.getresponse().status != 204:
-            raise OSError('Report not accepted')
-    finally:
-        conn.close()
 
 
 def memory():
@@ -41,35 +24,62 @@ def memory():
 
 
 class Diagnostics:
-    def __init__(self, data, model, version, *, send=upload, clock=time.time, background=True):
+    def __init__(self, data, model, version, *, clock=time.time, background=True):
         self.path = data / 'diagnostics.json'
-        self.send, self.clock, self.background = send, clock, background
+        self.clock, self.background = clock, background
         self.model, self.version = model or 'unknown', version
         self.lock = threading.RLock()
-        self.session = self.code = None
+        self.session = None
         self.area = 'boot'
         self.events = []
         self.last_pulse = None
         self.missing = False
         self.dirty = self.clear_failed = False
+        # An interrupted write can leave the old upload code in this file.
+        # It was never committed; never load it or let it block migration.
+        try:
+            self.path.with_suffix('.tmp').unlink(missing_ok=True)
+        except OSError:
+            pass
         try:
             with self.path.open('rb') as stream:
-                stored = json.loads(stream.read(8193))
-            code, events = stored['code'], stored['events']
-            if (not re.fullmatch('[A-Z2-7]{20}', code) or not valid_snapshot(self._snapshot(events))):
+                raw = stream.read(8193)
+            if len(raw) > 8192:
                 return
-        except (ValueError, KeyError, OSError, TypeError, RecursionError):
+            stored = json.loads(raw)
+            if not isinstance(stored, dict):
+                return
+            legacy = stored.keys() == {'code', 'events'}
+            if legacy:
+                if not re.fullmatch('[A-Z2-7]{20}', stored['code']):
+                    return
+            elif stored.keys() != {'enabled', 'events'} or stored['enabled'] is not True:
+                return
+            if not valid_snapshot(self._snapshot(stored['events'])):
+                return
+        except (ValueError, OSError, TypeError, RecursionError):
             return
-        self.events = events
-        self._start(code, 'startup')
+        self.events = stored['events']
+        # Replace the 0.76/0.77 credential before returning. Those releases
+        # require a code, so a rollback cannot restart automatic uploads.
+        self.dirty = legacy
+        self._start('startup')
+        self.tick()
 
     def _snapshot(self, rows):
         return {'version': self.version, 'model': self.model, 'events': rows}
 
-    def _start(self, code, event):
-        self.code, self.session = code, secrets.token_hex(24)
-        self.delivery, self.next_try, self.failures = 'pending', 0, 0
-        self.refresh_after = 0
+    def snapshot(self):
+        """A detached report for an adult's request, never a live view of the log."""
+        with self.lock:
+            if not self.session:
+                return None
+            self._expire(int(self.clock()))
+            report = self._snapshot([row.copy() for row in self.events])
+            return report if valid_snapshot(report) else None
+
+    def _start(self, event):
+        self.session = secrets.token_hex(24)
         self.stop = threading.Event()
         self.record(event)
         if self.background:
@@ -80,7 +90,7 @@ class Diagnostics:
         try:
             with open(temp, 'x') as f:
                 os.fchmod(f.fileno(), 0o600)
-                json.dump({'code': self.code, 'events': self.events}, f, separators=(',', ':'))
+                json.dump({'enabled': True, 'events': self.events}, f, separators=(',', ':'))
             temp.replace(self.path)
             self.dirty = False
         finally:
@@ -91,14 +101,12 @@ class Diagnostics:
             if enabled == bool(self.session) and not self.clear_failed:
                 return
             if enabled:
-                code = base64.b32encode(secrets.token_bytes(13)).decode()[:20]
-                self.code = code
                 self._save()  # Do not say yes or start a worker if consent cannot be saved.
                 self.clear_failed = False
-                self._start(code, 'enabled')
+                self._start('enabled')
             else:
                 self.stop.set()
-                self.code = self.session = self.last_pulse = None
+                self.session = self.last_pulse = None
                 self.events = []
                 self.missing = self.dirty = False
                 try:
@@ -111,7 +119,7 @@ class Diagnostics:
         with self.lock:
             if not self.session:
                 return {'enabled': False, 'clearFailed': True} if self.clear_failed else {'enabled': False}
-            return {'enabled': True, 'code': self.code, 'delivery': self.delivery}
+            return {'enabled': True}
 
     def page(self, area):
         with self.lock:
@@ -141,6 +149,11 @@ class Diagnostics:
         while not stop.wait(1):
             self.tick(stop)
 
+    def _expire(self, now):
+        rows = [e for e in self.events if now - DAY < e[0] <= now]
+        if len(rows) != len(self.events):
+            self.events, self.dirty = rows, True
+
     def tick(self, stop=None):
         with self.lock:
             if not self.session or (stop and stop.is_set()):
@@ -149,33 +162,9 @@ class Diagnostics:
             if self.last_pulse is not None and not self.missing and now - self.last_pulse >= 15:
                 self.missing = True
                 self.record('no-pulse')
-            rows = [e for e in self.events if now - DAY < e[0] <= now]
-            if len(rows) != len(self.events):
-                self.events, self.dirty = rows, True
+            self._expire(now)
             if self.dirty:
                 try:
                     self._save()
                 except OSError:
                     pass  # Fault recording must never take down the game.
-                if self.delivery == 'sent':
-                    self.delivery = 'pending'
-            # A quiet unit only refreshes after 30 minutes (the service is memory-only).
-            if not rows or now < self.next_try or (self.delivery == 'sent' and now < self.refresh_after):
-                return
-            snapshot = self._snapshot(rows)
-            if not valid_snapshot(snapshot):
-                return
-            code = self.code
-        # Keep gameplay, consent and page heartbeats independent of network latency.
-        try:
-            self.send(code, snapshot)
-            ok = True
-        except Exception:
-            ok = False
-        with self.lock:
-            if self.code != code:
-                return
-            self.failures = 0 if ok else min(6, self.failures + 1)
-            self.delivery = ('pending' if self.dirty else 'sent') if ok else 'retry'
-            self.refresh_after = now + 1800
-            self.next_try = now + (10 if ok else min(300, 5 * 2**self.failures))
