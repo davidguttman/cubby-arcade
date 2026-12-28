@@ -1139,9 +1139,9 @@ function mount(host){
   function tile(name,label,fn,cls='',caption){
    return labeledButton(tiles,name,label,fn,cls?'settings-tile '+cls:'settings-tile',caption);
   }
-  function deviceTiles(afterSaves){
+  function deviceTiles(afterFeeds){
    for(const entry of devicePages){
-    if(!!entry.advanced!==advanced||!!entry.afterSaves!==afterSaves)continue;
+    if(!!entry.advanced!==advanced||!!entry.afterFeeds!==afterFeeds)continue;
     const control=tile(entry.icon,entry.label,()=>openSetting(entry.href),'',entry.caption);
     if(entry.notice)control.dataset.notice='';
    }
@@ -1150,16 +1150,16 @@ function mount(host){
   deviceTiles(false);
   if(!advanced){
    if(profiles)tile('players','Players',openPlayers,'manage-players');
-   tile('trash','Game saves',openSaveManagement,'manage-saves');
+   if(feeds)tile('store','Game feeds',openFeeds,'manage-feeds');
   }
   deviceTiles(true);
   if(advanced){
    if(calibration)tile('controller','Adult controller setup',openController,'controller-settings','Controller setup');
-   if(feeds)tile('store','Game feeds',openFeeds,'manage-feeds');
+   tile('trash','Game saves',openSaveManagement,'manage-saves');
    tile('back','Back',backToSettings,'back-settings');
   }else{
    if(link)tile('phone','Parent app',openPhones,'manage-link');
-   if(calibration||feeds||devicePages.some(page=>page.advanced))tile('options','Advanced',openAdvanced,'advanced-settings');
+   tile('options','Advanced',openAdvanced,'advanced-settings');
    if(platform.capabilities.power)tile('quit','Power',openPowerMenu,'power-menu');
    if(platform.capabilities.quit)tile('quit','Quit application',openQuit,'quit-app','Quit');
   }

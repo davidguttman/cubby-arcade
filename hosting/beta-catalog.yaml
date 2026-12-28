@@ -89,7 +89,7 @@
   title: Chester's Chess Garden
   manifest_url: https://chesters-chess-garden.cubbyarcade.com/arcade/manifest.json
   artwork: https://chesters-chess-garden.cubbyarcade.com/discovery/cover.png
-  attract: https://media.publit.io/file/cubby-chesters-chess-garden-attract720-0eb3f29c0470.webm
+  attract: https://chesters-chess-garden.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
       url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-chesters-chess-garden-artwork-75eefc2ba6f6.jpg
@@ -102,7 +102,7 @@
       sha256: aac0a605e0fdb4278569e0e150ddc94ab9937f716daec9d24bd6b5daf8645080
       source_sha256: 114b7d77ca7b8c545e899f54ba249142b74faa4635dd176e1c6c3f1f67173b5e
     attract:
-      url: https://media.publit.io/file/cubby-chesters-chess-garden-attract360-74e04766ff3f.webm
-      size: 1439596
-      sha256: 74e04766ff3f0bd529b040a99a3e80fcdab801cd76c992caf994903b3fcc710c
-      source_sha256: 0cd5a90f799dcb6a15d874d2f21544e929a58fa778d4fd7411751cb76279762d
+      url: https://media.publit.io/file/cubby-chesters-chess-garden-attract360-5956beeb7bf8.webm
+      size: 1399357
+      sha256: 5956beeb7bf8c9f17a704c6a156c93dd2d9c4b60515cd78e53977a86c046f47f
+      source_sha256: 48a08c39d4d9e4c7d3c906b5f1414bb6e6ff579b4c6508c740ca191053693b69

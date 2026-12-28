@@ -70,7 +70,7 @@ def exercise(page, origin, width, captures, audio):
         assert tiles.evaluate_all(f'ts=>ts.every({fits})')
         capture(name)
 
-    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Parent app', 'Advanced', 'Power'])
+    check_menu('settings', ['Wi-Fi', 'Updates', 'Players', 'Game feeds', 'Headphones', 'Parent app', 'Advanced', 'Power'])
     # Every tile in the main grid keeps a single line at the same type size.
     assert page.locator(".settings-tiles .setting-label").evaluate_all("""labels => {
         const size = getComputedStyle(labels[0]).fontSize;
@@ -100,7 +100,7 @@ def exercise(page, origin, width, captures, audio):
     advanced = page.get_by_role('button', name='Advanced', exact=True)
     assert advanced.evaluate('b=>b===document.activeElement')
     button(0)
-    check_menu('advanced', ['Diagnostics', 'Controller setup', 'Game feeds', 'Back'])
+    check_menu('advanced', ['Diagnostics', 'Controller setup', 'Game saves', 'Back'])
     diagnostics = page.get_by_role('button', name='Diagnostics')
     assert diagnostics.evaluate('b=>b===document.activeElement')
     button(0)

@@ -71,11 +71,113 @@ class FileManifestTests(unittest.TestCase):
             self.assertEqual((installed/'demo/current').resolve(), second)
             self.assertEqual(packages.library(installed)[0]['version'], '2')
 
+    def local_release(self):
+        release = self.generate()
+        for name, item in release['files'].items():
+            item['url'] = (self.build / name).as_uri()
+        return release
+
+    def test_retry_replaces_incomplete_release_only_after_verified_download(self):
+        release = self.local_release()
+        for n, damaged in enumerate((None, b'', b'{"id":', b'\xff')):
+            with self.subTest(damaged=damaged):
+                games = self.root / f'games-{n}'
+                game = games / 'demo'
+                target = game / 'releases/1'
+                inventory = target / 'manifest.json'
+                catalog.install_files(release, games, developer=True)
+                (game / 'save.json').write_text('keep')
+                inventory.unlink()
+                if damaged is not None:
+                    inventory.write_bytes(damaged)
+                (target / 'index.html').unlink()
+                self.assertEqual(packages.library(games), [])
+                (self.build / 'index.html').write_text('wrong')
+                with self.assertRaises(ValueError):
+                    catalog.install_files(release, games, developer=True)
+                self.assertEqual(inventory.read_bytes() if inventory.exists() else None, damaged)
+                self.assertTrue((target / 'cover.svg').is_file())
+                (self.build / 'index.html').write_text('hello')
+                catalog.install_files(release, games, developer=True)
+                self.assertEqual(packages.library(games)[0]['version'], '1')
+                self.assertEqual((game / 'current/index.html').read_text(), 'hello')
+                self.assertEqual((game / 'save.json').read_text(), 'keep')
+                self.assertEqual(list(games.glob('.install-*')), [])
+
+    def test_retry_rejects_unsafe_inventory_and_payload(self):
+        release = self.local_release()
+        games = self.root / 'games'
+        target = games / 'demo/releases/1'
+        target.mkdir(parents=True)
+        outside = self.root / 'missing'
+        for name in ('manifest.json', 'index.html'):
+            with self.subTest(name=name):
+                (target / name).symlink_to(outside)
+                with self.assertRaises(ValueError):
+                    catalog.install_files(release, games, developer=True)
+                self.assertTrue((target / name).is_symlink())
+                self.assertFalse(outside.exists())
+                (target / name).unlink()
+        (target / 'manifest.json').mkdir()
+        with self.assertRaises(ValueError):
+            catalog.install_files(release, games, developer=True)
+
+    def test_retry_rebuilds_partial_files_only_when_not_current(self):
+        release = self.local_release()
+        games = self.root / 'games'
+        catalog.install_files(release, games, developer=True)
+        target = games / 'demo/releases/1'
+        (target / 'index.html').unlink()
+        (target / 'index.html').write_text('he')
+        (target / 'cover.svg').unlink()
+        with self.assertRaisesRegex(ValueError, 'Existing release checksum mismatch'):
+            catalog.install_files(release, games, developer=True)
+        self.assertEqual((target / 'index.html').read_text(), 'he')
+        (games / 'demo/current').unlink()
+        catalog.install_files(release, games, developer=True)
+        self.assertEqual((target / 'index.html').read_text(), 'hello')
+        self.assertEqual((target / 'cover.svg').read_text(), '<svg/>')
+
+    def test_retry_rechecks_immutable_inventory_after_download(self):
+        release = self.local_release()
+        games = self.root / 'games'
+        target = games / 'demo/releases/1'
+        target.mkdir(parents=True)
+        inventory = target / 'manifest.json'
+        conflict = catalog.file_manifest.inventory(release)
+        conflict['files']['index.html'] = '0' * 64
+        download = catalog.download
+        def publish_conflict(url, *args, **kwargs):
+            if url.endswith('/index.html'):
+                inventory.write_text(json.dumps(conflict))
+            return download(url, *args, **kwargs)
+        with patch.object(catalog, 'download', publish_conflict):
+            with self.assertRaisesRegex(ValueError, 'Immutable release conflict'):
+                catalog.install_files(release, games, developer=True)
+        self.assertEqual(json.loads(inventory.read_text()), conflict)
+
+    def test_retry_restores_directory_if_promotion_fails(self):
+        release = self.local_release()
+        games = self.root / 'games'
+        catalog.install_files(release, games, developer=True)
+        target = games / 'demo/releases/1'
+        (target / 'manifest.json').unlink()
+        before = target.stat().st_ino
+        rename = Path.rename
+        def fail_promotion(source, destination):
+            if source.name == 'release' and destination == target:
+                raise OSError('failed promotion')
+            return rename(source, destination)
+        with patch.object(Path, 'rename', fail_promotion):
+            with self.assertRaisesRegex(OSError, 'failed promotion'):
+                catalog.install_files(release, games, developer=True)
+        self.assertEqual((games / 'demo/current').stat().st_ino, before)
+        self.assertEqual((target / 'index.html').read_text(), 'hello')
+        self.assertEqual(list(games.glob('.install-*')), [])
+
     def test_real_local_transport_empty_files_and_symlink_confinement(self):
         (self.build / 'empty.txt').write_bytes(b'')
-        manifest = self.generate()
-        for name, item in manifest['files'].items():
-            item['url'] = (self.build / name).as_uri()
+        manifest = self.local_release()
         stable = self.root / 'release.json'
         stable.write_text(json.dumps(manifest))
         entry = dict(id='demo', title='Demo', manifest_url=stable.as_uri(), artwork=(self.build/'cover.svg').as_uri())

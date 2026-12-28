@@ -192,6 +192,19 @@ class GameUpdates(unittest.TestCase):
         self.assertEqual(self.version(), '1.0.1')
         self.assertIn(b'1.0.1', self.request('GET', '/games/demo/play.html')[1])
 
+    def test_retry_after_interrupted_install(self):
+        self.publisher.publish('1.0.0')
+        self.update()
+        release = self.state.games / 'demo/releases/1.0.0'
+        (release / 'manifest.json').write_bytes(b'{"id":')
+        (release / 'play.html').unlink()
+        self.assertEqual(json.loads(self.request('GET', '/library')[1]), [])
+
+        # With no Library entry the phone and Store both request a fresh install.
+        self.assertEqual(self.update('installed', 'error')['phase'], 'installed')
+        self.assertEqual(self.version(), '1.0.0')
+        self.assertIn(b'1.0.0', self.request('GET', '/games/demo/play.html')[1])
+
     def test_unchanged_release_costs_one_manifest(self):
         self.publisher.publish('1.0.0')
         self.update()

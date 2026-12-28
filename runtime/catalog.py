@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import tempfile
 import time
 import urllib.parse
@@ -330,7 +331,8 @@ def install_entry(entry, root=packages.GAMES, developer=False, update=False, key
 def read_inventory(root, directory):
     target = directory / 'manifest.json'
     file_manifest.no_symlinks(root, target)
-    if not target.is_file() or target.stat().st_size > MAX_RELEASE:
+    info = target.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RELEASE:
         raise ValueError('Invalid installed manifest')
     document = packages.validate_manifest(json.loads(target.read_text()))
     for name in document['files']:
@@ -341,6 +343,17 @@ def read_inventory(root, directory):
 def comparable_inventory(document):
     return {key: document.get(key, [] if key == 'screenshots' else None)
             for key in ('schema_version', 'id', 'version', 'runtime', 'entrypoint', 'artwork', 'attract', 'screenshots', 'companion', 'files')}
+
+
+def matching_inventory(root, target, manifest):
+    """A power loss can leave a directory the Library cannot list. Never overwrite a different release."""
+    try:
+        installed = read_inventory(root, target)
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+        return False
+    if comparable_inventory(installed) != comparable_inventory(manifest):
+        raise ValueError('Immutable release conflict')
+    return True
 
 
 def install_files(release, root, developer=False, key=None):
@@ -390,14 +403,14 @@ def stage_files(release, root, developer=False, key=None):
     root.mkdir(parents=True, exist_ok=True)
     manifest = file_manifest.inventory(release)
     game = root / install_name(release, key)
+    current = game / 'current'
     releases = game / 'releases'
     target = releases / release['version']
     file_manifest.no_symlinks(root, target)
-    if target.exists() and comparable_inventory(read_inventory(root, target)) != comparable_inventory(manifest):
-        raise ValueError('Immutable release conflict')
+    if target.exists():
+        matching_inventory(root, target, manifest)
     previous, old = None, None
     try:
-        current = game / 'current'
         if current.is_symlink():
             previous = current.resolve(strict=True)
             previous.relative_to(releases.absolute())
@@ -451,13 +464,31 @@ def stage_files(release, root, developer=False, key=None):
         file_manifest.no_symlinks(root, target)
         releases.mkdir(parents=True, exist_ok=True)
         if target.exists():
-            if comparable_inventory(read_inventory(root, target)) != comparable_inventory(manifest):
-                raise ValueError('Immutable release conflict')
+            intact_record = matching_inventory(root, target, manifest)
+            repair = not intact_record
             for name, item in release['files'].items():
                 existing = target / name
                 file_manifest.no_symlinks(root, existing)
-                if not existing.is_file() or existing.stat().st_size != item['size'] or hashlib.sha256(existing.read_bytes()).hexdigest() != item['sha256']:
+                try:
+                    info = existing.lstat()
+                except FileNotFoundError:
+                    repair = True
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('Invalid installed file')
+                if not repair and (info.st_size != item['size'] or hashlib.sha256(existing.read_bytes()).hexdigest() != item['sha256']):
+                    repair = True
+            if repair:
+                # A listed release may be running. Only replace an incomplete, unlisted directory.
+                if intact_record and current.resolve() == target.resolve():
                     raise ValueError('Existing release checksum mismatch')
+                damaged = stage.parent / 'damaged'
+                target.rename(damaged)
+                try:
+                    stage.rename(target)
+                except OSError:
+                    damaged.rename(target)
+                    raise
         else:
             stage.rename(target)
     return manifest
