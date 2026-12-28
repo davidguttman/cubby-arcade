@@ -46,12 +46,19 @@ export function createFriends(game, store) {
       const rows = read(), friend = requireFriend(rows, id);
       store.write(rows.filter(r => r !== friend));
     },
-    watch({onChange}) {
+    watch({onChange, onDecline}) {
       const friends = read();
-      const line = watchFriends(game, {friends, onChange(secret, online, ticket) {
-        const friend = friends.find(f => f.secret === secret);
-        if (friend) onChange(friend.id, online, ticket);
-      }});
+      const line = watchFriends(game, {
+        friends,
+        onChange(secret, online, ticket) {
+          const friend = friends.find(f => f.secret === secret);
+          if (friend) onChange(friend.id, online, ticket);
+        },
+        onDecline(secret, ticket) {
+          const friend = friends.find(f => f.secret === secret);
+          if (friend) onDecline?.(friend.id, ticket);
+        }
+      });
       return Object.freeze({
         focus: id => line.focus(requireFriend(friends, id).secret),
         offer(id) {
@@ -59,6 +66,8 @@ export function createFriends(game, store) {
           if (!line.offer(requireFriend(read(), id).secret, ticket)) throw Error('Cannot invite');
           return ticket;
         },
+        decline: (id, ticket) => line.decline(requireFriend(read(), id).secret, ticket),
+        cancel: (id, ticket) => line.cancel(requireFriend(read(), id).secret, ticket),
         close: line.close
       });
     },

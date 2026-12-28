@@ -195,7 +195,81 @@ run inside its app using the [embedded SDK](companion-app.md#embedded-game-sdk),
 not a separate game pairing. The game owns its companion's
 UI, assets, offline behavior, and interaction model.
 
+## Headless multiplayer
+
+Two players can pair once in one game and invite each other in another.
+Each game supplies its own art, input, screen flow, command validation and
+results. The SDK has no UI. Nothing advertises the player at game launch.
+
+Use `kit.multiplayer` in the kit's `createRules(kit)`, or `host.multiplayer`
+from `HandheldSDK.createGameHost` if you bundle the SDK directly. The service
+comes with `sdk.js`; it needs a Cubby host with Friends. Keep solo play available
+if the capability is missing, opening fails, or there is no network.
+`available` means the host supports Friends, not that the peer is reachable.
+
+```js
+// Call once when the player enters Friends. Pass your own game's callbacks.
+async function enterFriends(multiplayer, game) {
+  if (!multiplayer?.available) return null;
+  let lobby;
+  try { lobby = await multiplayer.open(); }
+  catch (error) { game.failed(error); return null; }
+  lobby.on('friends', cards => game.roster(cards));
+  lobby.on('code', ({code, expiresAt}) => game.pairing(code, expiresAt));
+  lobby.on('invite', friend => game.invited(friend));
+  lobby.on('connected', ({friend, asHost}) => game.begin(friend, asHost));
+  lobby.on('message', command => game.receive(command));
+  lobby.on('status', state => game.status(state));
+  lobby.on('ended', reason => game.ended(reason));
+  lobby.on('error', error => game.failed(error));
+  return lobby;
+}
+```
+
+- One lobby per game host. `open()` shares an existing lobby or pending open.
+  Each `on(name, fn)` returns an unsubscribe function. Friends and status
+  listeners get their current value immediately. Keep callbacks synchronous
+  and buffer commands in game state if gameplay is paused.
+- `lobby.friends` contains immutable local cards: `{id, slot, online, invited}`.
+  The slot is stable for that player. Use `focus(id)` to prioritize discovery.
+  At `lobby.limit` (16), new pairings are refused, not evicted. Only call
+  `forget(id)` after deliberate confirmation: this affects every game.
+- For a new friend, call `lobby.host()` and privately show the six digits
+  from the code event. They expire after ten minutes (`expiresAt` is Unix
+  time in milliseconds) or first use. The guest calls `lobby.join(code)`
+  with a string, including leading zeros. Both devices remember the pairing.
+- For a saved friend open Friends in the same title on both devices.
+  Use `invite(id)` on an online friend. The recipient chooses `accept(id)`
+  or `decline(id)`. An explicit decline notifies the inviter via `declined`
+  with the card. If both invite each other at once the original pairing host
+  hosts this match. Discovery stops on connection. Other titles share the
+  roster, not invitations or match messages.
+- Actions return false if refused. Use `cancel()` to abandon a pending
+  connection. A pre-match `ended` event (cancelled, declined, expired or
+  failed) normally returns to idle for a retry. The error event reports
+  local bridge or storage failures. Check `lobby.status`: idle, hosting,
+  joining, inviting, accepting, online, offline or closed.
+- Start a match only on `connected`. The host may now send a seed or first
+  command. `send(json)` accepts up to 512 UTF-8 bytes of JSON per message;
+  true means queued, not delivered. Do not commit a move on false. Validate
+  turn, sequence and legality on receipt. Temporary outages change status to
+  offline, then online on recovery, without another connected event. Games
+  decide when a long outage should end the match. This is not a frame stream.
+- `lobby.close()` ends this visit or match; `multiplayer.close()` also cancels
+  an unfinished open. Leave on exit to solo; quitting or disposing the host
+  closes automatically. A remote goodbye closes the lobby with `ended` reason
+  closed. Closing is best effort, not a guaranteed resignation. Reopen only
+  on a new visit. A game can never resume a match just by sharing a pairing.
+
+See `kit/examples/turns.js` for a complete, presentation-free two-player
+example and run `node --test kit/tests/turns.test.js` in a new game. The
+Cubby SDK integration tests in `tests/friend_games.mjs` exercise two titles
+over a simulated relay with the actual pairing and message transport.
+
 ## Friends between Cubbies
+
+Most games should use the SDK above. These are the lower-level calls for
+custom integrations or migration from an existing game-owned roster.
 
 In an installed game, feature-detect `window.CubbyFriends` and call
 `const friends = await CubbyFriends.open()`. Older hosts may lack it. Leave solo
@@ -218,6 +292,9 @@ API is not an isolation boundary against code on the same origin.
   can see invitations. To invite, use `const ticket = lobby.offer(id)` and
   `friends.connect({friend:id, ticket, asHost:true, …callbacks})`. The other
   player explicitly accepts the ticket from onChange with `asHost:false`.
+  Or call `lobby.decline(id, ticket)` to refuse it and notify the inviter
+  through `onDecline(id, ticket)`. Withdraw an offer with `lobby.cancel(id, ticket)`.
+  Both actions only affect the current ticket.
   Keep the inviting lobby open until connected. Call `lobby.close()` on join
   or exit. The returned match has `send(json)` (small commands, up to 512 bytes)
   and `close()`. Handle status changes (online, offline, expired, closed, failed)
