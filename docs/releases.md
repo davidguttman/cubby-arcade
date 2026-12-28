@@ -133,7 +133,7 @@ before Cubby 0.61.0 keeps its plain name and its saves; stable's listing of the
 same ID then installs beside it as its own copy.
 
 To opt in, select your player, open the gear, pass the adult check, then open
-**Advanced → Game feeds** and enable **Cubby Beta**. The face/name at the top identifies the
+**Game feeds** and enable **Cubby Beta**. The face/name at the top identifies the
 player being configured. Each profile has its own selection; beta is off by
 default, and enabling it for your player does not enable it for the kids.
 Disabling or removing a feed hides its games in both Store and Library without

@@ -124,7 +124,7 @@ async def exercise(cdp, origin, manager, screenshots):
             await page.get_by_role('button', name='Parent app', exact=True).wait_for()
             assert await page.evaluate("document.activeElement.getAttribute('aria-label')") == 'Wi-Fi settings'
             # Most used first, power last; both rows fit without scrolling.
-            assert await tiles.all_inner_texts() == ['Wi-Fi', 'Updates', 'Players', 'Game saves', 'Headphones', 'Parent app', 'Advanced', 'Power']
+            assert await tiles.all_inner_texts() == ['Wi-Fi', 'Updates', 'Players', 'Game feeds', 'Headphones', 'Parent app', 'Advanced', 'Power']
             assert await page.evaluate('document.documentElement.scrollHeight') <= 480
             assert await page.evaluate("(p=>p.scrollHeight<=p.clientHeight)(document.querySelector('.options-panel'))")
             await page.wait_for_timeout(400)

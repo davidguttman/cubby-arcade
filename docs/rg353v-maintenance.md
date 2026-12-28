@@ -152,7 +152,7 @@ outside the documented guard retain the stock screen.
 
 ## Factory reset
 
-The gear tab's **Game saves** page ends with **Factory reset…**. It removes everything a
+The gear tab's **Advanced → Game saves** page ends with **Factory reset…**. It removes everything a
 family put on the Cubby (every player, saved game and installed game, its paired phones,
 its name and its Wi-Fi) and leaves Cubby's own software, serial and update record. The
 Cubby restarts into first-time setup.

@@ -476,8 +476,8 @@ test('gear tab shows only the question until answered, and locks again on leavin
 });
 test('every host gates its whole settings tab, including Quit',async()=>{
  const {host,hub}=mountedHub(games,[],{quit:true},{quit:async()=>{}});await settle();hub.show('options');
- for(const name of ['.quit-app','.manage-saves'])assert.equal(host.querySelector(name),null,name);
- passGate(host);for(const name of ['.quit-app','.manage-saves'])assert.ok(host.querySelector(name),name);assert.equal(host.querySelector('.adult-entry'),null);
+ for(const name of ['.quit-app','.advanced-settings'])assert.equal(host.querySelector(name),null,name);
+ passGate(host);for(const name of ['.quit-app','.advanced-settings'])assert.ok(host.querySelector(name),name);assert.equal(host.querySelector('.adult-entry'),null);
 });
 test('the question never traps a child: Back moves on, and the D-pad reaches the tabs',async()=>{
  const {host,hub,action}=mountedHub(games,[],{},{settings:[{icon:'trash',label:'Game saves',href:'#adult-saves'}]});await settle();
@@ -637,7 +637,7 @@ test('save deletion requires adult gate and explicit confirmation; cancel preser
  let saves=['one','uninstalled'],resets=[];
  const {host,hub,action}=mountedHub(games,[],{}, {savedGames:async()=>saves,resetGameSaves:async id=>{resets.push(id);saves=saves.filter(x=>x!==id);}});await settle();hub.show('options');
  assert.equal(host.querySelector('.manage-saves'),null);assert.equal(host.querySelector('.save-management').open,undefined);
- passGate(host);host.querySelector('.manage-saves').click();await settle();assert.equal(host.querySelector('.save-management').open,true);
+ passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.manage-saves').click();await settle();assert.equal(host.querySelector('.save-management').open,true);
  const choice=host.querySelectorAll('.choose-save')[0];choice.click();assert.deepEqual(resets,[]);assert.equal(host.ownerDocument.activeElement,host.querySelector('.cancel-reset'));
  host.querySelector('.cancel-reset').click();assert.deepEqual(resets,[]);assert.equal(host.querySelectorAll('.choose-save').length,2);
  host.querySelectorAll('.choose-save')[1].click();host.querySelector('.confirm-reset').click();host.querySelector('.confirm-reset').click();await settle();
@@ -647,14 +647,14 @@ test('save deletion requires adult gate and explicit confirmation; cancel preser
 test('a copy from a second feed has its own saves row, named by its feed',async()=>{
  const copy=games[0].id+'~0123456789ab',gone=games[0].id+'~ba9876543210',asked=[];
  const {host,hub}=mountedHub(games,[],{}, {savedGames:async()=>[games[0].id,copy,gone],resetGameSaves:async()=>{},copyFeed:async id=>{asked.push(id);return id===copy?{url:'https://test.example/catalog',name:'Test feed'}:null;}});await settle();hub.show('options');
- passGate(host);host.querySelector('.manage-saves').click();await settle();
+ passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.manage-saves').click();await settle();
  const title=games[0].id;
  assert.deepEqual([...host.querySelectorAll('.choose-save')].map(row=>row.textContent),[title,title+' · Test feed',title+' · another feed']);
  assert.deepEqual(asked,[copy,gone]);
  host.querySelectorAll('.choose-save')[1].click();assert.ok([...host.querySelector('.save-management').children].some(node=>node.textContent===title+' · Test feed'),'the confirmation names the copy');
 });
 test('device save tile sits behind the shared gate; reset errors retain retry and cancel',async()=>{
- const {host,hub}=mountedHub(games,[],{}, {settings:[{icon:'trash',label:'Game saves',href:'#adult-saves'}],savedGames:async()=>['one'],resetGameSaves:async()=>{throw Error('denied');}});await settle();hub.show('options');passGate(host);host.querySelector('.settings-tile').click();await settle();
+ const {host,hub}=mountedHub(games,[],{}, {settings:[{icon:'trash',label:'Game saves',href:'#adult-saves'}],savedGames:async()=>['one'],resetGameSaves:async()=>{throw Error('denied');}});await settle();hub.show('options');passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.settings-tile').click();await settle();
  host.querySelector('.choose-save').click();host.querySelector('.confirm-reset').click();await settle();
  assert.match(host.querySelector('.save-feedback').textContent,/could not/i);assert.equal(host.querySelector('.confirm-reset').disabled,false);assert.equal(host.querySelector('.cancel-reset').disabled,false);
 });
@@ -817,12 +817,12 @@ for(const device of [false,true])test('parent settings label everyday controls a
   updateAttention:async()=>({attention:true})
  },windowOverrides:{HandheldOSD:{calibration,reset(){}},setInterval:()=>0,clearInterval(){}}});
  await settle();hub.show('options');assert.equal(host.querySelector('.setting-label'),null);passGate(host);
- const expected=device?['Wi-Fi settings','Cubby updates','Players','Game saves','Bluetooth headphones','Advanced','Power','Quit application']:['Players','Game saves','Advanced','Quit application'];
+ const expected=device?['Wi-Fi settings','Cubby updates','Players','Game feeds','Bluetooth headphones','Advanced','Power','Quit application']:['Players','Game feeds','Advanced','Quit application'];
  assert.deepEqual(settingsLabels(host),expected);
  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),expected[0]);
  if(device){const update=host.querySelectorAll('.settings-tile').find(tile=>tile.getAttribute('aria-label')==='Cubby updates');assert.ok(Object.hasOwn(update.dataset,'notice'),'Update tile retains its attention marker');assert.ok(host.querySelectorAll('.view-tab')[2].classList.contains('has-notice'),'Gear retains update attention');}
  host.querySelector('.advanced-settings').click();
- const advanced=[...(device?['Diagnostics']:[]),'Adult controller setup','Game feeds','Back'];
+ const advanced=[...(device?['Diagnostics']:[]),'Adult controller setup','Game saves','Back'];
  assert.deepEqual(settingsLabels(host),advanced);
  assert.equal(host.ownerDocument.activeElement.getAttribute('aria-label'),advanced[0]);
  hub.show('library');hub.show('options');assert.ok(host.querySelector('.settings-gate'));assert.equal(host.querySelector('.setting-label'),null);
@@ -847,7 +847,7 @@ test('return from Diagnostics restores Advanced once, focused on Diagnostics',as
  const first=visit();await settle();passGate(first.host);first.host.querySelector('.advanced-settings').click();first.action('confirm');
  assert.equal(first.host.ownerDocument.defaultView.location.href,'/adult/diagnostics');first.hub.dispose();
  const back=visit();await settle();
- assert.deepEqual(settingsLabels(back.host),['Diagnostics','Back']);
+ assert.deepEqual(settingsLabels(back.host),['Diagnostics','Game saves','Back']);
  assert.equal(back.host.ownerDocument.activeElement.getAttribute('aria-label'),'Diagnostics');back.hub.dispose();
  const again=visit();await settle();assert.ok(again.host.querySelector('.settings-gate'));again.hub.dispose();
 });
@@ -861,11 +861,9 @@ for(const target of ['.manage-feeds','.advanced-settings','.power-menu','gear'])
  await settle();hub.show('options');passGate(host);
  const selected=()=>target==='gear'?host.querySelectorAll('.view-tab')[2]:host.querySelector(target);
  assert.deepEqual(settingsLabels(host).slice(5),['Advanced','Power']);
- if(target==='.manage-feeds')host.querySelector('.advanced-settings').click();
  selected().focus();
  connect({});await settle();
  assert.ok(host.ownerDocument.activeElement===selected());
- if(target==='.manage-feeds')host.querySelector('.back-settings').click();
  assert.deepEqual(settingsLabels(host).slice(5),['Parent app','Advanced','Power']);
  hub.dispose();
 });
@@ -902,12 +900,12 @@ for(const [target,labels] of [['.power-menu',['Cancel','Restart','Power off']],[
 }
 test('settings omit unsupported advanced actions without displacing everyday defaults',async()=>{
  const {host,hub}=mountedHub(games);await settle();hub.show('options');passGate(host);
- assert.deepEqual(settingsLabels(host),['Game saves']);
- assert.equal(host.ownerDocument.activeElement,host.querySelector('.manage-saves'));hub.dispose();
+ assert.deepEqual(settingsLabels(host),['Advanced']);
+ assert.equal(host.ownerDocument.activeElement,host.querySelector('.advanced-settings'));hub.dispose();
  const device=mountedHub(games,[],{},{settings:deviceSettings()});await settle();device.hub.show('options');passGate(device.host);
- assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Game saves','Bluetooth headphones','Advanced']);
+ assert.deepEqual(settingsLabels(device.host),['Wi-Fi settings','Cubby updates','Bluetooth headphones','Advanced']);
  assert.equal(device.host.ownerDocument.activeElement.getAttribute('aria-label'),'Wi-Fi settings');
- device.host.querySelector('.advanced-settings').click();assert.deepEqual(settingsLabels(device.host),['Diagnostics','Back']);device.hub.dispose();
+ device.host.querySelector('.advanced-settings').click();assert.deepEqual(settingsLabels(device.host),['Diagnostics','Game saves','Back']);device.hub.dispose();
 });
 const picker=host=>host.querySelector('.player-picker');
 test('startup resumes the last player; the picture opens switching and Back keeps that player',async()=>{
@@ -960,7 +958,7 @@ test('a host that cannot switch player does not start the game',async()=>{
 });
 test('with players, the adult save page asks whose saves and resets only that player’s',async()=>{
  const {host,hub,calls,action}=playersHub({list:three,pin:Profiles.FIRST});await settle();hub.show('options');passGate(host);
- host.querySelector('.manage-saves').click();assert.equal(host.querySelectorAll('.choose-player').length,3);
+ host.querySelector('.advanced-settings').click();host.querySelector('.manage-saves').click();assert.equal(host.querySelectorAll('.choose-player').length,3);
  host.querySelectorAll('.choose-player')[2].click();await settle();assert.deepEqual(calls.at(-1),['saved','p_fixture2']);
  host.querySelector('.choose-save').click();host.querySelector('.confirm-reset').click();await settle();assert.deepEqual(calls.at(-1),['reset','one','p_fixture2']);
  action('back');assert.equal(host.querySelectorAll('.choose-player').length,3,'Back returns to the players');
@@ -1073,7 +1071,7 @@ test('player screens show no words but players’ names and keyboard letters',as
  host.querySelectorAll('.rename-player')[0].click();collect('name');host.querySelector('.cancel-player').click();
  host.querySelectorAll('.change-picture')[0].click();collect('picture');host.querySelector('.cancel-player').click();
  host.querySelectorAll('.remove-player')[1].click();collect('remove');host.querySelector('.cancel-player').click();
- host.querySelector('.close-players-page').click();host.querySelector('.manage-saves').click();collect('whose saves');
+ host.querySelector('.close-players-page').click();host.querySelector('.advanced-settings').click();host.querySelector('.manage-saves').click();collect('whose saves');
  assert.ok(shown.some(([screen,text])=>screen==='whose saves'&&text==='Josephine'),'Names are shown');assert.ok(shown.some(([screen,,key])=>screen==='kid name'&&key),'Keys are shown');
  for(const [screen,text,key] of shown)assert.ok(names.has(text)||(key&&[...text].length===1),screen+' shows words: '+text);
 });
@@ -1087,7 +1085,7 @@ function feedHub(extra={},windowOverrides={},fetchCatalog=null){
  const mounted=mountedHub(games,[],{}, {feedConfig:()=>manager.config(),setFeedConfig:config=>manager.setConfig(config),catalog:()=>manager.catalog(),feedStatus:()=>manager.status(),...extra},windowOverrides);
  return {...mounted,manager,saved:()=>saved,writes:()=>writes};
 }
-async function openFeedsPage(host,hub){hub.show('options');passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.manage-feeds').click();await settle();return host.querySelector('.feed-management');}
+async function openFeedsPage(host,hub){hub.show('options');passGate(host);host.querySelector('.manage-feeds').click();await settle();return host.querySelector('.feed-management');}
 function typeFeed(dialog,name,url){dialog.querySelector('.feed-name-input').value=name;dialog.querySelector('.feed-url-input').value=url;}
 const feedNames=dialog=>dialog.querySelectorAll('.feed-card').map(card=>card.querySelector('.feed-title').textContent);
 const coversOf=card=>card.querySelector('.feed-covers').querySelectorAll('img');
@@ -1345,7 +1343,7 @@ test('factory reset sits on the saves page and is only done by holding L and R u
  let resets=0,tick=null,down=false;
  const pads={navigator:{getGamepads:()=>[{buttons:[0,1,2,3,4,5].map(i=>({pressed:down&&(i===4||i===5)}))}]},setInterval:fn=>{tick=fn;return 7;},clearInterval(){tick=null;}};
  const {host,hub}=mountedHub([],[],{}, {savedGames:async()=>[],resetGameSaves:async()=>{},factoryReset:async()=>{resets++;}},pads);await settle();
- hub.show('options');passGate(host);host.querySelector('.manage-saves').click();await settle();
+ hub.show('options');passGate(host);host.querySelector('.advanced-settings').click();host.querySelector('.manage-saves').click();await settle();
  const dialog=host.querySelector('.save-management');
  dialog.querySelector('.factory-reset').click();
  assert.ok(dialog.querySelectorAll('p').some(p=>/Erase everything on this Cubby\?/.test(p.textContent)));
@@ -1361,7 +1359,7 @@ test('factory reset sits on the saves page and is only done by holding L and R u
  down=true;for(let i=0;i<59;i++)await tick();assert.equal(resets,0);
  await tick();await settle();assert.equal(resets,1,'three seconds held');
  const plain=mountedHub([],[],{}, {savedGames:async()=>[],resetGameSaves:async()=>{}});await settle();
- plain.hub.show('options');passGate(plain.host);plain.host.querySelector('.manage-saves').click();await settle();
+ plain.hub.show('options');passGate(plain.host);plain.host.querySelector('.advanced-settings').click();plain.host.querySelector('.manage-saves').click();await settle();
  assert.equal(plain.host.querySelector('.factory-reset'),null,'absent where a host cannot do it');
 });
 

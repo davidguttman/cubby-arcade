@@ -99,7 +99,6 @@ async def open_hub(browser, width, height, profile, reduced, covers, view):
         for digit in str(int(a) + int(b) if op == '+' else int(a) * int(b)):
             await page.locator('.gate-pad').get_by_role('button', name=digit, exact=True).click()
         await page.locator('.gate-submit').click()
-        await page.locator('.advanced-settings').click()
         await page.locator('.manage-feeds').click()
         await page.locator('.feed-covers img').first.wait_for(state='attached')
     else:

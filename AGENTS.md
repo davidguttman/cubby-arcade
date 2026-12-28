@@ -44,15 +44,16 @@
 ## Adult settings and notices
 
 - Always order settings by importance and frequency: everyday settings first,
-  one-time setup and advanced features (especially game feeds) later, and
+  one-time setup and advanced features later, and
   exit/restart/power actions last. Device pages start with Wi-Fi, updates, Players,
-  then game saves; other hosts start with Players (when supported), then saves.
+  then game feeds; other hosts start with Players (when supported), then feeds.
+  Game feeds are a main feature, never an advanced one.
   Keep visual, DOM, and default-focus order aligned. New settings must be placed
   intentionally in this hierarchy, never prepended simply because they are new.
 - The phone page is the exception: a family's own game feeds come first there, because adding them is what most
   parents open it for.
 - After the math check, settings are for parents: pair each menu icon with a
-  visible label. Put diagnostics, controller setup and game feeds under
+  visible label. Put diagnostics, controller setup and game saves under
   **Advanced**. Keep the child-facing top row picture-only.
 - The hub's gear tab is the only settings screen, on every host, and it shows the math question until answered. Leaving the tab locks it again; returning from a worded page does not. On the device, add a page by listing it in `settings` in `rocknix/bridge.js`. Never add a second entry point or skip the question.
 - A paired phone may change settings that already sit behind the question, so an adult can paste instead of typing with a controller: game feeds today. They travel on `link.settings` and only the hub applies them; see `docs/companion-app.md`. Never give a game or its companion a way onto that line.

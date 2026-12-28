@@ -328,7 +328,7 @@ Run shared input/platform/lifecycle regression tests with
 
 ## Delete a game's saves
 
-Open the hub's gear tab, answer the math question, then choose **Game saves**.
+Open the hub's gear tab, answer the math question, then choose **Advanced → Game saves**.
 Choose a game, then **Delete saves** to confirm, or
 **Cancel** to keep its progress. This adult-only page also lists saved games
 that are no longer installed. It deletes the selected game's saves, not the
@@ -701,8 +701,8 @@ After the math question, **Settings** shows labeled buttons. To add games or
 update a handheld from a phone, choose **Parent app → Add a phone**.
 Scan the code with the phone’s camera and open the link. No app install is required.
 **Advanced** groups
-**Diagnostics** (handheld only), **Controller setup** and **Game feeds** where
-supported. B or **Back** returns to Settings. Leaving the gear tab locks it again.
+**Diagnostics** (handheld only), **Controller setup** (where supported) and
+**Game saves**. **Game feeds** sits in the main list, after Players. B or **Back** returns to Settings. Leaving the gear tab locks it again.
 **Power** on the handheld and **Quit** on desktop require confirmation.
 
 The static/cloud `/catalog` is a **store registry**, separate from `/library`.

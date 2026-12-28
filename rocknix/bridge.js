@@ -83,7 +83,7 @@
   win.HandheldPlatformOptions = {kind: 'kiosk', bridge, settings: [
     {icon: 'wifi', label: 'Wi-Fi settings', caption: 'Wi-Fi', href: '/adult/network'},
     {icon: 'update', label: 'Cubby updates', caption: 'Updates', href: '/adult/updates', notice: true},
-    {icon: 'headphones', label: 'Bluetooth headphones', caption: 'Headphones', href: '/adult/headphones', afterSaves: true},
+    {icon: 'headphones', label: 'Bluetooth headphones', caption: 'Headphones', href: '/adult/headphones', afterFeeds: true},
     {icon: 'diagnostics', label: 'Diagnostics', href: '/adult/diagnostics', advanced: true}
   ]};
   // Players, saves, Phones, controller, feeds and power are the shared hub's own tiles.
