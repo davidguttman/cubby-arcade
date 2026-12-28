@@ -66,3 +66,20 @@ test('desktop paths reject Windows aliases and reserved devices on every host',(
   assert.throws(()=>assetPath('hub://app/'+encodeURI(name),'/tmp/site'),undefined,name);
  }
 });
+test('overlapping feed saves never fail, tear the file or lose the last one',async()=>{
+ const {FeedIO}=require('../desktop/feeds.cjs'),fs=require('node:fs'),path=require('node:path');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'cubby-feeds-')),file=path.join(dir,'game-feeds.json');
+ try{
+  const io=new FeedIO(file),state=n=>({n,cache:{},filler:'x'.repeat(n%2?400000:10)});
+  await io.write(state(0));
+  for(let round=0;round<10;round++){
+   const writes=[1,2,3,4].map(n=>io.write(state(round*4+n)));
+   const reads=Array.from({length:8},()=>new FeedIO(file).read());
+   await Promise.all([...writes,...reads]);
+   assert.equal((await io.read()).n,round*4+4);
+  }
+  await assert.rejects(io.write({filler:'x'.repeat(21*1024*1024)}),/too large/);
+  await io.write(state(99));assert.equal((await io.read()).n,99,'A refused save does not block the next');
+  assert.deepEqual(fs.readdirSync(dir),['game-feeds.json']);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
