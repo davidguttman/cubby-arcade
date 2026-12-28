@@ -89,7 +89,7 @@
   title: Chester's Chess Garden
   manifest_url: https://chesters-chess-garden.cubbyarcade.com/arcade/manifest.json
   artwork: https://chesters-chess-garden.cubbyarcade.com/discovery/cover.png
-  attract: https://media.publit.io/file/cubby-chesters-chess-garden-attract720-0eb3f29c0470.webm
+  attract: https://chesters-chess-garden.cubbyarcade.com/discovery/trailer.webm
   media:
     thumbnail:
       url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-chesters-chess-garden-artwork-75eefc2ba6f6.jpg
