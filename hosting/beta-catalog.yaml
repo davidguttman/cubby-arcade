@@ -80,3 +80,29 @@
       size: 1706292
       sha256: 5804be6d4cbec4d9524c492dc6b1ca6120d0dd113e555070bd569e0b44adacf3
       source_sha256: 4ebce609983c3a174c6049b11adb9f8b7c52761699179952858ce533342e6b9c
+- id: chesters-chess-garden
+  kind: game
+  added: "2026-12-27"
+  web_url: https://chesters-chess-garden.cubbyarcade.com/
+  tagline: Learn chess one piece at a time, in little games against Chester the rabbit and his garden friends.
+  teaches: chess
+  title: Chester's Chess Garden
+  manifest_url: https://chesters-chess-garden.cubbyarcade.com/arcade/manifest.json
+  artwork: https://chesters-chess-garden.cubbyarcade.com/discovery/cover.png
+  attract: https://chesters-chess-garden.cubbyarcade.com/discovery/trailer.webm
+  media:
+    thumbnail:
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-chesters-chess-garden-artwork-75eefc2ba6f6.jpg
+      size: 15859
+      sha256: 349c8c7447756d765965963f9d00c998d13207b9d9ef2f2815827ba4b26a0594
+      source_sha256: 114b7d77ca7b8c545e899f54ba249142b74faa4635dd176e1c6c3f1f67173b5e
+    artwork:
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-chesters-chess-garden-artwork-75eefc2ba6f6.jpg
+      size: 106572
+      sha256: aac0a605e0fdb4278569e0e150ddc94ab9937f716daec9d24bd6b5daf8645080
+      source_sha256: 114b7d77ca7b8c545e899f54ba249142b74faa4635dd176e1c6c3f1f67173b5e
+    attract:
+      url: https://media.publit.io/file/cubby-chesters-chess-garden-attract360-fc4c889fb9aa.webm
+      size: 1444704
+      sha256: fc4c889fb9aaa31a3e96122e58e1dd1378cccec1c2e35b6a948b175d635fa79a
+      source_sha256: 42b6638f1dd6ff6ca91b41356e54f364a2f8dbb85ffe919cf049c40586855bf5
