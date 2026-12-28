@@ -46,7 +46,7 @@ class StoreDistribution(unittest.TestCase):
             site = web.build(Path(tmp) / 'site', registry=web.default_registry())
             self.assertEqual(json.loads((site / 'library').read_text()), [])
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
-                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
+                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch', 'chesters-chess-garden'])
             beta = json.loads((site / 'beta/catalog').read_text())
             self.assertEqual([e['id'] for e in beta], ['line-cutter', 'good-bribes-only', 'ruby-june-museum', 'chesters-chess-garden'])
             # Adult marketing metadata is optional; its validation/round-trip
@@ -112,7 +112,7 @@ class StoreDistribution(unittest.TestCase):
             self.assertEqual(json.loads((site / 'library').read_text()), [])
             self.assertFalse((site / 'games').exists())
             self.assertEqual([e['id'] for e in json.loads((site / 'catalog').read_text())],
-                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch'])
+                             ['trail-mix', 'fox-barrister', 'small-change', 'owl-the-way-home', 'spell-castle', 'waddle-wars', 'wonder-patch', 'chesters-chess-garden'])
             self.assertEqual([e['id'] for e in json.loads((site / 'beta/catalog').read_text())],
                              ['line-cutter', 'good-bribes-only', 'ruby-june-museum', 'chesters-chess-garden'])
             self.assertFalse((site / 'store/little-camp').exists())
