@@ -213,7 +213,8 @@
         for (const key of keys) storage.removeItem(key);
       },
       // Everything one player saved, in every game. The first player's storage is
-      // the shared unprefixed namespace, so only its game saves go, never settings.
+      // the shared unprefixed namespace, so remove its saves and friends explicitly,
+      // never settings or the device's paired parent phones.
       async removeProfile(profile) {
         if (!Profiles) throw Error('Players unavailable');
         const player = Profiles.prefix(profile);
@@ -223,7 +224,10 @@
         if (!storage) return;
         const keys = [];
         if (player) for (let i = 0; i < storage.length; i++) { const name = storage.key(i); if (name && name.startsWith(player)) keys.push(name); }
-        else for (const id of storedGames('')) keys.push(...localSaveKeys(id, ''));
+        else {
+          if (storage.getItem(Profiles.FRIENDS_KEY) != null) keys.push(Profiles.FRIENDS_KEY);
+          for (const id of storedGames('')) keys.push(...localSaveKeys(id, ''));
+        }
         for (const key of keys) storage.removeItem(key);
       },
       kind: options.kind || 'web',

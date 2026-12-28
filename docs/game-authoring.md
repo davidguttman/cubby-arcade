@@ -195,6 +195,39 @@ run inside its app using the [embedded SDK](companion-app.md#embedded-game-sdk),
 not a separate game pairing. The game owns its companion's
 UI, assets, offline behavior, and interaction model.
 
+## Friends between Cubbies
+
+In an installed game, feature-detect `window.CubbyFriends` and call
+`const friends = await CubbyFriends.open()`. Older hosts may lack it. Leave solo
+play available offline. This is independent of a parent's phone, companion
+channels and settings. As with saves, only install trusted games: a scoped
+API is not an isolation boundary against code on the same origin.
+
+- `friends.list()` returns this player's up to 16 local cards: `{id, slot, host}`.
+  A slot (0–15) is stable until forgotten; map it to your own art. The local
+  id is not the other player's id. The original host bit breaks simultaneous
+  offers; either person can host next time. No names, phone links or secrets.
+- For a new friend call `friends.connect({onCode, onReady, onMessage, onStatus})`
+  on the host. Show the six digits from `onCode(code, expiresAt)` privately;
+  the first guest to join gets the seat. The guest calls the same function
+  with `code` (a string including any leading zeroes). Expires after ten
+  minutes or use. Both receive `onReady(card)` after saving the pairing.
+- Only while the Friends screen is open, call
+  `const lobby = friends.watch({onChange(id, online, ticket) { … }})` and
+  `lobby.focus(id)` for the selected portrait. Only peers in the same title
+  can see invitations. To invite, use `const ticket = lobby.offer(id)` and
+  `friends.connect({friend:id, ticket, asHost:true, …callbacks})`. The other
+  player explicitly accepts the ticket from onChange with `asHost:false`.
+  Keep the inviting lobby open until connected. Call `lobby.close()` on join
+  or exit. The returned match has `send(json)` (small commands, up to 512 bytes)
+  and `close()`. Handle status changes (online, offline, expired, closed, failed)
+  and close when leaving. The game still owns turn validation and the result.
+- `friends.forget(id)` removes a local pairing **across games**. Require deliberate
+  confirmation. A game reset leaves the roster intact; removing the player
+  clears it. Titles upgrading a compatible older local pairing may use
+  `friends.importPairing({secret, host, slot})` and drop the old record only
+  after success. Imports deduplicate and never evict another friend.
+
 ## Controls, lifecycle and saves
 
 The optional shared JavaScript modules live in `runtime/core/` in the
