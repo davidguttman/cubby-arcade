@@ -286,7 +286,11 @@
     const paths=new Set(options.shellPaths||[]),shellName='cubby-shell-'+(options.shellVersion||'v1');
     const ctx=context({origin:scope.location.origin,indexedDB:scope.indexedDB,caches:scope.caches,fetch:scope.fetch.bind(scope),crypto:scope.crypto});
     scope.addEventListener('install',event=>event.waitUntil((async()=>{
-      const cache=await ctx.caches.open(shellName);if(paths.size)await cache.addAll([...paths]);await scope.skipWaiting();
+      // A new shell hash must fetch its own bytes, even when the HTTP cache
+      // considers the old scripts at these same paths fresh.
+      const cache=await ctx.caches.open(shellName);
+      if(paths.size)await cache.addAll([...paths].map(path=>new Request(new URL(path,ctx.origin),{cache:'reload'})));
+      await scope.skipWaiting();
     })()));
     // Each build's shell lives in its own cache, so the ones older builds left behind go.
     scope.addEventListener('activate',event=>event.waitUntil((async()=>{

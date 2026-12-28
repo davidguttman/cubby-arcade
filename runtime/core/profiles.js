@@ -19,6 +19,7 @@
   // Per tab: the player the hub launched with. A game page always runs as that
   // player, whatever another tab chooses; switching happens only on the hub.
   const PIN_KEY = 'cubby:profile';
+  const FRIENDS_KEY = 'cubby:friends:v1';
   const AVATARS = Object.freeze(['fox', 'frog', 'bear', 'bunny', 'panda', 'owl', 'cat', 'chick']);
   // A fresh Cubby has one player, Cubby, wearing the Cubby house. The first child to
   // press + takes that player over: same id, same saves, their animal and name.
@@ -229,7 +230,8 @@
     };
   }
 
-  // Runs in a game page that a host marked. The first player needs nothing.
+  // Runs in a game page that a host marked. Pin the player before applying a
+  // feed-copy prefix: friendships belong to the player, game saves to the copy.
   function enterGamePage(win) {
     const script = win.document && win.document.currentScript;
     if (!script || !script.hasAttribute || !script.hasAttribute('data-cubby-profile')) return null;
@@ -237,6 +239,21 @@
     try { storage = win.localStorage; session = win.sessionStorage; } catch (_) { return null; }
     if (!storage) return null;
     const id = current({storage, session}), copy = copyOf(win.location && win.location.pathname);
+    const game = /^\/(?:games|__cubby_games__)\/([a-z0-9][a-z0-9-]{0,79})(?:~[a-f0-9]{12})?\//.exec(win.location?.pathname || '');
+    if (game) {
+      const key = prefix(id) + FRIENDS_KEY;
+      // Loading a game never advertises a child. Only an explicit watch or
+      // connection in its multiplayer screen starts network activity.
+      win.CubbyFriends = Object.freeze({async open() {
+        const {createFriends} = await import('./friends.js');
+        const directory = createFriends(game[1], {
+          read: () => JSON.parse(storage.getItem(key) || '[]'),
+          write: rows => storage.setItem(key, JSON.stringify(rows))
+        });
+        directory.list(); // fail here, not in the game's first input handler
+        return directory;
+      }});
+    }
     if (id === FIRST && !copy) return id;
     const scoped = scopeStorage(storage, id, copy);
     try { Object.defineProperty(win, 'localStorage', {configurable: true, enumerable: true, get: () => scoped}); } catch (_) {}
@@ -247,5 +264,5 @@
     return id;
   }
 
-  return {FIRST, REGISTRY_KEY, PIN_KEY, AVATARS, CUBBY, ANIMAL_NAMES, NAME_LENGTH, SHARED_KEYS, cleanName, validId, prefix, copyPrefix, copyOf, scopeStorage, readRegistry, current, createProfiles, enterGamePage};
+  return {FIRST, REGISTRY_KEY, PIN_KEY, FRIENDS_KEY, AVATARS, CUBBY, ANIMAL_NAMES, NAME_LENGTH, SHARED_KEYS, cleanName, validId, prefix, copyPrefix, copyOf, scopeStorage, readRegistry, current, createProfiles, enterGamePage};
 });

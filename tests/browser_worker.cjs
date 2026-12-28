@@ -7,14 +7,20 @@ function worker(network){
  const stores=new Map(),listeners={},requests=[];
  const caches={async open(name){if(!stores.has(name))stores.set(name,new Map());const c=stores.get(name);return {
    async put(k,v){c.set(String(k),v.clone());},async match(k){return c.get(String(k))?.clone();},
-   async addAll(paths){for(const p of paths){const r=await scope.fetch(new Request(origin+p));c.set(origin+p,r);}}};},
+   async addAll(paths){for(const p of paths){const req=typeof p==='string'?new Request(origin+p):p;const r=await scope.fetch(req);c.set(req.url,r);}}};},
   async keys(){return [...stores.keys()];},async delete(name){return stores.delete(name);}};
  const scope={location:{origin},caches,indexedDB:{},crypto:globalThis.crypto,clients:{claim:async()=>{}},skipWaiting:async()=>{},
-  addEventListener(type,fn){listeners[type]=fn;},fetch:async request=>{requests.push(new URL(request.url).pathname);return network(new URL(request.url).pathname);}};
+  addEventListener(type,fn){listeners[type]=fn;},fetch:async request=>{requests.push(new URL(request.url).pathname);return network(new URL(request.url).pathname,request);}};
  const lifecycle=async type=>{let done;listeners[type]({waitUntil(p){done=p;}});await done;};
  const fetch=async path=>{let answer;listeners.fetch({request:new Request(origin+path),respondWith(p){answer=p;},waitUntil(){}});return answer&&(await answer).text();};
  return {scope,stores,requests,lifecycle,fetch};
 }
+test('a new shell must not import the prior HTTP-cached profile bridge into its offline cache',async()=>{
+ const w=worker(async (_,request)=>new Response(request.cache==='reload'?'current':'stale'));
+ attachWorker(w.scope,{shellVersion:'new',shellPaths:['/runtime/core/profiles.js']});
+ await w.lifecycle('install');await w.lifecycle('activate');
+ assert.equal(await w.fetch('/runtime/core/profiles.js'),'current');
+});
 test('the shell answers from this build\'s saved copy, the catalogs from the network first, and old builds\' shells go',async()=>{
  let online=true,build='one';
  const w=worker(async path=>{if(!online)throw TypeError('offline');return new Response(build+':'+path);});

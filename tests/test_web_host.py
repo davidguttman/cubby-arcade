@@ -159,6 +159,11 @@ with tempfile.TemporaryDirectory() as tmp:
             inventory = json.loads((output / 'hub-manifest.json').read_text())['files']
             self.assertNotIn('/cubby-worker.js', inventory)
             self.assertIn('/runtime/core/browser-bootstrap.js', inventory)
+            # Games import the friend API on demand, even after an offline launch.
+            for module in ('friends.js', 'friend-link.js', 'friend-presence.js'):
+                name = '/runtime/core/' + module
+                self.assertIn(name, settings['shellPaths'])
+                self.assertEqual(inventory[name]['sha256'], hashlib.sha256((web.HERE / name[1:]).read_bytes()).hexdigest())
 
     def test_export_validates_package_and_adds_host_shell_and_shared_launcher(self):
         with tempfile.TemporaryDirectory() as tmp:

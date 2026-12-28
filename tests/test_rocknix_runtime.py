@@ -556,7 +556,8 @@ class RuntimeTests(unittest.TestCase):
         # Players: the game page gets the launching player's storage, and the hub its pictures.
         self.assertIn(b'<script data-cubby-profile src="/runtime/core/profiles.js"></script>', game[1])
         # keyboard.js/.css: the one on-screen keyboard, for player names and the Wi-Fi password.
-        for name in ('game-feeds.js', 'profiles.js', 'avatars.js', 'keyboard.js', 'keyboard.css'):
+        for name in ('game-feeds.js', 'profiles.js', 'avatars.js', 'keyboard.js', 'keyboard.css',
+                     'friends.js', 'friend-link.js', 'friend-presence.js'):
             served = self.request('GET', '/runtime/core/' + name)
             self.assertEqual((served[0], served[1]), (200, (ROOT / 'runtime/core' / name).read_bytes()))
         self.assertLess(page.index(b'/runtime/core/profiles.js'), page.index(b'/runtime/core/platform.js'))

@@ -7,6 +7,10 @@ const {assetPath,gameScope,requireHubFrame,SaveStore,GameLibrary}=require('../de
 test('desktop protocol confines assets and sender game scope',()=>{
   assert.equal(assetPath('hub://app/games/demo/index.html','/tmp/site'),'/tmp/site/games/demo/index.html');
   assert.equal(assetPath('hub://app/runtime/core/preferences.js','/tmp/site'),'/tmp/site/runtime/core/preferences.js');
+  const friends=new URL('/runtime/core/friends.js','hub://app/games/demo/play.html');
+  for(const file of ['friends.js','friend-link.js','friend-presence.js']){
+    assert.equal(assetPath(new URL(file,friends).href,'/tmp/site'),'/tmp/site/runtime/core/'+file);
+  }
   for(const url of ['https://evil/index.html','hub://evil/index.html','hub://app/%2e%2e/%2fetc/passwd','hub://app/foo%00'])assert.throws(()=>assetPath(url,'/tmp/site'));
   assert.equal(gameScope('hub://app/games/demo/play.html'),'demo');
   assert.equal(gameScope('hub://app/%67ames/%64emo/%70lay.html'),'demo');
