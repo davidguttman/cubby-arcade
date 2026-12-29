@@ -39,6 +39,30 @@ test('empty legacy profile maps preserve custom feeds and explicit opt-outs, whi
 });
 test('profile changes reject stale catalog and library completions',async()=>{const f=fixture(),p=createPlatform(f);await p.setFeedConfig(config(true));let finish,started;const ready=new Promise(r=>started=r);const gate=new Promise(r=>finish=r);f.bridge.fetchCatalog=async()=>{started();await gate;return [game('early')];};const pending=p.catalog();await ready;await p.useProfile('p_kid');finish();await assert.rejects(pending,/profile/i);});
 
+const legacy='https://cubby.david.app/catalog';
+for(const [from,to] of [[legacy,A],[A,legacy]])test(`a plain game from ${from} is visible through the other stable address during install and after an offline restart`,async()=>{
+ const only=url=>({schema:1,feeds:[{url,name:'Cubby',enabled:true}]});
+ const f=fixture(),p=createPlatform(f),install=f.bridge.install;
+ await p.useProfile('p_kid');await p.setFeedConfig(only(to));
+ await p.useProfile('p_first');await p.setFeedConfig(only(from));
+ f.bridge.fetchCatalog=async()=>[game('stable')];
+ f.bridge.install=async id=>{
+  await install(id);await p.useProfile('p_kid');
+  assert.deepEqual(await p.library(),f.games,'visible as soon as native activation exposes the game');
+ };
+ await p.install('stable');
+ assert.deepEqual(await p.library(),f.games);
+ f.bridge.fetchCatalog=async()=>{throw Error('offline');};
+ const q=createPlatform(f);await q.useProfile('p_kid');
+ assert.deepEqual(await q.library(),f.games,'no catalog from the other address needed');
+ assert.deepEqual(await q.catalog(),[],'the pinned catalog is not a substitute for browsing');
+ assert.deepEqual(await q.library(),f.games);
+ assert.deepEqual(await q.feedConfig(),only(to));
+ const pin={feed_url:from,manifest_url:game('stable').manifest_url};
+ assert.deepEqual(f.disk().sources.stable,pin);
+ assert.deepEqual((await q.updateOffer('stable'))._source,pin);
+ assert.deepEqual(f.installs,['stable']);
+});
 test('beta bytes exposed during an in-flight install stay hidden after switching to a child',async()=>{
  const f=fixture(),p=createPlatform(f);await p.setFeedConfig(config(true));await p.catalog();let finish,started;const ready=new Promise(r=>started=r),gate=new Promise(r=>finish=r);
  f.bridge.install=async id=>{f.games.push(game(id));started();await gate;};const installing=p.install(E);await ready;await p.useProfile('p_kid');assert.deepEqual(await p.library(),[]);finish();await installing;assert.deepEqual(await p.library(),[]);await p.useProfile('p_first');assert.equal((await p.library()).length,1);
