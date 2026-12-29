@@ -98,7 +98,7 @@ the same words. No images: send a small description or an address. Something lar
 in the queue by an earlier version stays there, counted as waiting, and holds nothing up.
 
 A `hello` must always fit too. `fitHello` gives things up in this order: Store pictures,
-companion pictures, the tail of the Store (marked `more`, and the phone says there are
+companion pictures, game versions, the tail of the Store (marked `more`, and the phone says there are
 more on the Cubby), companion titles, then the whole list of games, and last the feeds. A
 phone that hears no list keeps the one it had; it is never sent part of the games list,
 which would look like games removed. An ordinary shelf of seven games fits whole.
@@ -220,6 +220,18 @@ for a game its Store offers and does not already have, and does not wait for it:
 phone follows the game's state in the announcements that come after. Like every setting,
 it is taken when the Cubby is on its home screen. A Cubby from before this tells no
 `store`, and its page shows no such section.
+
+## Game versions and checking for updates
+
+Each game under **On this Cubby** shows the version installed and the one its feed has, and
+**Check for updates** looks for newer ones now. The Cubby tells both in its settings
+(`versions: {checking, games: {id: {installed, store?, state?}}}` from `phoneVersions` in
+`runtime/core/hub.js`; `state` is `updating` or `failed`). `store` is what the game's release
+manifest said when the Cubby last checked, not a fresh request, so it is missing until the first
+check. Hosts report it as `version` in the game's install state from the moment the manifest is
+read, and keep it there when the download fails. The phone sends `{check: {}}` on `link.settings`;
+the hub then runs its ordinary update sweep at once, for the games of whoever is playing. A Cubby
+from before this tells no `versions`, and its page shows neither.
 
 ## Updating a Cubby from the phone
 

@@ -411,3 +411,18 @@ test('the home-screen notice stays dismissed on this phone, and can be brought b
   later.elements['install-again'].click(); assert.deepEqual(shown(later), [true, false]); assert.equal(later.elements['install-details'].open, true);
   assert.deepEqual(shown(installPage({standalone: true, stored: {'cubby:parents:install-dismissed:v1': '1'}})), [false, false], 'the installed app offers neither');
 });
+
+test('each game shows the version on the Cubby and in its Store, and a check for newer ones is asked for once', async () => {
+  const sent = [], games = {same:{installed:'1.0.0',store:'1.0.0'},behind:{installed:'1.0.0',store:'1.1.0',state:'failed'},moving:{installed:'2.0.0',store:'2.1.0',state:'updating'},fresh:{installed:'3.0.0'},unread:{installed:'4.0.0',state:'failed'},bad:{installed:'<b>x</b>',store:'1.0.0'}};
+  const cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:Object.keys(games),companions:[],settingsDone:[],settings:{versions:{checking:false,games}}};
+  const p = await companionPage([cubby]); (await p.link).settings = {send(body, to) { sent.push([body, to]); return 'm1'; }}; p.change();
+  const lines = () => p.all().filter(n => /^game-version/.test(n.className || '')).map(n => n.textContent), button = () => p.all().find(n => /check-games/.test(n.className || ''));
+  assert.deepEqual(lines(), ['Installed 1.0.0 · Store 1.0.0','Installed 1.0.0 · Store 1.1.0','Couldn’t update','Installed 2.0.0 · Store 2.1.0','Updating…','Installed 3.0.0','Installed 4.0.0','Couldn’t check for updates']);
+  assert.equal(button().textContent, 'Check for updates'); button().listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{check:{}},{to:'room'}]]);
+  assert.equal(button().textContent, 'Checking…'); assert.equal(button().disabled, true);
+  cubby.connected = false; p.change(); assert.equal(button().textContent, 'Waiting for Cubby');
+  cubby.connected = true; cubby.settingsDone = ['m1']; cubby.settings.versions.checking = true; p.change(); assert.equal(button().textContent, 'Checking…');
+  cubby.settings.versions.checking = false; p.change(); assert.equal(button().textContent, 'Check for updates'); assert.equal(button().disabled, false);
+  delete cubby.settings.versions; p.change(); assert.equal(button(), undefined, 'an older Cubby shows no dead button'); assert.deepEqual(lines(), []);
+});

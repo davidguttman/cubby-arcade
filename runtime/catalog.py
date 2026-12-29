@@ -363,13 +363,16 @@ def install_files(release, root, developer=False, key=None):
     return manifest
 
 
-def stage_entry(entry, root, developer=False, key=None):
+def stage_entry(entry, root, developer=False, key=None, on_version=None):
     """Download and verify a game's current file release without activating it.
 
     Returns its inventory, or None for a legacy ZIP release, which has no separate
     stage. An unchanged current release costs one manifest and no file reads.
+    on_version hears the version on offer before anything is downloaded.
     """
     release = resolve_entry(entry, developer)
+    if on_version:
+        on_version(release['version'])
     if release.get('schema_version') != 2:
         return None
     root = Path(root).absolute()

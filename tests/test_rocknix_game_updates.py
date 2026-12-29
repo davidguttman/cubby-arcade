@@ -251,6 +251,7 @@ class GameUpdates(unittest.TestCase):
         self.publisher.publish('1.0.1')
         del self.publisher.documents['/1.0.1/play.html']
         with patch('traceback.print_exc'):
-            self.update('error')
+            # A paired phone shows which version could not be had.
+            self.assertEqual(self.update('error'), {'phase': 'error', 'version': '1.0.1'})
         self.assertEqual(self.version(), '1.0.0')
         self.assertIn(b'1.0.0', self.request('GET', '/games/demo/play.html')[1])

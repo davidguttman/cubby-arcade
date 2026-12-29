@@ -135,7 +135,8 @@ class GameInstaller{
  constructor(library,options={}){this.library=library;this.fetch=options.fetch||globalThis.fetch;this.canActivate=options.canActivate||(()=>true);this.onChange=options.onChange||(()=>{});this.catalog=[];this.states={};this.jobs=new Map();this.pending=new Map();this.checking=null;}
  setCatalog(entries){this.catalog=validateCatalog(JSON.stringify(entries));}
  status(){return structuredClone(this.states);}
- state(id,phase,details={}){this.states[id]={phase,...details};this.onChange(this.status());}
+ // A job carries the version its manifest named through to the end, a failure included.
+ state(id,phase,details={}){const version=phase!=='checking'&&!phase.startsWith('uninstall')&&this.states[id]?.version;this.states[id]={phase,...(version?{version}:{}),...details};this.onChange(this.status());}
  install(id,{offer}={}){
   if(!installKey(id))return Promise.reject(Error('Invalid game id'));
   if(this.jobs.has(id))return this.jobs.get(id);
@@ -162,6 +163,7 @@ class GameInstaller{
  async run(entry,id=entry.id){
   this.state(id,'checking');const signal=AbortSignal.timeout(120000);
   const release=validateRelease(JSON.parse((await download(this.fetch,entry.manifest_url,MAX_MANIFEST,signal)).toString('utf8')),entry.id,entry.manifest_url);
+  this.state(id,'checking',{version:release.version});
   const installed=this.library.entries().find(e=>e.id===id);
   // A check runs every few minutes in the hub: an unchanged release costs one manifest.
   if(release.schema_version===2&&installed?.version===release.version&&sameInventory(this.library.release(id).manifest,fileInventory(release))){this.state(id,'installed',{version:release.version});return installed;}

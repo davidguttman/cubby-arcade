@@ -79,7 +79,7 @@ test('pre-companion saved historical identities remain reinstallable after upgra
  assert.equal((await s.bridge.library())[0].version,'1.0');
 });
 test('bad bytes and quota failure cannot replace an active release',async()=>{
- const s=await setup();await s.bridge.catalog();await s.bridge.install('test-game');const before=await s.bridge.library();s.manifest.version='1.1';s.breakDownloads();await assert.rejects(s.bridge.install('test-game'),/checksum|size/);assert.deepEqual(await s.bridge.library(),before);
+ const s=await setup();await s.bridge.catalog();await s.bridge.install('test-game');const before=await s.bridge.library();s.manifest.version='1.1';s.breakDownloads();await assert.rejects(s.bridge.install('test-game'),/checksum|size/);assert.deepEqual((await s.bridge.installStatus())['test-game'],{phase:'error',version:'1.1'});assert.deepEqual(await s.bridge.library(),before);
  assert.equal((await s.caches.keys()).filter(n=>n.startsWith('cubby-game-')).length,1);
  const original=s.caches.open;s.caches.open=async name=>{if(name.startsWith('cubby-game-'))return {put:async()=>{throw Error('QuotaExceededError');}};return original(name);};
  await assert.rejects(s.bridge.install('test-game'));assert.deepEqual(await s.bridge.library(),before);

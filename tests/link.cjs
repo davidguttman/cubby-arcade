@@ -512,3 +512,10 @@ test('the handheld transport says where things stand, passes on a refusal, and n
   const link = Link.createLink({role: 'cubby', storage: memoryStorage(), transport: make(), setInterval: () => null}); await link.start();
   assert.match(await Promise.race([link.beginPairing(), new Promise(done => setTimeout(() => done('stalled'), 500))]), /^[A-Za-z0-9_-]{22}$/);
 });
+
+test('game versions are given up before any game in the Store is', () => {
+  const {fitHello} = require('../runtime/core/link.js');
+  const value = {games: ['a'], settings: {store: {games: [{id: 'a', title: 'A', state: 'store'}]}, versions: {games: {a: {installed: '1'.repeat(400)}}}}};
+  const fitted = fitHello(value, 300);
+  assert.equal(fitted.settings.versions, undefined); assert.equal(fitted.settings.store.games.length, 1); assert.ok(value.settings.versions);
+});

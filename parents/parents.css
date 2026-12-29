@@ -58,6 +58,8 @@ button.own-feed{display:flex;align-items:center;gap:12px;width:100%;padding:12px
 .offers{display:flex;flex-direction:column;gap:10px}
 .offer,button.game{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:16px;background:var(--raised);color:inherit;text-align:left}
 .game .chevron{padding-right:8px}.offer-title>span{display:block}.game-controls{font-size:14px;font-weight:600;color:var(--honey)}
+.game-version{font-size:14px;font-weight:500;color:var(--soft);overflow-wrap:anywhere}.game-version.busy{color:var(--honey)}.game-version.bad{color:var(--bad)}
+button.check-games{margin-top:12px}button.check-games:disabled{opacity:.6;cursor:default}
 .offer img,.game img,.offer-blank{flex:none;width:84px;aspect-ratio:3/2;object-fit:cover;border-radius:10px;background:var(--bg)}
 .offer-blank{display:grid;place-items:center}.offer-blank .house{width:26px;opacity:.55}
 .offer-title{flex:1;min-width:0;font-weight:700;font-size:16px}

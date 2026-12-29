@@ -1542,3 +1542,22 @@ test('Back cancels a pending uninstall during a game update and it never deletes
  action('back');assert.equal(host.querySelector('.uninstall-confirm').open,false);
  release();await settle();assert.equal(removed,false);hub.dispose();
 });
+
+test('a paired phone is told each game\'s version here and in its feed, and can have them checked now',async()=>{
+ let provider=null,heard=null,states=null,announced=0,finish=null;const updates=[],here=[{id:'one',title:'One',artwork:'cover.png',entrypoint:'/games/one/',version:'1.0.0'}];
+ const link={setGamesProvider(){},setSettingsProvider(fn){provider=fn;},settings:{onMessage(fn){heard=fn;}},announce(){announced++;},pairings:()=>[],onChange:()=>()=>{}};
+ const {hub}=mountedHub(here,[{id:'one',title:'One',manifest_url:'https://a.test/m.json',artwork:'https://a.test/a.png'}],{install:true},
+  {installedGames:async()=>here,onInstallState(fn){states=fn;return ()=>{};},update:async id=>{updates.push(id);if(updates.length>1)await new Promise(resolve=>{finish=resolve;});},feedSettings:async()=>({players:{}}),setPlayerFeeds:async()=>({})},{CubbyLink:{ready:Promise.resolve(link)},AbortController,document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){}});
+ await settle();await settle();
+ const told=async()=>JSON.parse(JSON.stringify((await provider()).versions));
+ assert.deepEqual(await told(),{checking:false,games:{one:{installed:'1.0.0'}}});assert.deepEqual(updates,['one'],'the ordinary check on opening');
+ announced=0;states({one:{phase:'downloading',version:'1.1.0',received:1,total:9}});
+ assert.deepEqual((await told()).games.one,{installed:'1.0.0',store:'1.1.0',state:'updating'});
+ states({one:{phase:'downloading',version:'1.1.0',received:5,total:9}});assert.equal(announced,1,'download progress is not posted');
+ states({one:{phase:'error',version:'1.1.0'}});assert.deepEqual((await told()).games.one,{installed:'1.0.0',store:'1.1.0',state:'failed'});
+ await heard({body:{check:{}}});await heard({body:{check:{}}});await settle();await settle();
+ assert.deepEqual(updates,['one','one'],'one check however often it is asked for');assert.equal((await told()).checking,true);
+ here[0]={...here[0],version:'1.1.0'};states({one:{phase:'installed',version:'1.1.0'}});finish();await settle();await settle();
+ assert.deepEqual(await told(),{checking:false,games:{one:{installed:'1.1.0',store:'1.1.0'}}});
+ hub.dispose();
+});

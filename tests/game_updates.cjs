@@ -131,3 +131,10 @@ test('hub.js is the only place that schedules game updates, and every host mount
  assert.match(fs.readFileSync('runtime/index.html','utf8'),/hub\.js/);
  assert.match(fs.readFileSync('rocknix/server.py','utf8'),/runtime\/index\.html/);
 });
+test('a check asked for while a sweep is out runs a fresh one after it',async()=>{
+ const s=hub();let sweeps=0;const gates=[];
+ const updates=startGameUpdates(s.win,{library:async()=>{sweeps++;await new Promise(resolve=>gates.push(resolve));return [];},catalog:async()=>[],update:async()=>{}});
+ let done=false;updates.check().then(()=>done=true);await settle();assert.equal(sweeps,1);
+ gates[0]();await settle();await settle();assert.equal(sweeps,2);assert.equal(done,false);
+ gates[1]();await settle();await settle();assert.equal(done,true);updates.stop();
+});

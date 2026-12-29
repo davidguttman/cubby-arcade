@@ -562,7 +562,12 @@ class State:
         try:
             with self.lock:
                 self.status[game_id] = {'phase': 'downloading'}
-            manifest = catalog.stage_entry(entry, self.games, developer=self.developer, key=game_id)
+
+            def offered(version):
+                with self.lock:
+                    self.status[game_id] = {'phase': 'downloading', 'version': version}
+
+            manifest = catalog.stage_entry(entry, self.games, developer=self.developer, key=game_id, on_version=offered)
             if manifest is None:
                 self.install_legacy(entry, game_id)
                 return
@@ -576,7 +581,8 @@ class State:
             import traceback
             traceback.print_exc()
             with self.lock:
-                self.status[game_id] = {'phase': 'error'}
+                # Which version could not be had stays known, for a paired phone to show.
+                self.status[game_id] = {**self.status.get(game_id, {}), 'phase': 'error'}
         finally:
             with self.lock:
                 self.busy = False

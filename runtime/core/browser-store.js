@@ -131,7 +131,8 @@
   }
   function createBridge(options={}){
     const ctx=context(options),listeners=new Set(),jobs=new Map(),states={};
-    const state=(id,phase,details={})=>{states[id]={phase,...details};for(const listener of listeners)try{listener(structuredClone(states));}catch{/* Observer failures cannot change an install. */}};
+    // A job carries the version its manifest named through to the end, a failure included.
+    const state=(id,phase,details={})=>{const version=phase!=='checking'&&!phase.startsWith('uninstall')&&states[id]?.version;states[id]={phase,...(version?{version}:{}),...details};for(const listener of listeners)try{listener(structuredClone(states));}catch{/* Observer failures cannot change an install. */}};
     const feedKey=ctx.origin+'/__cubby_feed_state__';
     const fetched=new Map();
     async function readFeedState(){
@@ -203,6 +204,7 @@
       signal.throwIfAborted();
       // Bytes are kept and served under the key; the release must be the game it names.
       const manifest=validateRelease(JSON.parse(new TextDecoder().decode(raw)),gameOf(id),url);
+      state(id,'checking',{version:manifest.version});
       // Preserve the saved pre-companion identity format for releases without it.
       const identity=m=>JSON.stringify([m.id,m.version,m.runtime,m.entrypoint,m.artwork,m.attract??null,m.screenshots??[],Object.entries(m.files).map(([path,file])=>[path,file.size,file.sha256]).sort(([a],[b])=>a.localeCompare(b)),...(m.companion?[Companions.validateCompanion(m.companion)]:[])]);
       // All retained releases remain immutable, not just the active version.

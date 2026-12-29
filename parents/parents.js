@@ -314,11 +314,30 @@
     return store.games.filter(game => game && typeof game.id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}(~[a-f0-9]{12})?$/.test(game.id) && typeof game.title === 'string' && game.title && game.title.length <= 120
       && (game.artwork === undefined || (typeof game.artwork === 'string' && /^https:\/\/[^\s"'<>]{1,2040}$/.test(game.artwork))));
   }
+  // Which version of each game is on the Cubby and which its feed has, and a check for newer ones
+  // asked for from here. The Cubby says both; an older Cubby says neither and shows nothing.
+  const checks = new Map();   // cubby -> the check this phone asked for, until the Cubby has taken it
+  const isVersion = value => typeof value === 'string' && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,79}$/.test(value);
+  function toldVersions(cubby) { const told = cubby.settings?.versions; return told && told.games && typeof told.games === 'object' ? told : null; }
+  function versionLine(words, told) {
+    if (!told || !isVersion(told.installed)) return;
+    add(words, 'span', 'Installed ' + told.installed + (isVersion(told.store) ? ' · Store ' + told.store : ''), 'game-version');
+    if (told.state === 'updating') add(words, 'span', 'Updating…', 'game-version busy');
+    else if (told.state === 'failed') add(words, 'span', told.store === told.installed || !isVersion(told.store) ? 'Couldn’t check for updates' : 'Couldn’t update', 'game-version bad');
+  }
+  function checkButton(link, cubby, card, told) {
+    if (!told || !link.settings) return;
+    const sent = checks.get(cubby.id);
+    if (sent && (cubby.settingsDone?.includes(sent.id) || Date.now() - sent.at > 10 * 60 * 1000)) checks.delete(cubby.id);
+    const asking = checks.has(cubby.id), busy = asking || (told.checking && cubby.connected);
+    const go = add(card, 'button', !busy ? 'Check for updates' : cubby.connected ? 'Checking…' : 'Waiting for Cubby', 'quiet check-games'); go.type = 'button'; go.disabled = !!busy;
+    go.addEventListener('click', () => { try { checks.set(cubby.id, {id: link.settings.send({check: {}}, {to: cubby.id}), at: Date.now()}); } catch (_) {} render(link); });
+  }
   // What is on the Cubby. A game with grown-up controls is a row that opens them; the others are only listed.
   function ownGames(link, cubby, page, store) {
     const card = add(page, 'section', '', 'card own-games'); add(card, 'h2', 'On this Cubby');
     if (!Array.isArray(cubby.companions)) { add(card, 'p', 'Games show here once this Cubby is on its home screen. If they don’t, update Cubby.', 'hint'); return; }
-    const told = new Map((store || []).map(game => [game.id, game])), rows = new Map();
+    const told = new Map((store || []).map(game => [game.id, game])), rows = new Map(), versions = toldVersions(cubby);
     for (const game of cubby.companions) {
       if (!game || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(game.id) || !cubby.games?.includes(game.id) || rows.has(game.id)) continue;
       try { rows.set(game.id, {id: game.id, companion: win.CubbyLinkAPI.validateCompanion(game.companion)}); } catch (_) {}
@@ -332,10 +351,12 @@
       picture(row, known?.artwork || game.companion?.artwork);
       const words = add(row, 'span', '', 'offer-title'), plainId = game.id.replace(/~.*$/, '').replace(/-/g, ' ');
       add(words, 'span', known?.title || game.companion?.title || plainId.charAt(0).toUpperCase() + plainId.slice(1));
+      if (versions && Object.hasOwn(versions.games, game.id)) versionLine(words, versions.games[game.id]);
       if (!game.companion) continue;
       row.type = 'button'; add(words, 'span', 'Grown-up controls', 'game-controls'); add(row, 'span', '›', 'chevron');
       row.addEventListener('click', () => openCompanion(link, cubby, game));
     }
+    checkButton(link, cubby, card, versions);
   }
   function addGames(link, cubby, page, store) {
     if (!store) return;

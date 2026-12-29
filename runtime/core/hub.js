@@ -43,6 +43,8 @@ function startGameUpdates(win,platform){
  win.addEventListener('online',check);win.document.addEventListener('visibilitychange',visible);
  check();
  return {
+  // Asked for by a grown-up: a sweep already out may have passed the game they mean, so look afresh after it.
+  async check(){await running;check();await running;},
   // Installing or removing a game waits for its turn; hosts run one package job at a time.
   busy:()=>!!running,
   idle:()=>running||Promise.resolve(),
@@ -416,7 +418,7 @@ function mount(host){
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
   // from behind the question. Changes wait on the line until this hub is the page showing.
-  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{}),...(updateInfo&&platform.updateNow?{update:updateInfo}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
+  if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{}),...(await phoneVersions()),...(updateInfo&&platform.updateNow?{update:updateInfo}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
    // A host keeps its own copy of this Cubby's name (its updates page, tools on a plugged-in
    // computer): hand it over each time the hub opens, so a host that lost it has it again.
    if(platform.setDeviceName)platform.setDeviceName(platform.deviceName()).catch(()=>{});}
@@ -437,6 +439,37 @@ function mount(host){
    ...(typeof game.artwork==='string'&&/^https:\/\//.test(game.artwork)&&game.artwork.length<=2048?{artwork:game.artwork}:{}),
    state:owned.has(game.id)?'installed':busy.includes(installStates[game.id]?.phase)?'installing':installStates[game.id]?.phase==='error'?'failed':'store'}))}};
  }
+ // Which version of each game is here, and which its feed had when a host last read that game's
+ // release: every update check reads it, so a phone is told without another request. A version
+ // stays known when its download fails, which is when a grown-up most needs to see it.
+ const gameVersions=new Map();let checkingGames=false;
+ function noteVersions(states){
+  let changed=false;
+  for(const [id,s] of Object.entries(states)){
+   if(!s)continue;const before=gameVersions.get(id),store=typeof s.version==='string'?s.version:before?.store;
+   const state=s.phase==='error'?'failed':['downloading','verifying'].includes(s.phase)?'updating':['installed','pending'].includes(s.phase)?'':before?.state||'';
+   if(before?.store===store&&(before?.state||'')===state)continue;
+   gameVersions.set(id,{store,state});changed=true;
+  }
+  if(changed)link?.announce?.();
+ }
+ async function phoneVersions(){
+  if(!platform.update||!platform.installedGames)return {};
+  try{
+   const games={};
+   for(const {id,version} of await platform.installedGames()){
+    if(typeof version!=='string')continue;const known=gameVersions.get(id);
+    games[id]={installed:version,...(known?.store?{store:known.store}:{}),...(known?.state?{state:known.state}:{})};
+   }
+   return {versions:{checking:checkingGames,games}};
+  }catch{return {};}
+ }
+ // Not waited on: the phone follows it in the announcements.
+ function checkGames(){
+  if(disposed||checkingGames||!platform.update)return;
+  checkingGames=true;
+  gameUpdates.check().then(()=>refreshLibrary()).catch(()=>{}).finally(()=>{checkingGames=false;if(!disposed)link?.announce?.();});
+ }
  let phoneWork=Promise.resolve();
  function phoneSetting(body){
   const job=phoneWork.then(async()=>{
@@ -444,6 +477,8 @@ function mount(host){
    // It is not waited on; the phone follows it in the announcements, which carry each game's state.
    // This Cubby's own software, asked for from the phone: check, download and install, as the updates page does.
    if(body?.update&&typeof body.update==='object'){if(!disposed&&platform.updateNow)try{await platform.updateNow();await refreshNotice();}catch{}return;}
+   // Every game here, looked for and updated now instead of at the next five-minute check.
+   if(body?.check&&typeof body.check==='object'){checkGames();return;}
    const wanted=body?.install;
    if(wanted&&typeof wanted==='object'){
     const id=wanted.id,busy=installBusy;
@@ -1115,8 +1150,8 @@ function mount(host){
    resolve();
   }}finally{installWorker=null;}
  }
- const unsubscribeInstall=platform.onInstallState?.(states=>{if(disposed)return;states=withRequested(states);const installedChanged=Object.entries(states).some(([id,s])=>s.phase==='installed'&&(installStates[id]?.phase!=='installed'||installStates[id]?.version!==s.version));installStates=states;installChanged();if(starterPending&&state.view==='library')renderGrid();if(installedChanged&&!starterPending)refreshLibrary();});
- platform.installStatus?.().then(states=>{if(!disposed){installStates=withRequested(states);installChanged();}}).catch(()=>{});
+ const unsubscribeInstall=platform.onInstallState?.(states=>{if(disposed)return;noteVersions(states);states=withRequested(states);const installedChanged=Object.entries(states).some(([id,s])=>s.phase==='installed'&&(installStates[id]?.phase!=='installed'||installStates[id]?.version!==s.version));installStates=states;installChanged();if(starterPending&&state.view==='library')renderGrid();if(installedChanged&&!starterPending)refreshLibrary();});
+ platform.installStatus?.().then(states=>{if(!disposed){noteVersions(states);installStates=withRequested(states);installChanged();}}).catch(()=>{});
  const gameUpdates=startGameUpdates(win,platform);
  function hideDetail(){retirePreview();detail.replaceChildren();previewShell=null;state.detail=null;detail.hidden=true;body.classList.remove('has-detail');markSelection();}
  // Back changes focus, not selection: a populated shelf always has usable actions.

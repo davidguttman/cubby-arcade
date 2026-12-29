@@ -121,7 +121,7 @@
   }
 
   /* What a device says about itself must always fit one post. Give up what is only nice to have first:
-   * store pictures, companion pictures, the tail of the Store (saying there is `more`), companion titles.
+   * store pictures, companion pictures, game versions, the tail of the Store (saying there is `more`), companion titles.
    * Past that leave a whole part out, never part of one: a phone keeps the last list it heard when it
    * hears none, but a short list would look like games taken away. */
   function fitHello(value, max = MAX_HELLO) {
@@ -132,6 +132,7 @@
     const strip = (list, key) => { for (let i = list.length - 1; i >= 0 && !fits(); i--) delete list[i][key]; };
     if (store) strip(store.games, 'artwork');
     strip(companions.map(item => item.companion), 'artwork');
+    if (!fits() && value.settings) delete value.settings.versions;
     // Games already on the Cubby go first: the phone's Store is for the others.
     while (store && store.games.length && !fits()) { const owned = store.games.map(game => game.state).lastIndexOf('installed'); store.games.splice(owned < 0 ? -1 : owned, 1); store.more = true; }
     strip(companions.map(item => item.companion), 'title');
