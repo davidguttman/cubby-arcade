@@ -19,8 +19,11 @@
   dismiss?.addEventListener('click', () => setDismissed(true));
   again?.addEventListener('click', () => { setDismissed(false); if (details) details.open = true; win.scrollTo?.(0, 0); });
   const installed = () => installedHere || display.matches || nav.standalone === true;
+  // A phone can say it is offline when it is not. A Cubby heard from just now proves it wrong.
+  let link = null;
+  function renderOffline() { offline.hidden = nav.onLine !== false || !!link?.pairings().some(cubby => cubby.connected); }
   function render() {
-    offline.hidden = nav.onLine !== false;
+    renderOffline();
     const offer = !installed() && !!win.isSecureContext;
     card.hidden = !offer || dismissed; if (again) again.hidden = !offer || !dismissed;
     button.hidden = !prompt || installed();
@@ -64,6 +67,7 @@
     finally { button.disabled = false; render(); }
   });
   render();
+  win.CubbyLink?.ready.then(ready => { if (!ready) return; link = ready; link.onChange(renderOffline); renderOffline(); });
   if (win.isSecureContext && nav.serviceWorker) {
     win.addEventListener('load', () => {
       nav.serviceWorker.register('worker.js', {scope: '/parents/', updateViaCache: 'none'}).catch(() => {

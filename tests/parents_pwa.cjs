@@ -48,11 +48,11 @@ test('worker uses fresh shell online and deletes only its own obsolete caches', 
   let result; w.events.fetch({request:{method:'GET',url:'https://cubby.example/parents/parents.js',mode:'cors'},respondWith(p) { result = p; }});
   assert.equal(await (await result).text(), 'fresh');
 });
-function installPage({ios = false, standalone = false, online = true, agent, stored = {}} = {}) {
+function installPage({ios = false, standalone = false, online = true, agent, stored = {}, link} = {}) {
   const events = {}, elements = {}, registration = [];
   for (const id of ['install-card','install-button','install-help','offline-note','install-steps','install-demo','install-details','install-dismiss','install-again']) elements[id] = {hidden: true, addEventListener(type, fn) { this[type] = fn; }};
   const display = {matches:standalone,addEventListener() {}}, navigator = {onLine:online,userAgent:agent||(ios?'iPhone':'Android'),serviceWorker:{register(...args) { registration.push(args); return Promise.resolve(); }}};
-  const window = {localStorage:{getItem:k => stored[k] ?? null,setItem(k,v) { stored[k] = v; },removeItem(k) { delete stored[k]; }},document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
+  const window = {CubbyLink:link && {ready:Promise.resolve(link)},localStorage:{getItem:k => stored[k] ?? null,setItem(k,v) { stored[k] = v; },removeItem(k) { delete stored[k]; }},document:{getElementById: id => elements[id]},navigator,isSecureContext:true,matchMedia:() => display,addEventListener(type, fn) { events[type] = fn; }};
   vm.runInNewContext(read('parents/install.js').toString(), {window});
   return {events,elements,navigator,registration};
 }
@@ -68,6 +68,14 @@ test('standalone hides installation; iOS explains Share and offline state follow
   assert.equal(installPage({standalone:true}).elements['install-card'].hidden,true);
   const p = installPage({ios:true,online:false}); assert.match(p.elements['install-help'].textContent,/Share.*Add to Home Screen/); assert.equal(p.elements['offline-note'].hidden,false);
   p.navigator.onLine=true; p.events.online(); assert.equal(p.elements['offline-note'].hidden,true);
+});
+test('a phone that wrongly says it is offline shows no offline note while a Cubby is heard', async () => {
+  const cubby = {connected:true}; let changed;
+  const p = installPage({online:false,link:{pairings:() => [cubby],onChange(fn) { changed = fn; }}}), note = p.elements['offline-note'];
+  await Promise.resolve(); assert.equal(note.hidden,true);
+  p.events.offline(); assert.equal(note.hidden,true);
+  cubby.connected = false; changed(); assert.equal(note.hidden,false,'the Cubby went quiet too');
+  cubby.connected = true; changed(); assert.equal(note.hidden,true);
 });
 test('installed app can consume a pasted trusted pairing link, rejecting arbitrary sites and relay URLs', () => {
   const window = {location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js')};
