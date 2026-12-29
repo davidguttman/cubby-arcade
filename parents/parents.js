@@ -62,7 +62,7 @@
     app.replaceChildren();
     const panel = add(app, 'section', '', 'companion-panel');
     const bar = add(panel, 'div', '', 'companion-bar');
-    const back = add(bar, 'button', '‹ All games', 'companion-back'); back.type = 'button';
+    const back = add(bar, 'button', '‹ Back', 'companion-back'); back.type = 'button';
     add(bar, 'span', game.companion.title || game.id, 'companion-title');
     const status = add(panel, 'p', 'Opening game controls…', 'hint companion-status'); status.setAttribute('role', 'status');
     const retry = add(panel, 'button', 'Try again', 'companion-retry'); retry.hidden = true;
@@ -93,7 +93,7 @@
     frame.addEventListener('load', () => { if (firstLoad) { firstLoad = false; return; } connect(); });
     frame.addEventListener('error', () => failed('Couldn’t load these game controls. Check your connection and try again.'));
     if (connect()) frame.src = game.companion.url;
-    win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
+    win.history?.pushState({...place(), up: depth() + 1, cubbyCompanion: true}, '', win.location.pathname);
     back.focus?.();
   }
   // A Cubby's own game feeds, changed from here. The Cubby says what each player has; a
@@ -126,14 +126,11 @@
     if (feed.state === 'loaded' || feed.state === 'cached') return [feed.count + (feed.count === 1 ? ' game' : ' games') + (feed.state === 'cached' ? ' · saved copy' : ''), ''];
     return ['', ''];
   }
-  function openFeeds(link, cubbyId, adding, who) {
-    if (active) return;
+  // The Feeds tab. It stays in the page while the Cubby says things, so nothing half typed is lost.
+  function mountFeeds(link, cubbyId, parent, who) {
     let player = who || null, editing = false;
     const cubbyNow = () => link.pairings().find(item => item.id === cubbyId && item.confirmed);
-    app.replaceChildren();
-    const panel = add(app, 'section', '', 'feeds-panel'), bar = add(panel, 'div', '', 'companion-bar');
-    const back = add(bar, 'button', '‹ Back', 'companion-back'); back.type = 'button';
-    const heading = add(bar, 'span', '', 'companion-title');
+    const panel = add(parent, 'section', '', 'feeds-panel');
     const chips = add(panel, 'div', '', 'feed-players'), note = add(panel, 'p', '', 'hint feed-note');
     note.setAttribute('role', 'status');
     const form = add(panel, 'form', '', 'card feed-add'); add(form, 'h2', 'Add a feed');
@@ -190,9 +187,8 @@
     function draw() {
       if (editing) return;   // keep what is being typed; the list catches up on Save or Cancel
       const cubby = cubbyNow(), players = cubby ? feedPlayers(cubby) : [];
-      if (!players.length) return close();
+      if (!players.length) return;
       if (!players.some(each => each.id === player)) player = players[0].id;
-      heading.textContent = 'Game feeds · ' + (cubby.name || 'Cubby');
       chips.replaceChildren(); chips.hidden = players.length < 2;
       for (const each of players) {
         const chip = add(chips, 'button', '', 'feed-player' + (each.id === player ? ' on' : '')); chip.type = 'button'; chip.setAttribute('aria-pressed', String(each.id === player));
@@ -216,18 +212,14 @@
       const feeds = JSON.parse(form.dataset.feeds || '[]');
       if (change([...feeds, {url: address, name: title || address, enabled: true}])) { url.value = ''; name.value = ''; }
     });
-    const stopWatching = link.onChange(draw);
-    function close() { if (!active) return; active = null; stopWatching(); app.classList?.remove('with-feeds'); render(link); }
-    active = {close}; app.classList?.add('with-feeds');
-    back.addEventListener('click', () => { if (win.history?.state?.cubbyCompanion) win.history.back(); else close(); });
-    win.history?.pushState({cubbyCompanion: true}, '', win.location.pathname);
-    draw(); if (active) (adding && !form.hidden ? url : back).focus?.();
+    draw();
+    return {id: cubbyId, draw, add() { if (!form.hidden) url.focus?.(); }};
   }
-  win.addEventListener?.('popstate', () => { if (active) active.close(); else if (view && win.CubbyLink) win.CubbyLink.ready.then(link => { if (link) list(link); }); });
+  win.addEventListener?.('popstate', () => { if (active) active.close(); else if (win.CubbyLink) win.CubbyLink.ready.then(link => { if (link) { arrive(); render(link); } }); });
   win.addEventListener?.('pagehide', () => active?.close());
   // A newer app is out when the site's stamp is no longer the one this page loaded. The
   // shell is always fetched fresh, so a reload is the whole update; it happens only on
-  // the home screen, never under open game controls or a feed being typed. An app left
+  // a page with nothing to lose, never under open game controls or the Feeds tab. An app left
   // in the background is not reloaded by the phone, so look each time it comes back.
   let looked = 0, newer = null;
   async function freshen() {
@@ -236,7 +228,7 @@
       looked = Date.now();
       try { const reply = await win.fetch('shell.js', {cache: 'no-store'}), found = reply.ok && /CubbyShell='([0-9a-f]+)'/.exec(await reply.text()); if (found && found[1] !== mine) newer = found[1]; } catch (_) {}
     }
-    if (!newer || active || doc.visibilityState === 'hidden') return;
+    if (!newer || active || feedsTab || doc.visibilityState === 'hidden') return;
     // Once per version: a host serving mixed copies must never spin the page.
     try { if (win.sessionStorage.getItem('cubby:parents:reloaded') === newer) return; win.sessionStorage.setItem('cubby:parents:reloaded', newer); } catch (_) { return; }
     win.location.reload();
@@ -244,14 +236,40 @@
   doc.addEventListener?.('visibilitychange', () => { if (doc.visibilityState === 'visible') freshen(); });
   win.addEventListener?.('pageshow', freshen);
   win.setInterval?.(freshen, 15 * 60 * 1000);
-  // Two levels, like any app: the list of this phone's Cubbies, and one Cubby's own page. `view` is the
-  // Cubby whose page is open. A phone with one Cubby opens on that Cubby until its owner goes back to the list.
-  let view = null, listed = false;
+  // Two levels, like any app: the list of this phone's Cubbies, and one Cubby, which has tabs along the bottom.
+  // `view` is the Cubby that is open, `tab` its tab and `game` the game whose page is open in Games. A phone with
+  // one Cubby opens on that Cubby until its owner goes back to the list. The phone's own back button follows the
+  // same steps: each history entry holds where it is and how many steps `up` the Cubby's Home tab is.
+  let view = null, listed = false, tab = 'home', game = null, shelf = 'installed', feedsTab = null;
+  const TABS = [
+    ['home', 'Home', '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"/>'],
+    ['games', 'Games', '<path d="M8 7h8a5 5 0 0 1 5 5v2.5a2.5 2.5 0 0 1-4.6 1.4L15.5 15h-7l-.9.9A2.5 2.5 0 0 1 3 14.5V12a5 5 0 0 1 5-5ZM8 9.5v3M6.5 11h3M15.5 11h.01M17.5 11h.01"/>'],
+    ['feeds', 'Feeds', '<path d="M5 5a14 14 0 0 1 14 14M5 11a8 8 0 0 1 8 8M6 18h.01" stroke-width="2.6"/>'],
+    ['settings', 'Settings', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>']];
+  function place() { return {cubby: view, tab, game}; }
+  function depth() { return win.history?.state?.up || 0; }
+  function arrive() {
+    const at = win.history?.state; view = null; tab = 'home'; game = null;
+    if (typeof at?.cubby !== 'string') return;
+    view = at.cubby; if (TABS.some(([id]) => id === at.tab)) tab = at.tab; if (typeof at.game === 'string') game = at.game;
+  }
+  function go(link, next, open) {
+    const up = depth();
+    if (next === 'home') { if (up) return win.history.go(-up); tab = 'home'; game = null; }
+    else if (next === tab && game && !open) { if (up > 1) return win.history.back(); game = null; }
+    else {
+      const deeper = tab === 'home' || !!open; if (next === tab && !open) { win.scrollTo?.(0, 0); return; }
+      tab = next; game = open || null;
+      if (deeper) win.history?.pushState({...place(), up: up + 1}, '', win.location.pathname);
+      else win.history?.replaceState?.({...place(), up}, '', win.location.pathname);
+    }
+    render(link); win.scrollTo?.(0, 0);
+  }
   const HOUSE = '<svg class="house" viewBox="0 0 48 48" aria-hidden="true"><path class="roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/><rect class="door" x="11" y="20" width="26" height="18" rx="6"/><g class="face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/><path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>';
   const called = cubby => cubby.name || (cubby.setup && !cubby.confirmed ? 'New Cubby' : 'Cubby');
   function said(cubby) { return cubby.connected ? ['Online', ' on'] : cubby.confirmed ? ['Away', ''] : cubby.setup ? ['Setting up', ' new'] : ['Pairing…', ' new']; }
-  function show(link, id) { view = id; listed = false; win.history?.pushState({cubbyPage: true}, '', win.location.pathname); render(link); win.scrollTo?.(0, 0); }
-  function list(link) { view = null; listed = true; render(link); }
+  function show(link, id) { view = id; listed = true; tab = 'home'; game = null; win.history?.pushState({...place(), up: 0}, '', win.location.pathname); render(link); win.scrollTo?.(0, 0); }
+  function list(link) { view = null; tab = 'home'; game = null; listed = true; render(link); win.scrollTo?.(0, 0); }
   function rename(link, cubby) {
     // A name for each Cubby, so two in one house can be told apart. A Cubby that can be named keeps it,
     // so every phone and the Cubby's own screens show the same one; an older Cubby is only named on this phone.
@@ -307,7 +325,6 @@
   // whoever is playing and where each game stands; this phone only asks, on the settings line no game
   // can reach, and the Cubby installs exactly as if download had been pressed on it.
   const asked = new Map();   // cubby/game -> when this phone asked, until the Cubby says it has started
-  const FEW = 3, everything = new Set();   // Cubbies whose whole Store is unfolded
   function picture(row, artwork) { if (artwork) { const img = add(row, 'img'); img.src = artwork; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; } else add(row, 'span', '', 'offer-blank').innerHTML = HOUSE; }
   function offered(cubby) {
     const store = cubby.settings?.store; if (!store || !Array.isArray(store.games)) return null;   // a Cubby from before this says no Store
@@ -319,11 +336,12 @@
   const checks = new Map();   // cubby -> the check this phone asked for, until the Cubby has taken it
   const isVersion = value => typeof value === 'string' && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,79}$/.test(value);
   function toldVersions(cubby) { const told = cubby.settings?.versions; return told && told.games && typeof told.games === 'object' ? told : null; }
-  function versionLine(words, told) {
-    if (!told || !isVersion(told.installed)) return;
-    add(words, 'span', 'Installed ' + told.installed + (isVersion(told.store) ? ' · Store ' + told.store : ''), 'game-version');
-    if (told.state === 'updating') add(words, 'span', 'Updating…', 'game-version busy');
-    else if (told.state === 'failed') add(words, 'span', told.store === told.installed || !isVersion(told.store) ? 'Couldn’t check for updates' : 'Couldn’t update', 'game-version bad');
+  // One number when the two are the same, both when a newer one is waiting, and what is happening instead when something is.
+  function versionWords(told) {
+    if (!told || !isVersion(told.installed)) return null;
+    if (told.state === 'updating') return ['Updating…', ' busy'];
+    if (told.state === 'failed') return [told.store === told.installed || !isVersion(told.store) ? 'Couldn’t check for updates' : 'Couldn’t update', ' bad'];
+    return [told.installed + (isVersion(told.store) && told.store !== told.installed ? ' → ' + told.store : ''), ''];
   }
   function checkButton(link, cubby, card, told) {
     if (!told || !link.settings) return;
@@ -333,55 +351,85 @@
     const go = add(card, 'button', !busy ? 'Check for updates' : cubby.connected ? 'Checking…' : 'Waiting for Cubby', 'quiet check-games'); go.type = 'button'; go.disabled = !!busy;
     go.addEventListener('click', () => { try { checks.set(cubby.id, {id: link.settings.send({check: {}}, {to: cubby.id}), at: Date.now()}); } catch (_) {} render(link); });
   }
-  // What is on the Cubby. A game with grown-up controls is a row that opens them; the others are only listed.
-  function ownGames(link, cubby, page, store) {
-    const card = add(page, 'section', '', 'card own-games'); add(card, 'h2', 'On this Cubby');
-    if (!Array.isArray(cubby.companions)) { add(card, 'p', 'Games show here once this Cubby is on its home screen. If they don’t, update Cubby.', 'hint'); return; }
-    const told = new Map((store || []).map(game => [game.id, game])), rows = new Map(), versions = toldVersions(cubby);
-    for (const game of cubby.companions) {
-      if (!game || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(game.id) || !cubby.games?.includes(game.id) || rows.has(game.id)) continue;
-      try { rows.set(game.id, {id: game.id, companion: win.CubbyLinkAPI.validateCompanion(game.companion)}); } catch (_) {}
+  // What is on the Cubby, or null when it has not said.
+  function installed(cubby, store) {
+    if (!Array.isArray(cubby.companions)) return null;
+    const told = new Map((store || []).map(each => [each.id, each])), rows = new Map(), versions = toldVersions(cubby);
+    for (const each of cubby.companions) {
+      if (!each || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(each.id) || !cubby.games?.includes(each.id) || rows.has(each.id)) continue;
+      try { rows.set(each.id, {id: each.id, companion: win.CubbyLinkAPI.validateCompanion(each.companion)}); } catch (_) {}
     }
-    for (const game of store || []) if (game.state === 'installed' && !rows.has(game.id)) rows.set(game.id, {id: game.id});
+    for (const each of store || []) if (each.state === 'installed' && !rows.has(each.id)) rows.set(each.id, {id: each.id});
     for (const id of cubby.games || []) if (!rows.has(id)) rows.set(id, {id});
-    if (!rows.size) { add(card, 'p', 'No games yet.', 'hint'); return; }
-    const list = add(card, 'div', '', 'offers');
-    for (const game of rows.values()) {
-      const known = told.get(game.id), row = add(list, game.companion ? 'button' : 'div', '', game.companion ? 'game' : 'offer');
-      picture(row, known?.artwork || game.companion?.artwork);
-      const words = add(row, 'span', '', 'offer-title'), plainId = game.id.replace(/~.*$/, '').replace(/-/g, ' ');
-      add(words, 'span', known?.title || game.companion?.title || plainId.charAt(0).toUpperCase() + plainId.slice(1));
-      if (versions && Object.hasOwn(versions.games, game.id)) versionLine(words, versions.games[game.id]);
-      if (!game.companion) continue;
-      row.type = 'button'; add(words, 'span', 'Grown-up controls', 'game-controls'); add(row, 'span', '›', 'chevron');
-      row.addEventListener('click', () => openCompanion(link, cubby, game));
-    }
-    checkButton(link, cubby, card, versions);
+    return [...rows.values()].map(row => {
+      const known = told.get(row.id), plainId = row.id.replace(/~.*$/, '').replace(/-/g, ' ');
+      return {...row, artwork: known?.artwork || row.companion?.artwork, title: known?.title || row.companion?.title || plainId.charAt(0).toUpperCase() + plainId.slice(1),
+        version: versions && Object.hasOwn(versions.games, row.id) ? versions.games[row.id] : null};
+    });
   }
-  function addGames(link, cubby, page, store) {
-    if (!store) return;
-    const more = cubby.settings.store.more, games = store.filter(game => game.state !== 'installed');
-    if (!games.length && !more) return;
-    const card = add(page, 'section', '', 'card add-games'); add(card, 'h2', 'Add games');
-    const list = add(card, 'div', '', 'offers');
-    // A game on its way, or one that failed, is never folded out of sight.
-    const waiting = game => { const at = asked.get(cubby.id + '/' + game.id); return at && Date.now() - at <= 10 * 60 * 1000; };
-    const all = everything.has(cubby.id) || games.length <= FEW + 1; let room = FEW;
-    for (const game of games) {
-      const key = cubby.id + '/' + game.id;
-      if (asked.has(key) && (game.state !== 'store' || !waiting(game))) asked.delete(key);
-      if (!all && game.state === 'store' && !asked.has(key) && room-- <= 0) continue;
-      const row = add(list, 'div', '', 'offer'); picture(row, game.artwork);
-      add(row, 'span', game.title, 'offer-title');
-      if (game.state === 'installing') add(row, 'span', 'Installing…', 'offer-state busy');
-      else if (asked.has(key)) add(row, 'span', cubby.connected ? 'Asking Cubby…' : 'Waiting for Cubby', 'offer-state busy');
-      else {
-        const go = add(row, 'button', game.state === 'failed' ? 'Try again' : 'Add', 'offer-add'); go.type = 'button'; go.setAttribute('aria-label', 'Add ' + game.title + ' to ' + called(cubby));
-        go.addEventListener('click', () => { try { link.settings.send({install: {id: game.id}}, {to: cubby.id}); asked.set(key, Date.now()); } catch (_) {} render(link); });
+  function addable(store) { return (store || []).filter(each => each.state !== 'installed'); }
+  function gamesTab(link, cubby, page, store) {
+    const games = installed(cubby, store), more = addable(store), canAdd = more.length || cubby.settings?.store?.more;
+    if (!canAdd) shelf = 'installed';
+    else {
+      const pick = add(page, 'div', '', 'segments');
+      for (const [id, label] of [['installed', 'Installed' + (games ? ' (' + games.length + ')' : '')], ['add', 'Add games' + (more.length ? ' (' + more.length + ')' : '')]]) {
+        const choice = add(pick, 'button', label, 'segment' + (shelf === id ? ' on' : '')); choice.type = 'button'; choice.setAttribute('aria-pressed', String(shelf === id));
+        choice.addEventListener('click', () => { shelf = id; render(link); });
       }
     }
-    if (!all) { const show = add(card, 'button', 'Show all ' + games.length, 'quiet show-all'); show.type = 'button'; show.addEventListener('click', () => { everything.add(cubby.id); render(link); }); }
-    if (more) add(card, 'p', 'There are more games in the Store on the Cubby itself.', 'hint');
+    if (shelf === 'add') return addGames(link, cubby, page, more);
+    if (!games) { add(page, 'p', 'Games show here once this Cubby is on its home screen. If they don’t, update Cubby.', 'hint'); return; }
+    if (!games.length) { add(page, 'p', 'No games yet.', 'hint'); return; }
+    const grid = add(page, 'div', '', 'game-grid');
+    for (const each of games) {
+      const tile = add(grid, 'button', '', 'game'); tile.type = 'button'; picture(tile, each.artwork);
+      add(tile, 'span', each.title, 'game-title');
+      const words = versionWords(each.version); if (words) add(tile, 'span', words[0], 'game-version' + words[1]);
+      tile.addEventListener('click', () => go(link, 'games', each.id));
+    }
+    checkButton(link, cubby, page, toldVersions(cubby));
+  }
+  function gamePage(link, cubby, page, each) {
+    const cover = add(page, 'div', '', 'game-cover'); picture(cover, each.artwork);
+    add(page, 'h2', each.title, 'big');
+    if (each.companion) { const open = add(page, 'button', 'Grown-up controls', 'game-controls'); open.type = 'button'; open.addEventListener('click', () => openCompanion(link, cubby, each)); }
+    if (!each.version || !isVersion(each.version.installed)) return;
+    const facts = add(page, 'dl', '', 'card facts');
+    const fact = (label, value) => { const line = add(facts, 'div'); add(line, 'dt', label); add(line, 'dd', value); };
+    fact('Installed', each.version.installed); if (isVersion(each.version.store)) fact('Store', each.version.store);
+    if (each.version.state) { const [word, cls] = versionWords(each.version); add(page, 'p', word, 'game-version' + cls); }
+  }
+  function addGames(link, cubby, page, games) {
+    const list = add(page, 'div', '', 'offers');
+    const waiting = each => { const at = asked.get(cubby.id + '/' + each.id); return at && Date.now() - at <= 10 * 60 * 1000; };
+    for (const each of games) {
+      const key = cubby.id + '/' + each.id;
+      if (asked.has(key) && (each.state !== 'store' || !waiting(each))) asked.delete(key);
+      const row = add(list, 'div', '', 'offer'); picture(row, each.artwork);
+      add(row, 'span', each.title, 'offer-title');
+      if (each.state === 'installing') add(row, 'span', 'Installing…', 'offer-state busy');
+      else if (asked.has(key)) add(row, 'span', cubby.connected ? 'Asking Cubby…' : 'Waiting for Cubby', 'offer-state busy');
+      else {
+        const get = add(row, 'button', each.state === 'failed' ? 'Try again' : 'Add', 'offer-add'); get.type = 'button'; get.setAttribute('aria-label', 'Add ' + each.title + ' to ' + called(cubby));
+        get.addEventListener('click', () => { try { link.settings.send({install: {id: each.id}}, {to: cubby.id}); asked.set(key, Date.now()); } catch (_) {} render(link); });
+      }
+    }
+    if (cubby.settings.store.more) add(page, 'p', 'There are more games in the Store on the Cubby itself.', 'hint');
+  }
+  // Home says how many games there are and what is happening to them; the games themselves are a tab away.
+  function gamesCard(link, cubby, page, store) {
+    const games = installed(cubby, store); if (!games) return;
+    const card = add(page, 'button', '', 'card games-card'); card.type = 'button';
+    const words = add(card, 'span', '', 'offer-title'); add(words, 'span', games.length ? games.length + (games.length === 1 ? ' game' : ' games') : 'No games yet');
+    const count = (list, test) => list.filter(test).length, busy = [];
+    for (const [many, word] of [[count(addable(store), each => each.state === 'installing'), 'installing'], [count(games, each => each.version?.state === 'updating'), 'updating']]) if (many) busy.push(many + ' ' + word);
+    if (busy.length) add(words, 'span', busy.join(' · '), 'game-version busy');
+    const failed = count(addable(store), each => each.state === 'failed') + count(games, each => versionWords(each.version)?.[0] === 'Couldn’t update');
+    if (failed) add(words, 'span', failed + ' couldn’t install or update', 'game-version bad');
+    if (games.length) { const covers = add(card, 'span', '', 'covers'); for (const each of games.slice(0, 3)) picture(covers, each.artwork); }
+    add(card, 'span', '›', 'chevron');
+    card.addEventListener('click', () => { shelf = games.length ? 'installed' : 'add'; go(link, 'games'); });
   }
   // This line replaced an older one. While older-cubbies.js is part of this page it hears both kinds of Cubby,
   // and one that is away is only away. Without it, a Cubby from before cannot be heard and looks the same as
@@ -399,6 +447,7 @@
   }
   // A family's own games come from feeds they add, and that is what most of them open this page for. So this is
   // first: the feeds they have added and how each is doing, and one button to add another.
+  let feedsFor = null;   // the player whose feeds the Feeds tab opens on
   function ownFeeds(link, cubby, page) {
     if (!win.HandheldGameFeeds || !link.settings) return;
     const players = feedPlayers(cubby); if (!players.length) return;
@@ -413,18 +462,18 @@
     }
     if (mine.size) {
       const list = add(card, 'div', '', 'offers');
-      for (const {feed, who, waiting} of mine.values()) {
+      for (const {feed, who, waiting} of [...mine.values()].slice(0, 3)) {
         const row = add(list, 'button', '', 'own-feed'), words = add(row, 'span', '', 'offer-title'); row.type = 'button';
         add(words, 'span', feed.name);
         const [word, cls] = waiting ? ['Waiting for Cubby', ''] : feedStatus(feed), whose = players.length > 1 ? who.map(each => each.name).join(', ') : '';
         const line = [word, whose].filter(Boolean).join(' · '); if (line) add(words, 'span', line, 'feed-line' + cls);
         add(row, 'span', '›', 'chevron');
-        row.addEventListener('click', () => openFeeds(link, cubby.id, false, who[0].id));
+        row.addEventListener('click', () => { feedsFor = who[0].id; go(link, 'feeds'); });
       }
     }
-    const go = add(card, 'button', 'Add a game feed', 'add-feed'); go.type = 'button'; go.addEventListener('click', () => openFeeds(link, cubby.id, true));
+    if (mine.size > 3) { const all = add(card, 'button', 'Show all ' + mine.size, 'quiet show-all'); all.type = 'button'; all.addEventListener('click', () => go(link, 'feeds')); }
+    const another = add(card, 'button', 'Add a game feed', 'add-feed'); another.type = 'button'; another.addEventListener('click', () => { go(link, 'feeds'); feedsTab?.add(); });
     const links = add(card, 'div', '', 'own-links');
-    const all = add(links, 'button', 'All game feeds', 'text-link'); all.type = 'button'; all.addEventListener('click', () => openFeeds(link, cubby.id));
     makeGame(links);
   }
   function makeGame(parent) { const more = add(parent, 'a', 'How to make a game', 'text-link'); more.href = 'https://cubbyarcade.com/make-games-for-cubby'; more.target = '_blank'; more.rel = 'noopener'; }
@@ -443,55 +492,93 @@
       render(link);
     });
   }
-  // In the order a grown-up needs it: is it on, their own games, an update, the other games, then what is rarely touched.
-  function cubbyPage(link, cubby) {
-    app.replaceChildren();
+  function tabBar(link, parent) {
+    const bar = add(parent, 'nav', '', 'tabs'); bar.setAttribute('aria-label', 'Cubby');
+    for (const [id, label, icon] of TABS) {
+      const each = add(bar, 'button', '', 'tab' + (tab === id ? ' on' : '')); each.type = 'button'; if (tab === id) each.setAttribute('aria-current', 'page');
+      add(each, 'span', '', 'tab-icon').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + '</svg>'; add(each, 'span', label);
+      each.addEventListener('click', () => go(link, id));
+    }
+  }
+  function tabHead(cubby, parent) {
+    parent.replaceChildren(); add(parent, 'h1', TABS.find(([id]) => id === tab)[1]);
+    const which = add(parent, 'span', '', 'tab-cubby'), [word, cls] = said(cubby); add(which, 'span', called(cubby), 'cubby-name'); add(which, 'span', word, 'state' + cls);
+  }
+  function forget(link, cubby, parent) {
+    const remove = add(parent, 'button', 'Forget ' + called(cubby), 'quiet forget'); remove.type = 'button';
+    remove.addEventListener('click', () => { if (win.confirm('Forget ' + called(cubby) + '? You can pair again from its settings.')) { link.removePairing(cubby.id); list(link); } });
+  }
+  function hero(link, cubby) {
     const bar = add(app, 'div', '', 'page-bar');
     const back = add(bar, 'button', '‹ Cubbies', 'page-back'); back.type = 'button';
-    back.addEventListener('click', () => { if (win.history?.state?.cubbyPage) win.history.back(); else list(link); });
-    const hero = add(app, 'section', '', 'hero'), mark = add(hero, 'span', '', 'cubby-mark big'); mark.innerHTML = HOUSE;
-    const about = add(hero, 'div', '', 'hero-text');
-    const title = add(about, 'button', '', 'name'); title.type = 'button';
-    add(title, 'span', called(cubby)); add(title, 'span', '✎', 'pen'); title.setAttribute('aria-label', 'Rename ' + called(cubby));
-    if (cubby.label && cubby.label === cubby.ownName) link.renamePairing(cubby.id, '');
-    title.addEventListener('click', () => rename(link, cubby));
+    back.addEventListener('click', () => { if (win.history?.state?.cubby && !depth()) win.history.back(); else list(link); });
+    const top = add(app, 'section', '', 'hero'), mark = add(top, 'span', '', 'cubby-mark big'); mark.innerHTML = HOUSE;
+    const about = add(top, 'div', '', 'hero-text'); add(about, 'h1', called(cubby));
     const [word, cls] = said(cubby), line = add(about, 'div', '', 'hero-line'); add(line, 'span', word, 'state' + cls);
     if (cubby.confirmed) for (const player of cubby.players) { const who = add(line, 'span', '', 'who'); add(who, 'span', FACES[player.avatar] || '🙂', 'face'); add(who, 'span', player.name); }
-    const page = add(app, 'div', '', 'page');
-    if (!cubby.confirmed && cubby.setup) guide(page, cubby);
-    else if (!cubby.confirmed) { const card = add(page, 'section', '', 'card'); add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'waiting'); if (unheard(cubby)) add(card, 'p', 'Still pairing? The Cubby may need its software update first: open its gear tab and choose updates, then show a new code.', 'hint may-update'); }
-    else {
-      if (!cubby.connected) add(page, 'p', 'This Cubby is off or out of reach. Changes you make wait until it’s next on its home screen.' + (unheard(cubby) ? ' ' + mayNeedUpdate : ''), 'away-note');
-      const told = software(cubby), store = offered(cubby);
-      ownFeeds(link, cubby, page);
-      updateCard(link, cubby, page, told);
-      ownGames(link, cubby, page, store);
-      addGames(link, cubby, page, store);
-      const untold = win.HandheldGameFeeds && link.settings && !cubby.settings;
-      const settings = untold || told ? add(page, 'section', '', 'card settings') : null; if (settings) add(settings, 'h2', untold ? 'Settings' : 'Cubby software', 'settings-head');
-      // Nothing here would look like nothing to find. A Cubby tells its settings from its home screen, so
-      // silence is an older Cubby, one mid-game, or one not heard from since this app updated.
-      if (untold) add(settings, 'p', 'Settings show here once this Cubby is on its home screen with version 0.60 or newer. To update it, open its gear tab and choose updates.', 'hint needs-update');
-      if (told) { const version = add(settings, 'div', '', 'software-line'); add(version, 'span', 'Version ' + told.installed, 'software-version'); if (!told.next && !told.busy && !unheard(cubby)) add(version, 'span', 'Up to date ✓', 'offer-state done'); }
+  }
+  // Nothing here would look like nothing to find. A Cubby tells its settings from its home screen, so
+  // silence is an older Cubby, one mid-game, or one not heard from since this app updated.
+  function untold(cubby, page) { if (!cubby.settings) add(page, 'p', 'Settings show here once this Cubby is on its home screen with version 0.60 or newer. To update it, open its gear tab and choose updates.', 'hint needs-update'); }
+  function settingsTab(link, cubby, page) {
+    const card = add(page, 'section', '', 'card settings'), told = software(cubby);
+    const name = add(card, 'button', '', 'setting name'); name.type = 'button'; name.setAttribute('aria-label', 'Rename ' + called(cubby));
+    add(name, 'span', 'Name'); const value = add(name, 'span', '', 'setting-value'); add(value, 'span', called(cubby)); add(value, 'span', '✎', 'pen');
+    name.addEventListener('click', () => rename(link, cubby));
+    if (told) {
+      const line = add(card, 'div', '', 'setting software-line'); add(line, 'span', 'Software'); const version = add(line, 'span', '', 'setting-value');
+      add(version, 'span', 'Version ' + told.installed, 'software-version'); if (!told.next && !told.busy && !unheard(cubby)) add(version, 'span', 'Up to date ✓', 'offer-state done');
     }
-    const remove = add(app, 'button', 'Forget ' + called(cubby), 'quiet forget'); remove.type = 'button';
-    remove.addEventListener('click', () => { if (win.confirm('Forget ' + called(cubby) + '? You can pair again from its settings.')) { link.removePairing(cubby.id); list(link); } });
+    untold(cubby, page); updateCard(link, cubby, page, told); forget(link, cubby, page);
+  }
+  // Home is what a grown-up looks at first: is it on, their own games, an update, and how many games it has.
+  function cubbyPage(link, cubby) {
+    if (cubby.label && cubby.label === cubby.ownName) link.renamePairing(cubby.id, '');
+    if (!cubby.confirmed) {
+      tab = 'home'; game = null; feedsTab = null; app.replaceChildren(); hero(link, cubby);
+      const page = add(app, 'div', '', 'page');
+      if (cubby.setup) guide(page, cubby);
+      else { const card = add(page, 'section', '', 'card'); add(card, 'p', 'Keep the Cubby on and this page open for a moment.', 'waiting'); if (unheard(cubby)) add(card, 'p', 'Still pairing? The Cubby may need its software update first: open its gear tab and choose updates, then show a new code.', 'hint may-update'); }
+      return forget(link, cubby, app);
+    }
+    const feeds = tab === 'feeds' && win.HandheldGameFeeds && link.settings && feedPlayers(cubby).length > 0;
+    if (feeds && feedsTab?.id === cubby.id) { tabHead(cubby, feedsTab.head); feedsTab.draw(); return; }
+    feedsTab = null; app.replaceChildren();
+    const store = offered(cubby), open = tab === 'games' && game ? (installed(cubby, store) || []).find(each => each.id === game) : null;
+    let top = null;
+    if (tab === 'home') hero(link, cubby);
+    else if (open) { const back = add(add(app, 'div', '', 'page-bar'), 'button', '‹ Games', 'game-back'); back.type = 'button'; back.addEventListener('click', () => go(link, 'games')); }
+    else { top = add(app, 'div', '', 'tab-head'); tabHead(cubby, top); }
+    const page = add(app, 'div', '', 'page');
+    if (tab === 'home') {
+      if (!cubby.connected) add(page, 'p', 'This Cubby is off or out of reach. Changes you make wait until it’s next on its home screen.' + (unheard(cubby) ? ' ' + mayNeedUpdate : ''), 'away-note');
+      ownFeeds(link, cubby, page); updateCard(link, cubby, page, software(cubby)); gamesCard(link, cubby, page, store); untold(cubby, page);
+    } else if (open) gamePage(link, cubby, page, open);
+    else if (tab === 'games') gamesTab(link, cubby, page, store);
+    else if (tab === 'settings') settingsTab(link, cubby, page);
+    else if (feeds) { feedsTab = mountFeeds(link, cubby.id, page, feedsFor); feedsTab.head = top; feedsFor = null; }
+    else if (cubby.settings) add(page, 'p', 'To add feeds from here, update this Cubby.', 'hint');
+    else untold(cubby, page);
+    tabBar(link, app);
   }
   function render(link) {
     // Keep the embedded document and any in-progress edits alive while the
     // shared connection updates; the bridge pushes state into it separately.
     win.CubbyCarry?.();   // iPhone: keep the page's address able to hand these Cubbies to the home-screen app
     if (active) return;
-    if (newer) freshen();
     const cubbies = link.pairings();
-    if (!cubbies.length) { view = null; return unpaired(); }
     if (!view && !listed && cubbies.length === 1) view = cubbies[0].id;
     const open = view && cubbies.find(cubby => cubby.id === view);
-    if (open) cubbyPage(link, open); else { view = null; home(link, cubbies); }
+    if (!open || tab !== 'feeds') feedsTab = null;
+    if (newer) freshen();
+    app.classList?.toggle('with-tabs', !!open?.confirmed); app.classList?.toggle('inner', !!open?.confirmed && tab !== 'home');
+    if (!cubbies.length) { view = null; return unpaired(); }
+    if (open) cubbyPage(link, open); else { view = null; tab = 'home'; game = null; home(link, cubbies); }
   }
   if (!win.CubbyLink) unpaired('This browser can’t connect to a Cubby. Try the phone’s own browser.');
   else win.CubbyLink.ready.then(async link => {
     if (!link) return unpaired(win.CubbyPairingCode ? 'That code couldn’t be used. Open Add a phone on the Cubby again and scan the new code.' : 'This browser can’t connect to a Cubby. Try the phone’s own browser.');
+    arrive();   // a page that was reloaded opens where it was
     link.onChange(() => render(link));
     let fresh = null;
     if (win.CubbyPairingCode) { try { fresh = await link.acceptPairing(win.CubbyPairingCode, win.CubbyPairingSetup ? {keep: true} : undefined); } catch (_) {} }

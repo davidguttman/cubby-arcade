@@ -44,10 +44,10 @@ details.card{padding:6px 18px}details.card[open]{padding-bottom:18px}
 
 /* One Cubby's page */
 .page-bar{margin:0 -6px 6px}
-button.page-back{background:transparent;color:var(--honey);padding:10px 8px;min-height:44px;font-weight:700}
+button.page-back,button.game-back{background:transparent;color:var(--honey);padding:10px 8px;min-height:44px;font-weight:700}
 .hero{display:flex;align-items:center;gap:14px;margin:4px 4px 20px}.hero-text{min-width:0;flex:1}
 .hero-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}.who{display:inline-flex;align-items:center;gap:5px;font-size:15px;font-weight:600}.who .face{font-size:17px}
-button.name{background:none;padding:0;min-height:0;color:inherit;font-weight:800;font-size:24px;letter-spacing:-.2px;line-height:1.15;text-align:left;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px}
+.hero h1{overflow-wrap:anywhere}
 .away-note{font-size:14px;color:var(--soft);margin:-6px 4px 16px}
 .face{font-size:20px;line-height:1}
 button.own-feed{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:var(--raised);color:inherit;text-align:left}
@@ -56,20 +56,39 @@ button.own-feed{display:flex;align-items:center;gap:12px;width:100%;padding:12px
 .own-links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;margin:6px 0 -8px}
 .text-link,button.text-link{display:inline-flex;align-items:center;min-height:44px;padding:0;background:none;color:var(--honey);font-weight:600;font-size:15px;text-decoration:none}
 .offers{display:flex;flex-direction:column;gap:10px}
-.offer,button.game{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:16px;background:var(--raised);color:inherit;text-align:left}
-.game .chevron{padding-right:8px}.offer-title>span{display:block}.game-controls{font-size:14px;font-weight:600;color:var(--honey)}
+.offer img,.game img,.game-cover img,.covers img,.offer-blank{display:block;flex:none;width:84px;aspect-ratio:3/2;object-fit:cover;border-radius:10px;background:var(--bg)}
+.offer{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:16px;background:var(--raised);color:inherit;text-align:left}
+.offer-title>span{display:block}
 .game-version{font-size:14px;font-weight:500;color:var(--soft);overflow-wrap:anywhere}.game-version.busy{color:var(--honey)}.game-version.bad{color:var(--bad)}
-button.check-games{margin-top:12px}button.check-games:disabled{opacity:.6;cursor:default}
-.offer img,.game img,.offer-blank{flex:none;width:84px;aspect-ratio:3/2;object-fit:cover;border-radius:10px;background:var(--bg)}
+button.check-games{margin-top:20px}button.check-games:disabled{opacity:.6;cursor:default}
+/* Tabs along the bottom of one Cubby */
+main:has(.with-tabs){padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+main:has(.inner) :is(#install-card,#install-again),main:has(.with-tabs) #install-again{display:none}
+.tabs{position:fixed;z-index:2;left:0;right:0;bottom:0;display:flex;justify-content:center;padding:6px 8px max(6px,env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
+button.tab{flex:1;max-width:130px;min-height:54px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:none;color:var(--soft);font-size:12px;line-height:1.2;font-weight:600}
+button.tab.on{color:var(--honey)}.tab-icon{display:block;height:24px}.tab-icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tab-head{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;margin:4px 4px 16px}.tab-head h1{font-size:28px}
+.tab-cubby{display:flex;align-items:center;gap:8px;min-width:0}.tab-cubby .cubby-name{font-size:15px;font-weight:600;color:var(--soft)}
+.segments{display:flex;gap:4px;padding:4px;margin-bottom:16px;border-radius:16px;background:var(--panel)}
+button.segment{flex:1;min-height:44px;padding:6px 8px;border-radius:12px;background:none;color:var(--soft);font-size:15px}button.segment.on{background:var(--raised);color:var(--text)}
+.game-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
+button.game{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:0;background:none;color:inherit;text-align:left;border-radius:14px}
+.game img,.game .offer-blank{width:100%;border-radius:14px;margin-bottom:8px}.game-title{font-size:16px;line-height:1.25}
+.game-cover img,.game-cover .offer-blank{width:100%;border-radius:20px;margin-bottom:16px}
+.game-controls{width:100%;margin:10px 0 0}.facts{margin:16px 0 12px;padding:4px 18px}
+.facts div,.setting{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px}.facts div+div,.setting+.setting{border-top:1px solid var(--line)}.facts dt{color:var(--soft)}.facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.card.settings{padding:4px 18px}button.setting{width:100%;padding:0;border-radius:0;background:none;color:inherit;text-align:left}.setting{font-weight:700}.setting-value{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px 10px;min-width:0;color:var(--soft);font-size:15px;font-weight:500;overflow-wrap:anywhere}.setting-value .offer-state{padding:0}
+button.games-card{display:flex;align-items:center;gap:12px;width:100%;color:inherit;text-align:left}.games-card .offer-title{font-size:18px}
+.covers{display:flex;flex:none}.covers img,.covers .offer-blank{width:54px;border:2px solid var(--panel);box-sizing:content-box}.covers>*+*{margin-left:-26px}
+
 .offer-blank{display:grid;place-items:center}.offer-blank .house{width:26px;opacity:.55}
 .offer-title{flex:1;min-width:0;font-weight:700;font-size:16px}
 .offer-state{flex:none;font-size:14px;font-weight:700;color:var(--soft);padding-right:8px}.offer-state.done{color:var(--good)}.offer-state.busy{color:var(--honey)}
 .offer-state.busy::before,.waiting::before{content:"";flex:none;display:inline-block;box-sizing:border-box;border:3px solid rgba(255,201,77,.28);border-top-color:var(--honey);border-radius:50%;animation:turning 1s linear infinite}
 .offer-state.busy::before{width:14px;height:14px;margin-right:7px;vertical-align:-2px}.waiting::before{width:22px;height:22px}
 @keyframes turning{to{transform:rotate(360deg)}}
-button.show-all{margin-top:12px}.update-now{width:100%;margin-top:14px}
+button.show-all{margin:0 0 12px}.update-now{width:100%;margin-top:14px}
 button.offer-add{flex:none;min-height:40px;padding:6px 18px;border-radius:999px}
-.software-line{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.software-version{color:var(--soft);font-size:15px}
 button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-size:15px}
 
 /* The guide a new Cubby's first code opens */
@@ -89,7 +108,7 @@ button.forget{margin-top:26px;color:var(--bad);border-color:transparent;font-siz
 button#install-dismiss{position:absolute;top:6px;right:4px;width:48px;height:48px;min-height:0;padding:0;background:none;color:inherit;font-size:26px;font-weight:400;line-height:1}
 .notice details[open]{padding:0 16px 18px}.notice details[open]>summary{margin:0 -16px}
 .notice .step-text span,.notice .hint{color:#6b5140}.notice .step-mark{color:var(--text)}
-main:has(.with-feeds,.with-companion) :is(#install-card,#install-again){display:none}
+main:has(.with-companion) :is(#install-card,#install-again){display:none}
 #install-again{border-color:transparent;font-size:15px}
 #install-button{margin-top:14px;width:100%}
 /* A small looping picture of where to tap: three scenes, shown one after another, in step with the list. */
@@ -121,14 +140,13 @@ main:has(.with-feeds,.with-companion) :is(#install-card,#install-again){display:
 ol{padding-left:22px;margin:12px 0 0}li{margin:6px 0}
 
 #app.with-companion{height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));min-height:360px}
-main:has(.with-companion){max-width:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main:has(.with-companion),main:has(.with-companion.with-tabs){max-width:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .companion-panel{height:100%;display:flex;flex-direction:column}
 .companion-bar{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
 button.companion-back{flex:none;background:transparent;color:var(--honey);padding:10px 4px}.companion-title{min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .companion-frame{border:0;display:block;width:100%;flex:1;min-height:0;background:var(--bg)}
 .companion-status{padding:12px;margin:0!important}.companion-retry{align-self:flex-start;margin:0 12px 12px}
 
-.feeds-panel .companion-bar{padding:0 0 12px;margin-bottom:14px}
 .feed-players{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 button.feed-player{display:flex;align-items:center;gap:6px;border-radius:999px;background:var(--raised);color:inherit;border:2px solid transparent}
 button.feed-player.on{border-color:var(--honey)}

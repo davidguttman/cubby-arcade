@@ -91,7 +91,9 @@ async function companionPage(pairings = [], catalog = [], extra = {}) {
   // The app has two levels: the list of Cubbies, and one Cubby's own page.
   const visit = name => all().find(n => n.className==='cubby-row' && all(n).some(c => c.textContent===name)).listeners.click();
   const back = () => all().find(n => n.className==='page-back').listeners.click();
-  return {app,all,accepted,answers,pairings,bridges,events,visit,back,link:Promise.resolve(link),change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
+  const tab = name => all().find(n => /^tab( on)?$/.test(n.className || '') && all(n).some(c => c.textContent===name)).listeners.click();
+  const press = words => all().find(n => n.tag==='button' && (n.textContent===words || all(n).some(c => c.textContent===words))).listeners.click();
+  return {tab,press,app,all,accepted,answers,pairings,bridges,events,visit,back,link:Promise.resolve(link),change:()=>changed(),paste:() => all().find(n => n.tag==='button' && n.textContent==='Paste pairing link')};
 }
 test('first and additional Cubby pairing directions identify the new setting and the icon on older units', async () => {
   const first = await companionPage(), another = await companionPage([{id:'first',name:'First Cubby',confirmed:true,players:[]}]);
@@ -136,13 +138,13 @@ test('game-owned companions come from installed manifests, without public catalo
   const anchors = () => p.all().filter(n=>n.tag==='button' && n.className==='game');
   assert.equal(p.all().filter(n=>n.className==='cubby-row').length,3,'the top level lists every Cubby');
   assert.equal(anchors().length,0,'games live on each Cubby\'s own page');
-  p.visit('Lex');
+  p.visit('Lex'); p.tab('Games');
   assert.equal(anchors().length,1);
   assert.equal(anchors()[0].href,undefined,'game controls do not navigate away from the installed app');
-  p.back(); p.visit('Fox');
+  p.tab('Home'); p.back(); p.visit('Fox'); p.tab('Games');
   assert.equal(anchors().length,0);
   assert.ok(p.all().some(n=>n.textContent==='No games yet.'));
-  p.back(); p.visit('Older Cubby');
+  p.tab('Home'); p.back(); p.visit('Older Cubby'); p.tab('Games');
   assert.equal(anchors().length,0);
   assert.ok(p.all().some(n=>n.textContent.includes('update Cubby')));
   assert.ok(!p.all().some(n=>n.textContent==='Uninstalled'));
@@ -152,19 +154,20 @@ test('game-owned companions come from installed manifests, without public catalo
 test('game controls open within the parent app using its existing link; live changes retain the frame and back restores discovery', async () => {
   const p=await companionPage([{id:'one',name:'Kitchen',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://publisher.example/controls/',title:'Controls'}}]},
     {id:'two',name:'Bedroom',confirmed:true,connected:true,players:[],games:['custom-game'],companions:[{id:'custom-game',companion:{url:'https://other.example/controls/'}}]}]);
-  p.visit('Kitchen');
-  const tile=p.all().find(n=>n.className==='game');tile.listeners.click();
+  p.visit('Kitchen'); p.tab('Games');
+  p.all().find(n=>n.className==='game').listeners.click(); p.press('Grown-up controls');
   const frame=p.all().find(n=>n.tag==='iframe');assert.equal(frame.src,'https://publisher.example/controls/');
   assert.equal(p.bridges.length,1);assert.equal(p.bridges[0].peer,'one');assert.equal(p.bridges[0].game,'custom-game');
   p.change();assert.equal(p.all().find(n=>n.tag==='iframe'),frame,'connection announcements must not reset game edits');
   assert.equal(p.accepted.length,0,'opening controls does not accept a second pairing');
   p.all().find(n=>n.className==='companion-back').listeners.click();
-  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.equal(p.all().filter(n=>n.className==='game').length,1,'back on that Cubby\'s page');
+  assert.ok(frame.removed);assert.equal(p.bridges[1],'closed');assert.ok(p.all().some(n=>n.textContent==='Grown-up controls'),'back on that game\'s page');
+  p.all().find(n=>n.className==='game-back').listeners.click();assert.equal(p.all().filter(n=>n.className==='game').length,1);
   assert.ok(p.all().some(n=>n.textContent==='Kitchen'));
 });
 // The page as a phone runs it, with the hooks a resumed app fires.
 async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}, linkExtra = {}, prompt} = {}) {
-  function node(tag) { return {tag,children:[],textContent:'',remove(){},listeners:{},dataset:{},classList:{add(){},remove(){}},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; },focus() {}}; }
+  function node(tag) { return {tag,children:[],textContent:'',remove(){},listeners:{},dataset:{},classList:{add(){},remove(){},toggle(){}},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; },focus() {}}; }
   const app=node('div'), events={}, docEvents={}, session=new Map(), page={served: served ?? shell, reloads: 0, fetched: 0, now: 1e6};
   const pairings=[{id:'first',name:'First Cubby',confirmed:true,connected:true,players:[{id:'p_first',name:'Lex',avatar:'cat'}],games:[],companions:[],settings:null,settingsDone:[],...cubby}];
   const link={settings:{send:() => 'id', waiting:() => 0},pairings:() => pairings,onChange() { return () => {}; },...linkExtra};
@@ -179,7 +182,8 @@ async function resumablePage({shell = 'aaaaaaaaaaaaaaaa', served, cubby = {}, li
   await new Promise(resolve => setImmediate(resolve));
   const all = (parent=app) => [parent,...parent.children.flatMap(child => all(child))];
   const resume = async () => { page.now += 5*60*1000; docEvents.visibilitychange(); await new Promise(resolve => setImmediate(resolve)); };
-  return {page,app,all,document,events,resume,text:() => all().map(n => n.textContent).filter(Boolean)};
+  const tab = name => all().find(n => /^tab( on)?$/.test(n.className || '') && all(n).some(c => c.textContent===name)).listeners.click();
+  return {tab,page,app,all,document,events,resume,text:() => all().map(n => n.textContent).filter(Boolean)};
 }
 test('an app brought back from the background reloads itself once onto a newer version, never under an open screen', async () => {
   const same = await resumablePage(); await same.resume();
@@ -189,7 +193,7 @@ test('an app brought back from the background reloads itself once onto a newer v
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const p = await resumablePage({served:'bbbbbbbbbbbbbbbb',cubby:{settings:{feeds}}});
   // With the feeds screen open (something may be half typed) it waits for the home screen.
-  p.all().find(n => n.tag==='button' && n.textContent==='All game feeds').listeners.click();
+  p.tab('Feeds');
   await p.resume(); assert.equal(p.page.reloads, 0);
   p.events.popstate(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(p.page.reloads, 1, 'back on the home screen it reloads');
@@ -202,10 +206,10 @@ test('an app brought back from the background reloads itself once onto a newer v
 test('a Cubby that has not told its settings says what makes them appear; one that has offers Game feeds', async () => {
   const old = await resumablePage();
   assert.ok(old.text().some(text => /Settings show here once this Cubby is on its home screen with version 0\.60 or newer/.test(text)));
-  assert.ok(!old.text().includes('All game feeds'));
+  assert.ok(!old.text().includes('Add a game feed'));
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const current = await resumablePage({cubby:{settings:{feeds}}});
-  assert.ok(current.text().includes('All game feeds'));
+  assert.ok(current.text().includes('Add a game feed'));
   assert.ok(!current.text().some(text => /Settings show here once/.test(text)));
   const pairing = await resumablePage({cubby:{confirmed:false}});
   assert.ok(!pairing.text().some(text => /Settings show here once/.test(text)), 'not while still pairing');
@@ -216,7 +220,8 @@ test('naming a Cubby tells the Cubby when it can keep a name, and only this phon
     const sent = [], renamed = [];
     const p = await resumablePage({cubby, prompt: () => answer, linkExtra: {settings: {send: (body, to) => { sent.push([body, to]); return 'id'; }, waiting: () => 0}, renamePairing: (id, label) => { renamed.push([id, label]); }}});
     const before = renamed.splice(0);
-    const title = p.all().find(n => n.listeners.click && n.children.some(c => c.textContent === '✎') && n.children.some(c => c.textContent === (cubby.name || 'First Cubby')));
+    p.tab('Settings');
+    const title = p.all().find(n => n.className === 'setting name');
     title.listeners.click();
     // The page runs in its own realm: compare what it sent by value.
     return JSON.parse(JSON.stringify({sent, renamed, before}));
@@ -312,7 +317,8 @@ test('games from the Cubby\'s Store are added from its page: the phone asks, the
   const link = await p.link; link.settings = {send(body, to) { sent.push([body, to]); return 'm1'; }};
   p.change();
   const text = () => p.all().map(n => n.textContent).filter(Boolean);
-  const own = () => { const card = p.all().find(n => n.className === 'card own-games'); return p.all(card).map(n => n.textContent).filter(Boolean); };
+  const own = () => { p.press('Installed (' + (cubby.settings.store.games.filter(g => g.state === 'installed').length) + ')'); const said = text(); p.press('Add games (' + cubby.settings.store.games.filter(g => g.state !== 'installed' && !/^(Bad Id|sneaky)$/.test(g.id)).length + ')'); return said; };
+  p.tab('Games');
   assert.ok(own().includes('Spell Castle') && !own().includes('Trail Mix'), 'what it has is listed apart from what it could have');
   assert.ok(text().includes('Installing…'));
   assert.ok(!text().includes('Nope') && !text().includes('Sneaky'), 'only what a Cubby can really offer is shown');
@@ -323,18 +329,18 @@ test('games from the Cubby\'s Store are added from its page: the phone asks, the
   cubby.settings.store.games[0].state = 'installing'; p.change();
   assert.equal(text().filter(t => t === 'Installing…').length, 2);
   cubby.settings.store.games[0].state = 'installed'; p.change();
-  assert.ok(own().includes('Trail Mix')); assert.equal(text().filter(t => t === 'Trail Mix').length, 1, 'never in both lists');
+  assert.ok(own().includes('Trail Mix')); assert.ok(!text().includes('Trail Mix'), 'never in both lists');
   // An older Cubby tells its settings but no Store: nothing is shown, never a dead list.
   const old = await companionPage([{id:'o',name:'Old',confirmed:true,connected:true,players:[],games:[],companions:[],settings:{name:'Old'}}]);
   (await old.link).settings = {send() {}}; old.change();
-  assert.ok(!old.all().some(n => n.textContent === 'Add games'));
+  old.tab('Games'); assert.ok(!old.all().some(n => /^Add games/.test(n.textContent)));
 });
 
 test('a Cubby\'s version shows on its page and a newer one is installed from there', async () => {
   const sent = [], cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:[],companions:[],settingsDone:[],settings:{update:{installed:'0.67.0',available:null}}};
   const p = await companionPage([cubby]); (await p.link).settings = {send(body, to) { sent.push([body, to]); return 'm'; }}; p.change();
   const text = () => p.all().map(n => n.textContent).filter(Boolean);
-  assert.ok(text().includes('Version 0.67.0')); assert.ok(text().includes('Up to date ✓'));
+  p.tab('Settings'); assert.ok(text().includes('Version 0.67.0')); assert.ok(text().includes('Up to date ✓'));
   cubby.settings.update.available = '0.68.0'; p.change();
   const go = p.all().find(n => n.tag === 'button' && n.textContent === 'Update to 0.68.0'); assert.ok(go);
   go.listeners.click();
@@ -343,7 +349,7 @@ test('a Cubby\'s version shows on its page and a newer one is installed from the
   cubby.settings.update = {installed:'0.68.0',available:null}; p.change();
   assert.ok(text().includes('Version 0.68.0')); assert.ok(text().includes('Up to date ✓'));
   cubby.settings.update = {installed:'<b>x</b>',available:'0.69.0'}; p.change();
-  assert.ok(!p.all().some(n => n.textContent === 'Cubby software'), 'a version that is not a version is not shown');
+  assert.ok(!p.all().some(n => n.textContent === 'Software'), 'a version that is not a version is not shown');
 });
 
 test('a Cubby never heard on this line says it may need its update, offers no button that cannot reach it, and stops saying so once heard', async () => {
@@ -351,7 +357,7 @@ test('a Cubby never heard on this line says it may need its update, offers no bu
   const p = await companionPage([cubby]); (await p.link).settings = {send() { throw Error('nothing to send'); }}; p.change();
   const text = () => p.all().map(n => n.textContent).filter(Boolean);
   assert.ok(text().some(t => /off or out of reach.*may need its software update: on the Cubby, open the gear tab/.test(t)));
-  assert.ok(text().includes('Version 0.74.0')); assert.ok(!text().some(t => /^Update to/.test(t)));
+  assert.ok(!text().some(t => /^Update to/.test(t))); p.tab('Settings'); assert.ok(text().includes('Version 0.74.0')); assert.ok(!text().some(t => /^Update to/.test(t))); p.tab('Home');
   Object.assign(cubby, {reached:true}); p.change();
   assert.ok(text().some(t => /off or out of reach/.test(t)) && !text().some(t => /may need its software update/.test(t)), 'only away');
   Object.assign(cubby, {connected:true}); p.change(); assert.ok(text().includes('Update to 0.75.0'));
@@ -365,7 +371,7 @@ test('while the page also hears older Cubbies, one that connects gets its update
   const text = () => p.all().map(n => n.textContent).filter(Boolean), hint = page => page.all().some(n => n.className === 'hint may-update' || /may need its software update/.test(n.textContent));
   p.all().find(n => n.tag === 'button' && n.textContent === 'Update to 0.75.0').listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{update:{}},{to:'room'}]]); assert.ok(text().includes('Updating…'));
-  Object.assign(cubby, {reached:true,settings:{update:{installed:'0.75.0',available:null}}}); p.change(); assert.ok(text().includes('Up to date ✓'), 'back on the new version');
+  Object.assign(cubby, {reached:true,settings:{update:{installed:'0.75.0',available:null}}}); p.change(); p.tab('Settings'); assert.ok(text().includes('Up to date ✓'), 'back on the new version'); p.tab('Home');
   Object.assign(cubby, {reached:false,connected:false}); p.change(); assert.ok(text().some(t => /off or out of reach/.test(t))); assert.ok(!hint(p));
   for (const setup of [true, false]) assert.ok(!hint(await companionPage([{id:'n',name:null,confirmed:false,setup,reached:false,players:[]}], [], {CubbyOlder:{}})));
   const html = read('parents/index.html').toString(), shell = read('parents/worker.js').toString();
@@ -375,20 +381,48 @@ test('while the page also hears older Cubbies, one that connects gets its update
 test('a Store too long to tell says there is more, and a feed list too big to send says so', async () => {
   const feeds = {max:16,players:{p_first:[{url:'https://play.cubbyarcade.com/catalog',name:'Cubby Arcade',enabled:true,state:'loaded',count:8}]}};
   const p = await resumablePage({cubby:{settings:{feeds,store:{player:'p_first',games:[],more:true}}}, linkExtra:{settings:{send() { throw Error('Too big to send: a message must be JSON under 11000 bytes'); }, waiting:() => 0}}});
+  p.tab('Games'); p.all().find(n => n.textContent === 'Add games').listeners.click();
   assert.ok(p.text().includes('There are more games in the Store on the Cubby itself.')); assert.ok(!p.text().some(t => /nothing to add/.test(t)));
-  p.all().find(n => n.tag === 'button' && n.textContent === 'All game feeds').listeners.click();
+  p.tab('Feeds');
   p.all().find(n => n.className === 'feed-switch').listeners.click();
   assert.ok(p.text().some(t => /too much to send at once/.test(t)));
 });
 
-test('a Cubby\'s page is in the order a grown-up needs it, and a long Store is folded without hiding a download', async () => {
-  const games = ['a','b','c','d','e','f'].map(id => ({id,title:'Game '+id,state:'store'})); games[5].state = 'installing';
-  const p = await companionPage([{id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:['mine'],companions:[],settingsDone:[],settings:{store:{games},update:{installed:'0.75.0',available:'0.76.0'}}}]);
-  const at = text => p.all().findIndex(n => n.textContent === text || n.className === text);
-  const order = ['Indigo','Online','Update to 0.76.0','On this Cubby','Mine','Add games','Cubby software','Version 0.75.0','Forget Indigo'].map(at);
-  assert.ok(order.every(i => i >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.ok(at('Game c') > 0 && at('Game d') < 0 && at('Game f') > 0);
-  p.all().find(n => n.textContent === 'Show all 6').listeners.click(); assert.ok(at('Game d') > 0);
+test('Home is a summary: however many games there are it lists none, and says what is happening to them', async () => {
+  const games = ['a','b','c','d','e','f'].map(id => ({id,title:'Game '+id,state:'installed'})); games[4].state = 'installing'; games[5].state = 'failed';
+  const versions = {checking:false,games:{a:{installed:'1.0.0',store:'1.1.0',state:'updating'}}};
+  const p = await companionPage([{id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:[],companions:[],settingsDone:[],settings:{versions,store:{games},update:{installed:'0.75.0',available:'0.76.0'}}}]);
+  const at = text => p.all().findIndex(n => n.textContent === text);
+  const order = ['Indigo','Online','Update to 0.76.0','4 games','1 installing · 1 updating','1 couldn’t install or update','Home','Games','Feeds','Settings'].map(at);
+  assert.ok(order.every(i => i >= 0), String(order)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  for (const elsewhere of ['Game a','Game e','Version 0.75.0','Forget Indigo']) assert.ok(at(elsewhere) < 0, elsewhere);
+  p.press('4 games'); assert.ok(at('Game a') > 0 && at('Game e') < 0);
+  p.tab('Settings'); assert.ok(at('Version 0.75.0') > 0 && at('Forget Indigo') > 0);
+});
+
+test('the phone\'s back button leaves a game, then its tab, then the Cubby, and a reload opens where it was', async () => {
+  const entries = [null]; let now = 0, page;
+  const history = {get state() { return entries[now]; }, pushState(state) { entries.length = ++now; entries.push(JSON.parse(JSON.stringify(state))); }, replaceState(state) { entries[now] = JSON.parse(JSON.stringify(state)); },
+    go(by) { now += by; page.events.popstate(); }, back() { this.go(-1); }};
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  const cubbies = ['one','two'].map(id => ({id,name:id,confirmed:true,connected:true,players:[],games:['mine'],companions:[],settingsDone:[]}));
+  page = await companionPage(cubbies, [], {history});
+  const has = cls => page.all().some(n => n.className === cls);
+  page.visit('one'); page.tab('Settings'); page.tab('Games'); page.all().find(n => n.className === 'game').listeners.click(); assert.ok(has('game-cover'));
+  const again = await companionPage(cubbies, [], {history}); assert.ok(again.all().some(n => n.className === 'game-cover'), 'reloaded in place');
+  history.back(); await settled(); assert.ok(has('game-grid'));
+  history.back(); await settled(); assert.ok(has('hero'), 'tabs do not pile up behind the back button');
+  history.back(); await settled(); assert.ok(has('cubby-row')); assert.equal(now, 0);
+  page.visit('two'); page.tab('Games'); page.all().find(n => n.className === 'game').listeners.click(); page.tab('Home'); await settled();
+  assert.ok(has('hero')); assert.equal(now, 1); page.back(); await settled(); assert.ok(has('cubby-row')); assert.equal(now, 0);
+});
+
+test('the Feeds tab keeps what is being typed while the Cubby says things', async () => {
+  let changed; const feeds = {max:16,players:{p_first:[]}};
+  const p = await resumablePage({cubby:{settings:{feeds}}, linkExtra:{onChange(fn) { changed = fn; return () => {}; }}});
+  p.tab('Feeds'); const box = p.all().find(n => n.className === 'feed-url'); box.value = 'https://half';
+  feeds.players.p_first.push({url:'https://games.example/c',name:'Dad games',enabled:true,state:'loaded',count:2}); changed();
+  assert.equal(p.all().find(n => n.className === 'feed-url'), box); assert.ok(p.text().includes('Dad games'), 'and the list is up to date');
 });
 
 test('a family\'s own feeds come first on the page, with how each is doing, and adding one opens ready to paste', async () => {
@@ -396,7 +430,7 @@ test('a family\'s own feeds come first on the page, with how each is doing, and 
   const players = [{id:'p_first',name:'Lex',avatar:'cat'},{id:'p_two',name:'June',avatar:'bunny'}];
   const p = await resumablePage({cubby:{players,settings:{update:{installed:'0.75.0',available:'0.76.0'},feeds:{max:16,players:{p_first:[cubbys,own],p_two:[cubbys,own,{...own,url:'https://broken.example/c',name:'Broken',state:'unavailable'}]}}}}});
   const said = p.text(), at = text => said.indexOf(text);
-  assert.ok(at('Your own games') > 0 && at('Your own games') < at('Update to 0.76.0') && at('Update to 0.76.0') < at('On this Cubby'));
+  assert.ok(at('Your own games') > 0 && at('Your own games') < at('Update to 0.76.0'));
   assert.equal(said.filter(t => t === 'Dad games').length, 1, 'one row, whoever has it'); assert.ok(at('2 games · Lex, June') > 0); assert.ok(at('Couldn’t load · June') > 0);
   assert.ok(at('Cubby Arcade') < 0, 'the feed every Cubby has is not theirs');
   p.all().find(n => n.textContent === 'Add a game feed').listeners.click();
@@ -416,13 +450,16 @@ test('each game shows the version on the Cubby and in its Store, and a check for
   const sent = [], games = {same:{installed:'1.0.0',store:'1.0.0'},behind:{installed:'1.0.0',store:'1.1.0',state:'failed'},moving:{installed:'2.0.0',store:'2.1.0',state:'updating'},fresh:{installed:'3.0.0'},unread:{installed:'4.0.0',state:'failed'},bad:{installed:'<b>x</b>',store:'1.0.0'}};
   const cubby = {id:'room',name:'Indigo',confirmed:true,connected:true,players:[],games:Object.keys(games),companions:[],settingsDone:[],settings:{versions:{checking:false,games}}};
   const p = await companionPage([cubby]); (await p.link).settings = {send(body, to) { sent.push([body, to]); return 'm1'; }}; p.change();
+  p.tab('Games');
   const lines = () => p.all().filter(n => /^game-version/.test(n.className || '')).map(n => n.textContent), button = () => p.all().find(n => /check-games/.test(n.className || ''));
-  assert.deepEqual(lines(), ['Installed 1.0.0 · Store 1.0.0','Installed 1.0.0 · Store 1.1.0','Couldn’t update','Installed 2.0.0 · Store 2.1.0','Updating…','Installed 3.0.0','Installed 4.0.0','Couldn’t check for updates']);
+  assert.deepEqual(lines(), ['1.0.0','Couldn’t update','Updating…','3.0.0','Couldn’t check for updates']);
   assert.equal(button().textContent, 'Check for updates'); button().listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[{check:{}},{to:'room'}]]);
   assert.equal(button().textContent, 'Checking…'); assert.equal(button().disabled, true);
   cubby.connected = false; p.change(); assert.equal(button().textContent, 'Waiting for Cubby');
   cubby.connected = true; cubby.settingsDone = ['m1']; cubby.settings.versions.checking = true; p.change(); assert.equal(button().textContent, 'Checking…');
   cubby.settings.versions.checking = false; p.change(); assert.equal(button().textContent, 'Check for updates'); assert.equal(button().disabled, false);
+  games.behind.state = undefined; p.change(); assert.ok(lines().includes('1.0.0 → 1.1.0'));
+  p.press('Behind'); const facts = p.all().filter(n => /^d[td]$/.test(n.tag)).map(n => n.textContent); assert.deepEqual(facts, ['Installed','1.0.0','Store','1.1.0']); p.all().find(n => n.className === 'game-back').listeners.click();
   delete cubby.settings.versions; p.change(); assert.equal(button(), undefined, 'an older Cubby shows no dead button'); assert.deepEqual(lines(), []);
 });

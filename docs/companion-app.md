@@ -6,7 +6,7 @@ installable web app, not the wordless player at `/play/`.
 ## Two levels
 
 The app opens on the list of this phone's Cubbies. Each Cubby has its own page: its
-players, its games' grown-up controls, its settings, and Forget. A phone with one Cubby
+players, its games, its feeds and its settings. A phone with one Cubby
 opens on that Cubby; the list is one tap back, and is where another Cubby is added.
 
 A new Cubby's first screen shows a code whose link carries `setup=1`. It opens that
@@ -17,11 +17,20 @@ pairing waits a day for the Cubby (`keep` in `link.js`), not the usual ten minut
 both sides. A phone that already looks after other Cubbies lands on the new one's page
 all the same.
 
-A Cubby's page is in the order a grown-up needs it: its name, whether it is on and who
-plays; **Your own games**, the feeds a family has added and a button to add one, which is
-what most of them come for; an update, only when there is one; **On this Cubby**, its games, where one with
-grown-up controls opens them; **Add games**, three until **Show all**; the software
-version; and Forget last. The page of a Cubby being set up has the guide first.
+A Cubby has four tabs along the bottom:
+
+- **Home** is a summary: its name, whether it is on and who plays; **Your own games**, the feeds a
+  family has added (three at most) and a button to add one, which is what most of them come for; an
+  update, only when there is one; and one row saying how many games it has and what is happening to
+  them. It never lists the games.
+- **Games** has the installed games as covers, and **Add games** beside them. Tapping a game opens
+  its own page, with its versions and its grown-up controls when it has them.
+- **Feeds** is each player's game feeds. It is not redrawn while open, so nothing typed is lost.
+- **Settings** has the Cubby's name, its software version, and Forget.
+
+A Cubby still being set up or paired has no tabs. The phone's back button goes from a game to Games,
+then Home, then the list; moving between tabs adds nothing to go back through. Each history entry
+holds the Cubby, tab and game, so a reload opens where it was.
 
 ## Ownership and discovery
 
@@ -135,7 +144,7 @@ it, and the older relay must stay up while it is in use.
 
 A phone page from before this one, still open or opened offline, cannot hear a new Cubby and
 shows it as away. An open page looks for a newer one each time it is brought to the front and
-every 15 minutes, and reloads itself unless a game's controls or the feeds screen is open. What
+every 15 minutes, and reloads itself unless a game's controls or the Feeds tab is open. What
 was changed meanwhile is held on the phone and delivered after that.
 
 #### Removing the older line
@@ -173,7 +182,7 @@ CUBBY_LINK_LIVE=1 node --test --test-name-pattern 'changes game feeds' tests/lin
 
 A paired phone can change some of the Cubby's own settings, so a grown-up can paste
 a long address instead of typing it with a controller. Game feeds are the first.
-A Cubby's page shows **Your own games → Add a game feed** when that Cubby says it supports it;
+A Cubby's page shows **Your own games → Add a game feed** and its **Feeds** tab when that Cubby says it supports it;
 an older Cubby says nothing and the card shows no settings.
 
 - The Cubby tells every paired phone each player's feeds, and how each last loaded,
@@ -211,7 +220,7 @@ tab's question on the Cubby, since pairing a phone is itself behind that questio
 
 ## Adding games from the phone
 
-A Cubby's page has **Add games**: what it does not have yet from the Store of whoever is
+The Games tab has **Add games**: what it does not have yet from the Store of whoever is
 playing on it, as its own hub shows it. The Cubby tells it in its settings (`store: {player, games: [{id, title,
 artwork?, state}]}` from `phoneStore` in `runtime/core/hub.js`; `state` is `store`,
 `installing`, `installed` or `failed`), and the phone sends `{install: {id}}` on
@@ -223,8 +232,8 @@ it is taken when the Cubby is on its home screen. A Cubby from before this tells
 
 ## Game versions and checking for updates
 
-Each game under **On this Cubby** shows the version installed and the one its feed has, and
-**Check for updates** looks for newer ones now. The Cubby tells both in its settings
+Each game in the **Games** tab shows its version (`1.0.0 → 1.1.0` when its feed has a newer one), its
+own page shows both the installed and the Store version, and **Check for updates** looks for newer ones now. The Cubby tells both in its settings
 (`versions: {checking, games: {id: {installed, store?, state?}}}` from `phoneVersions` in
 `runtime/core/hub.js`; `state` is `updating` or `failed`). `store` is what the game's release
 manifest said when the Cubby last checked, not a fresh request, so it is missing until the first
@@ -235,8 +244,8 @@ from before this tells no `versions`, and its page shows neither.
 
 ## Updating a Cubby from the phone
 
-A Cubby's page shows the version it runs near the bottom and, when there is a newer
-one, **Update ready** near the top with a button to install it. The handheld's server says both in its update-attention
+The Settings tab shows the version a Cubby runs and, when there is a newer
+one, Home and Settings show **Update ready** with a button to install it. The handheld's server says both in its update-attention
 answer (`installed`, `available`), the hub passes them on in its settings (`update`), and
 the phone sends `{update: {}}` on `link.settings`. The hub asks its host
 (`platform.updateNow`, `/api/update-now` on the handheld), which walks the updater through
@@ -273,7 +282,7 @@ other peers and unknown players are rejected. `line.key(peer, label)` derives a
 key for this game's channel only. `line.waiting()` returns the latest queued
 message count for this game/Cubby; the shared connection delivers queued edits.
 No accept/remove/rename pairing operations are exposed. `channel()` cannot select
-another game. Back/All games closes the capability. Removing the game or pairing,
+another game. Back closes the capability. Removing the game or pairing,
 or replacing the companion URL, revokes it. Connection changes push state without
 reloading the iframe or discarding edits. Game pages own their own UI/state/cache;
 the Cubby shell does not promise offline caching of publisher pages.
