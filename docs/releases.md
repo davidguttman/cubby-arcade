@@ -141,3 +141,10 @@ deleting installed packages or saves. Existing profiles preserve the old
 device-wide feed choices when upgraded; newly created profiles start with only
 stable enabled. This is profile visibility, not private distribution or access
 control: the beta catalog is a public URL, and packages are shared on the device.
+
+The original stable Store (`https://cubby.david.app/catalog`) and its current
+address (`https://play.cubbyarcade.com/catalog`) share the same plain game IDs.
+Players with either address enabled see those installed games without another
+download. Each game still updates from its original address, and saves stay
+separate per player. Turning off both addresses hides those games as before.
+This does not combine beta, custom feeds or separately installed copies.

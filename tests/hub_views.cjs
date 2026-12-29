@@ -1311,6 +1311,30 @@ test('native launch uses the bridge, once per press, and never asks for an accou
  const play=host.querySelector('.is-selected');play.click();play.click();await settle();assert.equal(launched,1);play.click();await settle();assert.equal(launched,2);assert.equal(accounts,0);assert.equal(host.ownerDocument.defaultView.location.href,undefined);
 });
 
+test('a profile using the other Cubby Store address sees the install on the shelf and phone',async()=>{
+ const old='https://cubby.david.app/catalog',entry={id:'one',title:'One',manifest_url:'https://game.test/manifest.json',artwork:'https://game.test/cover.png'};
+ const config={schema:1,feeds:[{url:old,name:'Cubby Arcade',enabled:true}]};
+ let disk={schema:1,config,profiles:{p_first:config},cache:{},sources:{one:{feed_url:old,manifest_url:entry.manifest_url}}};
+ const platform=require('../runtime/core/platform.js').createPlatform({storage:memory(),bridge:{
+  readFeedState:async()=>disk,writeFeedState:async value=>{disk=value;},fetchCatalog:async()=>[entry],library:async()=>[games[0]]
+ }});
+ let provider,heard,attempts=0;
+ const link={setSettingsProvider(fn){provider=fn;},settings:{onMessage(fn){heard=fn;}},pairings:()=>[],onChange:()=>()=>{}};
+ const {host,hub}=playersHub({list:three,pin:Profiles.FIRST,
+  overrides:{...platform,install:async()=>{attempts++;}},
+  windowOverrides:{CubbyLink:{ready:Promise.resolve(link)}}});
+ await settle();assert.deepEqual(shelfIds(host),['one']);
+ host.querySelector('.player-button').click();host.querySelectorAll('.picker-face')[1].click();await settle();
+ const {store}=await provider();
+ assert.equal(store.player,three[1].id);
+ assert.equal(store.games[0].state,'installed');
+ assert.deepEqual(shelfIds(host),['one']);
+ hub.show('store');assert.ok(host.querySelector('.game-card').classList.contains('is-owned'));
+ await heard({body:{install:{id:'one'}}});await settle();
+ assert.equal(attempts,0,'a stale phone request cannot enqueue another install');
+ hub.dispose();
+});
+
 test('a paired phone is told this Store and can have a game from it installed, and nothing else',async()=>{
  const offers=[{id:'trail-mix',title:'Trail Mix',artwork:'https://trailmix.cubbyarcade.com/discovery/cover.png'},{id:'owned',title:'Owned',artwork:'/media/local.png'}];
  const installs=[];let provider=null,heard=null,announced=0;

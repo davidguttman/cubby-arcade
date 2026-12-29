@@ -238,6 +238,27 @@ test('the same id from two feeds is two offers, and the home store at two addres
  assert.deepEqual(offers.map(offer=>[offer._key,offer.id,offer._source.feed_url]),[[Feeds.keyFor(null,B,'x'),'x',B],['x','x',A]]);
  assert.deepEqual(Feeds.mergeCatalog(config([feed(A),feed(B)]),cache([A,[game('x')]],[B,[game('x')]])).map(offer=>offer._key),['x'],'without a namer, ids alone, as before');
 });
+test('a shared plain home install refreshes its original feed only for updates',async()=>{
+ const legacy='https://cubby.david.app/catalog',original=game('x'),pin={feed_url:legacy,manifest_url:original.manifest_url};
+ const settings=config([feed(A),feed(legacy,'Old',false)]),disk=memory({schema:1,config:settings,cache:{},sources:{x:pin}});
+ const fetched=[];let listed=game('x','moved.example');
+ const manager=Feeds.createManager({...disk,fetchCatalog:async url=>{fetched.push(url);return url===legacy?[listed,game('extra')]:[original];}});
+ const offers=await manager.catalog();
+ assert.deepEqual(fetched,[A,legacy]);
+ assert.deepEqual(offers.map(e=>[e.id,e._source.feed_url]),[['x',A]]);
+ assert.equal(Feeds.sameGame(pin,offers[0]),false);
+ await assert.rejects(manager.pin('x',offers[0]),/another source/);
+ assert.equal(await manager.updateOffer('x'),null,'the alias cannot substitute for a changed manifest');
+ listed={...listed,moved_from:[pin.manifest_url]};await manager.catalog();
+ const update=await manager.updateOffer('x');
+ assert.deepEqual(update._source,{feed_url:legacy,manifest_url:listed.manifest_url});
+ await manager.pin('x',update);assert.deepEqual(await manager.source('x'),update._source);
+ for(const feeds of [[],[feed(A,'New',false),feed(legacy,'Old',false)],[feed(Feeds.BETA_URL),feed(B),feed(legacy+'?custom')]]){
+  await manager.setConfig(config(feeds));fetched.length=0;await manager.catalog();
+  assert.deepEqual(fetched,feeds.filter(f=>f.enabled).map(f=>f.url));
+  assert.deepEqual(await manager.visible(['x']),[]);assert.equal(await manager.updateOffer('x'),null);
+ }
+});
 test('an install made before copies keeps its plain name through uninstall, and saved state stays readable by an earlier Cubby',async()=>{
  // A custom feed's game installed by an earlier Cubby: pinned under the plain id.
  const pin={feed_url:B,manifest_url:game('x','other.example').manifest_url};
@@ -258,6 +279,12 @@ test('an install made before copies keeps its plain name through uninstall, and 
  assert.deepEqual(Object.keys(saved.copies),['x~'+Feeds.feedMark(A)]);
  assert.deepEqual(await manager.visible(['x',home._key,'unknown'],'p_first'),['x',home._key,'unknown']);
  await manager.setConfig(config([feed(A,'Feed',false),feed(B)]));assert.deepEqual(await manager.visible(['x',home._key]),['x']);
+ // Neither a grandfathered custom name nor a marked home copy belongs to the other home address.
+ const legacy='https://cubby.david.app/catalog',fetched=[];
+ manager=Feeds.createManager({...disk,fetchCatalog:async url=>{fetched.push(url);return [game('x')];}});
+ await manager.setConfig(config([feed(legacy)]));await manager.catalog();
+ assert.deepEqual(fetched,[legacy]);assert.deepEqual(await manager.visible(['x',home._key]),[]);
+ assert.equal(await manager.updateOffer(home._key),null);
  // Damaged or forged extra records cost one game its feed, never every feed.
  const broken=memory({...saved,copies:{...saved.copies,'bad key':pin,'y~000000000000':{feed_url:'http://plain.example/'}},claims:{x:B,'BAD':B,y:'nope'}});
  const again=Feeds.createManager({...broken,fetchCatalog:async()=>{throw Error('offline');}});

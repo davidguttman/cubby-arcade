@@ -95,6 +95,13 @@
   // Cubby Arcade at its two addresses is one store: its games own their plain names
   // unless this Cubby already gave that name to another feed's install.
   const HOME=new Set([DEFAULT_URL,LEGACY_URL]);
+  // Only plain home games share visibility. A marked copy still needs its exact
+  // feed, and an update always comes from the address on the pin.
+  function visibleSource(key,pin,config){
+    if(!pin||pin.starter)return true;
+    const home=gameId(key)&&HOME.has(pin.feed_url);
+    return config.feeds.some(feed=>feed.enabled&&(feed.url===pin.feed_url||(home&&HOME.has(feed.url))));
+  }
   // owner: the feed address holding the plain name here, or null for the home store.
   function keyFor(owner,feed,id){
     if(!gameId(id))throw Error('Invalid game id');
@@ -117,8 +124,8 @@
   }
   function updateOffer(key,pin,config,cache){
     if(!installKey(key)||!pin)return null;
-    const id=gameOf(key),selected=source(pin),enabled=selected.starter||validateConfig(config).feeds.some(feed=>feed.enabled&&feed.url===selected.feed_url);
-    if(!enabled)return null;
+    const id=gameOf(key),selected=source(pin);
+    if(!selected.starter&&!visibleSource(key,selected,validateConfig(config)))return null;
     const entry=(cache[selected.feed_url]||[]).find(entry=>entry.id===id&&continues(entry,selected));
     return entry?sourced(entry,selected.feed_url,key):null;
   }
@@ -229,9 +236,10 @@
         if(!refreshing.has(profile)){
           const pending=(async()=>{
             await load();await queue;
-            // Starter games keep their own feed fresh for updates; it still
-            // contributes nothing to browsing unless it is enabled.
-            const urls=new Set([...selected(state,profile).feeds.filter(feed=>feed.enabled).map(feed=>feed.url),...Object.values(state.sources).filter(pin=>pin.starter).map(pin=>pin.feed_url)]);
+            // Refresh starters and shared home games at their pinned addresses.
+            // Only enabled feeds contribute to browsing below.
+            const config=selected(state,profile),urls=new Set(config.feeds.filter(feed=>feed.enabled).map(feed=>feed.url));
+            for(const [key,pin] of Object.entries(state.sources))if(visibleSource(key,pin,config))urls.add(pin.feed_url);
             const results=await Promise.all([...urls].map(async url=>{
               try{return {url,entries:validate(await options.fetchCatalog(url,{}))};}
               catch(error){return {url,error:typeof error?.message==='string'?error.message.slice(0,200):'Catalog request failed'};}
@@ -279,7 +287,10 @@
         }});
       },
       async updateOffer(key,profile=FIRST){await load();await queue;return issue(updateOffer(key,installKey(key)?pinOf(state,key):null,selected(state,profile),state.cache));},
-      async visible(keys,profile=FIRST){await load();await queue;const enabled=new Set(selected(state,profile).feeds.filter(feed=>feed.enabled).map(feed=>feed.url));return keys.filter(key=>{const pin=installKey(key)?pinOf(state,key):null;return !pin||pin.starter||enabled.has(pin.feed_url);});},
+      async visible(keys,profile=FIRST){
+        await load();await queue;const config=selected(state,profile);
+        return keys.filter(key=>visibleSource(key,installKey(key)?pinOf(state,key):null,config));
+      },
       // A host's starter game needs no adult to enable a feed. Its offer comes
       // from the player's feeds, enabled ones first, then Cubby's own feeds,
       // fetched fresh so the installer sees the same offer it would browse.
@@ -301,5 +312,5 @@
     };
     return manager;
   }
-  return {DEFAULT_URL,BETA_URL,MAX_FEEDS,feedURL,defaultConfig,validateConfig,validateEntries,sourceOf,sameGame,mergeCatalog,updateOffer,legacySource,createManager,installKey,copyKey,gameOf,keyFor,feedMark};
+  return {DEFAULT_URL,BETA_URL,MAX_FEEDS,feedURL,defaultConfig,validateConfig,validateEntries,sourceOf,sameGame,visibleSource,mergeCatalog,updateOffer,legacySource,createManager,installKey,copyKey,gameOf,keyFor,feedMark};
 });

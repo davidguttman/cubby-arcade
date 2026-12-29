@@ -71,8 +71,8 @@
       if(!feeds)return entries;
       await migrate();
       const visible=new Set(await feeds.visible(entries.map(game=>game.id),player));
-      const config=await feeds.config(player),enabled=new Set(config.feeds.filter(feed=>feed.enabled).map(feed=>feed.url));
-      currentEpoch(epoch);return entries.filter(game=>visible.has(game.id)&&(!installingSources.has(game.id)||installingSources.get(game.id).starter||enabled.has(installingSources.get(game.id).feed_url)));
+      const config=await feeds.config(player);
+      currentEpoch(epoch);return entries.filter(game=>visible.has(game.id)&&Feeds.visibleSource(game.id,installingSources.get(game.id),config));
     }
     // Only the library that predates this platform's managed installs is legacy.
     // A native install may expose bytes before its source pin is durable.
