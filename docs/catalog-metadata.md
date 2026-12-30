@@ -41,6 +41,9 @@ were filled on 2026-11-18 from the games' documented controls and learning tasks
 - **Load Bearing: 10–13.** Made for an 11-year-old at David's request (2026-12-29). Its `README.md` describes building
   trusses on a budget from beams that are squeezed or stretched. It has words on screen, and bridges can fail. The
   range is editorial. Repository folder: `load-bearing`.
+- **Sparkclimb: 10–13.** Made for an 11-year-old at David's request (2026-12-29). Its `README.md` describes carrying
+  hatchling dragons and grafts to living vines and throwing switches so that current reaches bridges and doors. It has
+  words on screen, and a board can be reset but not lost. The range is editorial. Repository folder: `g-0004`.
 
 The referenced files live in each game's independent repository, under the
 `davidguttman` GitHub account; `README.md` is the source for the existing taglines,

@@ -133,3 +133,30 @@
       size: 1301152
       sha256: aa369d44a031c57b9af2e2fa3133482ba8a53a94212a69869cedf72b970a9c99
       source_sha256: 2e4eb80a9ce860fdae3ee2b357060be5187df627826fad5ba0c593c4434aca5e
+- id: sparkclimb
+  kind: game
+  added: "2026-12-30"
+  web_url: https://sparkclimb.cubbyarcade.com/
+  tagline: Wire sleeping dragons to the machines of a tree taller than the clouds.
+  teaches: "electricity: current, diodes, relays and latches"
+  ages: "10–13"
+  title: Sparkclimb
+  manifest_url: https://sparkclimb.cubbyarcade.com/arcade/manifest.json
+  artwork: https://sparkclimb.cubbyarcade.com/discovery/cover.png
+  attract: https://sparkclimb.cubbyarcade.com/discovery/trailer.webm
+  media:
+    thumbnail:
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-sparkclimb-artwork-1c2666881670.jpg
+      size: 14936
+      sha256: d49f9a2a8e16c01f0ed8f3cf31ebdfda4f9840c6bd4e38d21e9b95af5ee45791
+      source_sha256: 805b12330be121d5e1b47db9d5bd73eba15a07be6b67ea8d9b64664b768cf4fa
+    artwork:
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-sparkclimb-artwork-1c2666881670.jpg
+      size: 113193
+      sha256: 033ad97b9660cbe68f374a87e5c41d6af834b3a083add1d9617ffcb97c4428d1
+      source_sha256: 805b12330be121d5e1b47db9d5bd73eba15a07be6b67ea8d9b64664b768cf4fa
+    attract:
+      url: https://media.publit.io/file/cubby-sparkclimb-attract360-ad2b7e05a6a3.webm
+      size: 1946697
+      sha256: ad2b7e05a6a3eb5900bf6c04dfd7b0b3690d300b2a065fde4c4489b4908eb42e
+      source_sha256: a6b065715d4758caee4307e558e1b0cc7f99b697da6b988bef5276f4af85956e
