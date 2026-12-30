@@ -106,3 +106,30 @@
       size: 1757194
       sha256: c0214278f8070dc6496fb624c1f1d520f1dfbd67febb44c91d98323b9cf4e604
       source_sha256: ef7046e551c7bd2d8563627015d8802167ea041e9a72197622837ca7d22f6613
+- id: load-bearing
+  kind: game
+  added: "2026-12-29"
+  web_url: https://load-bearing.cubbyarcade.com/
+  tagline: Build a bridge out of beams, send the truck, and find out if it holds.
+  teaches: "engineering: forces, triangles and trusses"
+  ages: "10–13"
+  title: Load Bearing
+  manifest_url: https://load-bearing.cubbyarcade.com/arcade/manifest.json
+  artwork: https://load-bearing.cubbyarcade.com/discovery/cover.png
+  attract: https://load-bearing.cubbyarcade.com/discovery/trailer.webm
+  media:
+    thumbnail:
+      url: https://media.publit.io/file/c_fit,w_216,h_144,q_75/cubby-load-bearing-artwork-1dc6a6a1c237.jpg
+      size: 15021
+      sha256: 244fb4a1e21af34d165374ac130fe9a95723f6d0a990a248d9417966c8a3068b
+      source_sha256: 6047eb5495019cb6608f6e68bf3c2dabe061bb46fe0ca73d0a8794ac48d99a71
+    artwork:
+      url: https://media.publit.io/file/c_fit,w_720,h_480,q_75/cubby-load-bearing-artwork-1dc6a6a1c237.jpg
+      size: 113172
+      sha256: d8b514d874c63f334bf952c139e2d09dacc65e4dfe1a91113fd902d284351fe4
+      source_sha256: 6047eb5495019cb6608f6e68bf3c2dabe061bb46fe0ca73d0a8794ac48d99a71
+    attract:
+      url: https://media.publit.io/file/cubby-load-bearing-attract360-aa369d44a031.webm
+      size: 1301152
+      sha256: aa369d44a031c57b9af2e2fa3133482ba8a53a94212a69869cedf72b970a9c99
+      source_sha256: 2e4eb80a9ce860fdae3ee2b357060be5187df627826fad5ba0c593c4434aca5e

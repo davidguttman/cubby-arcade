@@ -38,6 +38,9 @@ were filled on 2026-11-18 from the games' documented controls and learning tasks
   be home by dark, and see what it grew into. Nothing dies and there is no timer to beat or way to lose. The range is
   editorial. `teaches: how plants grow` names what the play is made of: each plant goes from seed to sprout to grown through
   water and nights, and the kid sees what each seed becomes. It is editorial, not a curriculum claim. Repository folder: `wonder-patch`.
+- **Load Bearing: 10–13.** Made for an 11-year-old at David's request (2026-12-29). Its `README.md` describes building
+  trusses on a budget from beams that are squeezed or stretched. It has words on screen, and bridges can fail. The
+  range is editorial. Repository folder: `load-bearing`.
 
 The referenced files live in each game's independent repository, under the
 `davidguttman` GitHub account; `README.md` is the source for the existing taglines,
