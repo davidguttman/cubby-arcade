@@ -49,7 +49,7 @@ BAR_BOX = (BAR_X, BAR_Y, BAR_W, BAR_H)
 # The art lives on /flash, outside updates, so a device can hold art other than this.
 # The stars below only fit this exact art. Other art just stays still.
 # Both come from `rocknix/boot_splash.py stars rocknix/splash/splash-32.raw`.
-STARS_ART_SHA256 = 'ea7454d17b4b69eb6332f9f1bdc6effbeaf32af283ef56aa09ce8525ab0a4a0a'
+STARS_ART_SHA256 = '81bc0b678bc5b18f66f6f65e5a03253a56dda8fccde0dc3f7a9d18b6ebee1cbb'
 STARS = (
     (179, 16, 6, 5), (403, 16, 5, 5), (432, 16, 5, 5), (563, 16, 6, 5), (91, 18, 5, 6),
     (482, 20, 12, 13), (149, 31, 10, 11), (32, 38, 12, 12), (600, 44, 13, 13), (119, 47, 6, 6),
@@ -59,7 +59,7 @@ STARS = (
     (492, 197, 17, 17), (33, 219, 5, 5), (577, 230, 5, 6),
 )
 # Native 3:2 RG34XXSP art; never offset the RG353V table onto a different composition.
-RG34XXSP_STARS_ART_SHA256 = 'ee9d73a6a5709106c961c10301d74fdda5d530a692428e1be3513e0499886a56'
+RG34XXSP_STARS_ART_SHA256 = '39f04884cf4b63f2dec4c04d6c5700ca3e39202ea03c8074e01f3aa03c88702b'
 RG34XXSP_STARS = (
     (219, 16, 6, 5), (443, 16, 5, 5), (472, 16, 5, 5), (603, 16, 6, 5), (131, 18, 5, 6),
     (522, 20, 12, 13), (34, 30, 6, 6), (686, 30, 5, 6), (189, 31, 10, 11), (72, 38, 12, 12),
