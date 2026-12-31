@@ -23,7 +23,7 @@ class SplashTests(unittest.TestCase):
         source = boot_splash.payload(ROOT)
         wide = boot_splash.payload(ROOT, model='rg34xxsp')
         assets = ROOT / 'rocknix/splash/rg34xxsp'
-        for filename, dimensions in [('source.png', (1536, 1024)), ('preview.png', (720, 480))]:
+        for filename, dimensions in [('source.png', (720, 480)), ('preview.png', (720, 480))]:
             self.assertEqual(struct.unpack('>II', (assets / filename).read_bytes()[16:24]), dimensions)
         for depth in (16, 32):
             name = f'splash-{depth}.raw'
@@ -51,7 +51,7 @@ class SplashTests(unittest.TestCase):
     def test_rg34xxsp_source_is_reviewed_pixel_art_composition(self):
         source = ROOT / 'rocknix/splash/rg34xxsp/source.png'
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),
-                         '81ae124492dedee93d98f23601e5ebbd0c942e6c74cddd06fdf46c12e601d613')
+                         '1a38bebd1400dad1f029c042c1db087cd0e289e8b8c0e6d11ec5accf288e8022')
 
     def fixture(self, root):
         from rocknix import image

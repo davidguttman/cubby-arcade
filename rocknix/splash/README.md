@@ -1,8 +1,9 @@
 # Cubby handheld boot artwork
 
-The scene is Cubby, the winking console, over a violet lake at sunset. It was painted by image generation from the
-earlier orbit artwork (kept in `cubby-art` and in this file's history). `source.png` is the 4:3 composition, cut from
-the RG34XXSP's 3:2 one; `preview.png` is the exact 640×480 display sampling. The **Cubby Arcade** lettering is a
+The scene is the handheld itself, floating over a violet lake at sunset under the **Cubby Arcade** lettering: the gray
+RG353V here, the yellow flip console on the RG34XXSP. Scenery and consoles were painted by image generation from the
+earlier orbit artwork (kept in `cubby-art` and in this file's history); the lettering is `scripts/look/logo/wordmark.png`
+at exactly twice its size, so each `source.png` is already display-sized and nothing resamples it. The lettering is a
 branding exception to the usual wordless child-facing UI; the boot screen has no instructions or reading requirement.
 
 Maintainers regenerate only the technical display encodings with ImageMagick:
@@ -13,8 +14,8 @@ uv run python rocknix/boot_splash.py prepare rocknix/splash/source.png
 
 ### RG34XXSP: native 3:2 artwork
 
-`rg34xxsp/source.png` is the full 1536×1024 composition. The model-specific star table follows only the stars, not the
-lettering or Cubby.
+`rg34xxsp/source.png` is its own 720×480 composition. The model-specific star table follows only the stars, not the
+lettering or console.
 The native renderer animates this table on both framebuffer and Wayland surfaces, and
 `rg34xxsp/preview.png` is its exact 720×480 sampling. It fills the panel without
 black side padding, cropping or stretching the RG353V's 4:3 art.
