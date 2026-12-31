@@ -212,6 +212,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.request(path, fetch)[0], 400)
         self.request('/adult/updates')
         self.assertNotIn('bouncebyte', self.headers['Content-Security-Policy'])
+        self.assertIn("default-src 'self'; img-src 'self' data:; font-src 'self' data:;", self.headers['Content-Security-Policy'])
         self.assertEqual(self.request(path, start)[0], 403)
         self.assertNotIn(b'CubbyDiagnosticSession', self.request(script)[1])
         self.assertEqual(self.request(event, {'event':'js-error'}, '/', token)[0], 403)

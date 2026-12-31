@@ -6,7 +6,7 @@ TAG = '<script src="/runtime/core/handheld-embed.js"></script><script src="/runt
 
 # The launch splash (see hub.js splash()): painted before any game script loads, from the cover the hub chose. It
 # fades two frames after the game first draws to a canvas on the page (its own picture is up), or after 10 s.
-SPLASH = ('<style>#cubby-splash{position:fixed;inset:0;z-index:2147483647;background:#1a1420 center/cover no-repeat;'
+SPLASH = ('<style>#cubby-splash{position:fixed;inset:0;z-index:2147483647;background:#1a0d2e center/cover no-repeat;'
           'pointer-events:none;transition:opacity .2s}#cubby-splash::after{content:\'\';position:absolute;left:50%;bottom:9%;width:40px;height:40px;margin-left:-26px;border:6px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;background:rgba(20,16,32,.55);box-shadow:0 0 0 4px rgba(20,16,32,.55);filter:drop-shadow(0 2px 3px rgba(0,0,0,.6));animation:cubby-spin .8s linear infinite}@keyframes cubby-spin{to{transform:rotate(360deg)}}</style>'
           '<script>(function(){var u;try{u=sessionStorage.getItem("cubby:splash");sessionStorage.removeItem("cubby:splash")}catch(e){}'
           'if(!u||!/^(\\/(?:games|media)\\/|data:image\\/jpeg;base64,)/.test(u)||!window.CanvasRenderingContext2D)return;'

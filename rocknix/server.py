@@ -745,7 +745,8 @@ class Handler(assets.Handler):
             self.send_header('Content-Length', str(len(content)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Frame-Options', 'DENY')
-            policy = "default-src 'self'; frame-ancestors 'none'; object-src 'none'"
+            # Pictures and type may be written into the stylesheet itself; nothing else may.
+            policy = "default-src 'self'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; object-src 'none'"
             if support:
                 policy += "; connect-src 'self' https://bouncebyte.dev"
                 self.send_header('Referrer-Policy', 'same-origin')

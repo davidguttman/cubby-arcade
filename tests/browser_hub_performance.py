@@ -32,7 +32,7 @@ def check(report):
             assert len(lengths) == 4 and lengths[:3] == [0, 0, 0] and lengths[3] >= 4, (
                 f'{label}: selection must use one unblurred ring: {card["boxShadow"]}'
             )
-            assert 'rgb(255, 201, 77)' in card['boxShadow'], f'{label}: visible gold ring missing'
+            assert 'rgb(249, 248, 113)' in card['boxShadow'], f'{label}: visible yellow ring missing'
         else:
             assert card['boxShadow'] == 'none', f'{label}: idle card shadow reintroduced'
     assert any(card['selected'] and card['copy'] for card in report['cards']), 'selected copies exercised'
@@ -75,14 +75,14 @@ async def exercise(executable=None, verify_guards=False):
                 if view == 'store':
                     await page.locator('.download-game,.not-installed').first.focus()
                     check(await inspect(page))
-                print(f'{view}: original/copy gold rings, idle shadows, transitions, backdrop and decorations passed')
+                print(f'{view}: original/copy yellow rings, idle shadows, transitions, backdrop and decorations passed')
             if verify_guards:
                 regressions = {
-                    'blurred selection shadows': '.hub .device-hub :is(.game-card,.shelf-copy):is(.is-selected,.is-copy-selected,:focus,:focus-visible){box-shadow:0 0 0 4px #ffc94d,0 0 26px 4px rgba(255,184,56,.45)!important}',
+                    'blurred selection shadows': '.hub .device-hub :is(.game-card,.shelf-copy):is(.is-selected,.is-copy-selected,:focus,:focus-visible){box-shadow:0 0 0 4px #f9f871,0 0 26px 4px rgba(249,248,113,.45)!important}',
                     'idle shadows': '.hub .device-hub :is(.game-card,.shelf-copy){box-shadow:0 3px 12px #000!important}',
                     'shadow interpolation': '.hub .device-hub :is(.game-card,.shelf-copy){transition:box-shadow .2s!important}',
                     'blurred backdrop': '.device-hub .hero-backdrop{display:block!important}',
-                    'idle animation': '.device-hub .brand-face circle{animation:blink 6s infinite!important}',
+                    'idle animation': '.hub .device-hub .rest-hint svg{animation:nudge 1.5s infinite!important}',
                 }
                 for name, css in regressions.items():
                     override = await page.add_style_tag(content=css)

@@ -111,7 +111,7 @@ test('the tab pin decides the player of a game page; the registry is the fallbac
 test('player pictures are drawn shapes with distinct colors, one per player slot',()=>{
  assert.deepEqual([...Avatars.ids],[...Profiles.AVATARS]);
  assert.equal(new Set(Avatars.ids.map(Avatars.color)).size,Avatars.ids.length);
- for(const id of Avatars.ids){const svg=Avatars.svg(id);assert.match(svg,/^<svg class="avatar-art" viewBox="0 0 100 100" aria-hidden="true">/);assert.doesNotMatch(svg,/<text|[\u{1F300}-\u{1FAFF}]/u,'No words or emoji font');assert.ok(Avatars.name(id));}
+ for(const id of Avatars.ids){const svg=Avatars.svg(id);assert.match(svg,/^<svg class="avatar-art px" viewBox="0 0 36 36" shape-rendering="crispEdges" aria-hidden="true">/);assert.doesNotMatch(svg,/<text|[\u{1F300}-\u{1FAFF}]/u,'No words or emoji font');assert.ok(Avatars.name(id));}
  assert.throws(()=>Avatars.svg('__proto__'));
 });
 

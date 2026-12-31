@@ -7,3 +7,7 @@
 #code:empty{display:none}
 #expiry{font-variant-numeric:tabular-nums}
 #action{min-width:280px}
+
+/* The look (network.css). */
+.update-card{max-width:none;margin:6px 0;padding:18px 26px 26px}
+#code{color:var(--rose)}
