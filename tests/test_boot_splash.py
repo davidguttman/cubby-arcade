@@ -43,22 +43,15 @@ class SplashTests(unittest.TestCase):
         self.assertEqual(wide['splash-16.raw'], boot_splash.pack(rgb, 16))
         with self.assertRaises(ValueError): boot_splash.payload(ROOT, model='unknown')
 
-    def test_rg353v_original_artwork_is_unchanged(self):
-        expected = {'source.png': '9c4f573eb6b37ccc49a9457afe3764e3f8527b2db1c60be127f3daf9e4f705e6',
-                    'preview.png': 'ebafc24d261aa9d245950a3d76dcaa6bc93963a7a9896829c9f27b8b09291a64',
-                    'splash-16.raw': '597f67455407f5f321f10fcb043773a4c7ea3787092f210f3eb56308f2898c45',
-                    'splash-32.raw': '8e63b06b54ea253f5216037b3e7ee9c2522b7bd33c3eee51d7fc2c634402c5cc'}
+    def test_checked_in_rasters_are_what_the_payload_writes(self):
         original = boot_splash.payload(ROOT)
-        for filename, digest in expected.items():
-            data = (ROOT / 'rocknix/splash' / filename).read_bytes()
-            self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
-            if filename.endswith('.raw'):
-                self.assertEqual(original[filename], data)
+        for filename in ('splash-16.raw', 'splash-32.raw'):
+            self.assertEqual(original[filename], (ROOT / 'rocknix/splash' / filename).read_bytes())
 
     def test_rg34xxsp_source_is_reviewed_pixel_art_composition(self):
         source = ROOT / 'rocknix/splash/rg34xxsp/source.png'
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),
-                         '26693aae8bcf779726721df1720b110857120a58b20e18d76668d039c2d3eb0b')
+                         '81ae124492dedee93d98f23601e5ebbd0c942e6c74cddd06fdf46c12e601d613')
 
     def fixture(self, root):
         from rocknix import image

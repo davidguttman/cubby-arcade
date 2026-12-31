@@ -292,7 +292,13 @@ class TwinkleTests(unittest.TestCase):
         self.assertEqual(boot_screen.STARS_ART_SHA256, checksum,
                          'Art changed: run rocknix/boot_splash.py stars rocknix/splash/splash-32.raw')
         self.assertEqual(list(boot_screen.STARS), boot_splash.find_stars(self.REAL_RAW))
-        self.assertGreater(len(boot_screen.STARS), 50)
+        self.assertGreater(len(boot_screen.STARS), 25)
+
+    def test_cards_with_the_older_art_keep_their_stars(self):
+        # /flash is outside updates, so a card keeps the picture it was made with.
+        older = {'8e63b06b54ea253f5216037b3e7ee9c2522b7bd33c3eee51d7fc2c634402c5cc': 132,
+                 'c1a68e7d434448ea30bdd82cd71993991c7b126d64920d8f1d327a31f7655c4f': 32}
+        self.assertEqual({digest: len(stars) for digest, stars in boot_screen.OLDER_STARS.items()}, older)
 
     def test_stars_stay_in_the_sky_and_apart(self):
         stars = boot_screen.STARS

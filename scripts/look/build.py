@@ -7,12 +7,13 @@
 
     uv run --script scripts/look/build.py --browser-executable /usr/bin/chromium
 
-source.json holds the icons as smooth shapes; this puts them on a pixel grid. logo/ holds Cubby and the logo, and faces/
+source.json holds the icons as smooth shapes; this puts them on a pixel grid. sky.png is the quiet lake behind
+everything, painted by image generation as a calm version of the boot screen. logo/ holds Cubby and the logo, and faces/
 the players' pictures: characters from the games, drawn at one scale. The result is committed, so nothing here runs at
 build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js and
 the three stylesheets. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
 """
-import argparse, base64, io, json, re, subprocess, sys
+import argparse, base64, io, json, re, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -103,7 +104,6 @@ def between(path, mark, text):
 def main(executable):
     from playwright.sync_api import sync_playwright
     source = json.loads((HERE / 'source.json').read_text())
-    subprocess.run([sys.executable, HERE / 'sky.py'], check=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable); page = browser.new_page()
         drawn = page.evaluate(RASTER, {'lines': source['lines']}); browser.close()
@@ -125,7 +125,7 @@ def main(executable):
     sheet = (f'@font-face{{font-family:"Cubby Mono";src:{data("mono-SemiBold.woff2", "font/woff2")} format("woff2");font-weight:400 650}}\n'
              f'@font-face{{font-family:"Cubby Mono";src:{data("mono-Bold.woff2", "font/woff2")} format("woff2");font-weight:651 900}}\n'
              ':root{--void:#1a0d2e;--ink:#261642;--soft:#5b4a80;--face:#e8e0f7;--pink:#ff6ec7;--cyan:#5ffbf1;--yellow:#f9f871;--rose:#a3126f;--mono:"Cubby Mono",ui-monospace,Menlo,monospace;\n'
-             + ''.join(f'--{n}:{frame(*c)};\n' for n, c in keys.items()) + f'--rim:{rim};\n--sky:{data("sky.png", "image/png")};--sky-wide:{data("sky-wide.png", "image/png")}}}')
+             + ''.join(f'--{n}:{frame(*c)};\n' for n, c in keys.items()) + f'--rim:{rim};\n--sky:{data("../sky.png", "image/png")}}}')
     for path in ('runtime/core/hub.css', 'rocknix/adult/network.css', 'parents/parents.css'): between(path, 'kit', sheet)
 
 

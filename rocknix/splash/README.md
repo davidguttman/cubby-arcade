@@ -1,10 +1,9 @@
 # Cubby handheld boot artwork
 
-The source composition reuses Cubby's Steam handheld/orbit/sunset art.
-`source.png` is the 4:3 composition; `preview.png` is the exact 640×480 display
-sampling. The original Steam art is kept in `cubby-art`. The **Cubby** wordmark
-is a branding exception to the usual wordless child-facing UI; the boot screen
-has no instructions or reading requirement.
+The scene is Cubby, the winking console, over a violet lake at sunset. It was painted by image generation from the
+earlier orbit artwork (kept in `cubby-art` and in this file's history). `source.png` is the 4:3 composition, cut from
+the RG34XXSP's 3:2 one; `preview.png` is the exact 640×480 display sampling. The **Cubby Arcade** lettering is a
+branding exception to the usual wordless child-facing UI; the boot screen has no instructions or reading requirement.
 
 Maintainers regenerate only the technical display encodings with ImageMagick:
 
@@ -14,14 +13,14 @@ uv run python rocknix/boot_splash.py prepare rocknix/splash/source.png
 
 ### RG34XXSP: native 3:2 artwork
 
-`rg34xxsp/source.png` is the separate, reviewed 1536×1024 pixel-art composition with an
-open RG34XXSP-style device (gray body and colored face buttons), pixel lettering,
-orbits and sunset landscape. The sparse stars include a few subtle twinkles near
-the top; the model-specific star table follows only those stars, not the logo or device.
+`rg34xxsp/source.png` is the full 1536×1024 composition. The model-specific star table follows only the stars, not the
+lettering or Cubby.
 The native renderer animates this table on both framebuffer and Wayland surfaces, and
 `rg34xxsp/preview.png` is its exact 720×480 sampling. It fills the panel without
-black side padding, cropping or stretching the RG353V's 4:3 art. The original
-RG353V source, preview, rasters and browser artwork remain unchanged.
+black side padding, cropping or stretching the RG353V's 4:3 art.
+
+Cards keep the picture they were written with, because `/flash` is outside updates. `OLDER_STARS` in `boot-screen.py`
+keeps the earlier pictures' stars twinkling on them.
 
 ```sh
 uv run python rocknix/boot_splash.py prepare rocknix/splash/rg34xxsp/source.png --model rg34xxsp

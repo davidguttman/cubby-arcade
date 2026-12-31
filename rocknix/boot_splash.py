@@ -59,8 +59,8 @@ def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, in
     if len(raster) != width * height * 4:
         raise ValueError('Unexpected star raster size')
     threshold = 48
-    sky_bottom = 300 if model == 'rg34xxsp' else 354
-    handheld_left, handheld_right, handheld_top = (225, 485, 120) if model == 'rg34xxsp' else (225, 415, 165)
+    sky_bottom = 285  # Above the clouds, on both models.
+    handheld_left, handheld_right, handheld_top = (265, 465, 110) if model == 'rg34xxsp' else (222, 418, 110)
     def luma(x, y):
         offset = (y * width + x) * 4
         return (raster[offset + 2] * 299 + raster[offset + 1] * 587 + raster[offset] * 114) // 1000
@@ -78,12 +78,9 @@ def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, in
                     pending.append(near)
         xs, ys = [x for x, _ in shape], [y for _, y in shape]
         left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
-        if max(right - left, bottom - top) >= 31 or bottom >= sky_bottom or max(luma(x, y) for x, y in shape) < 70:
+        if max(right - left, bottom - top) >= 16 or bottom >= sky_bottom or max(luma(x, y) for x, y in shape) < 70:
             continue
         if right > handheld_left and left < handheld_right and bottom > handheld_top:
-            continue
-        colours = (raster[(y * width + x) * 4:(y * width + x) * 4 + 3] for x, y in shape)
-        if len(shape) > (5 if model == 'rg34xxsp' else 40) and any(max(colour) - min(colour) > 90 for colour in colours):  # A pickup.
             continue
         box = (max(left - 1, 0), max(top - 1, 0), right - left + 3, bottom - top + 3)
         if model == 'rg34xxsp':
