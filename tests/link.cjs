@@ -519,3 +519,197 @@ test('game versions are given up before any game in the Store is', () => {
   const fitted = fitHello(value, 300);
   assert.equal(fitted.settings.versions, undefined); assert.equal(fitted.settings.store.games.length, 1); assert.ok(value.settings.versions);
 });
+
+const SERIAL = 'CB-012345ABCDEF';
+async function buddyFamily(net = world()) {
+  const buddy = device(net, 'cubby', {link: {serial: SERIAL}}), first = device(net, 'parent'), second = device(net, 'parent');
+  for (const d of [buddy, first, second]) await d.link.start();
+  return {net, buddy, first, second};
+}
+
+test('sticker: only the first confirmed phone wins, another needs the owner, and no key is printed or broadcast', async () => {
+  const {net, buddy, first, second} = await buddyFamily();
+  const setup = await buddy.link.beginPairing({keep:true});
+  await first.link.requestBuddy(SERIAL); await settle();
+  const mine = first.link.buddyRequest();
+  assert.equal(mine.status, 'paired');
+  const owner = () => first.link.pairings()[0];
+  assert.equal(owner().owner, true); assert.equal(owner().serial, SERIAL); assert.equal(owner().connected, true);
+  assert.equal(buddy.link.pairings().length, 1, 'unclaimed setup code retired');
+  assert.equal(buddy.link.pairings()[0].owner, true);
+  await second.link.requestBuddy(SERIAL); await settle();
+  assert.equal(second.link.buddyRequest().status, 'waiting');
+  assert.equal(second.link.pairings().length, 0);
+  assert.equal(buddy.link.pairings().length, 1);
+  const [request] = buddy.link.requests();
+  assert.match(request.number, /^\d{4}$/);
+  assert.equal(second.link.buddyRequest().number, request.number);
+  assert.deepEqual(owner().requests, [request]);
+  await first.link.decideRequest(request.id, true, mine.room); await settle();
+  assert.equal(second.link.buddyRequest().status, 'paired');
+  assert.equal(second.link.pairings()[0].owner, false);
+  assert.equal(second.link.pairings()[0].phones?.length || 0, 0);
+  assert.equal(owner().phones.length, 2);
+  const codes = JSON.parse(buddy.storage.getItem('cubby:link:v1')).pairings.map(item => item.code);
+  assert.notEqual(codes[0], codes[1]);
+  for (const secret of [SERIAL, setup, ...codes, 'Phone', 'Lex']) assert.ok(!net.posts.some(p => p.data.includes(secret)));
+  await first.link.requestBuddy(SERIAL); await settle();
+  assert.equal(first.link.buddyRequest().room, mine.room);
+  assert.equal(buddy.link.requests().length, 0);
+  await first.link.revokePhone(owner().phones.find(x => !x.owner).id, mine.room); await settle();
+  assert.equal(buddy.link.pairings().length, 1);
+  assert.equal(owner().phones.length, 1);
+  const stale = device(net,'parent'); await stale.link.start(); await stale.link.acceptPairing(setup); await settle();
+  assert.equal(stale.link.pairings()[0].confirmed, false);
+});
+
+test('sticker: migrate old pairings once, ignore pending, keep legacy QR, enforce decisions on Buddy and allow local approval', async () => {
+  const net = world(), {cubby: old, parent: first, room} = await pair(net);
+  const second = device(net, 'parent'); await second.link.start(); const room2 = await second.link.acceptPairing(await old.link.beginPairing()); await settle();
+  await old.link.beginPairing(); await old.link.stop();
+  const before = JSON.parse(old.storage.getItem('cubby:link:v1'));
+  delete before.owner;
+  old.storage.setItem('cubby:link:v1', JSON.stringify(before));
+  const {link} = device(net, 'cubby', {storage: old.storage, link:{serial:SERIAL}});
+  await link.start(); await settle();
+  assert.deepEqual(link.pairings().filter(p => p.owner).map(p => p.id), [room]);
+  assert.equal(link.pairings().filter(p => p.confirmed).length, 2);
+  const third = device(net, 'parent'); await third.link.start(); await third.link.requestBuddy(SERIAL); await settle();
+  const [req] = link.requests();
+  await assert.rejects(second.link.decideRequest(req.id, true, room2));
+  await assert.rejects(second.link.revokePhone(room, room2));
+  assert.equal(second.link.pairings()[0].requests?.length || 0, 0);
+  await link.decideRequest(req.id, false); await settle();
+  assert.equal(third.link.buddyRequest().status, 'denied'); assert.equal(third.link.pairings().length, 0);
+  await third.link.requestBuddy(SERIAL); await settle(); await link.decideRequest(link.requests()[0].id, true); await settle();
+  assert.equal(third.link.buddyRequest().status, 'paired');
+  await link.removePairing(room); await settle();
+  assert.equal(link.pairings().find(p => p.id === room2).owner, true);
+  assert.equal(second.link.pairings()[0].owner, true);
+  const fourth = device(net, 'parent'); await fourth.link.start();
+  await fourth.link.acceptPairing(await link.beginPairing()); await settle();
+  assert.equal(fourth.link.pairings()[0].confirmed, true); assert.equal(fourth.link.pairings()[0].owner, false);
+});
+
+test('sticker: simultaneous scans, cancellation, expiry, lost offers and a handoff with the same sticker', async () => {
+  const {net,buddy,first,second} = await buddyFamily();
+  await assert.rejects(first.link.requestBuddy('CB-XYZ'));
+  net.lose = () => true; await first.link.requestBuddy(SERIAL); await settle();
+  assert.equal(first.link.buddyRequest().status, 'searching');
+  net.lose = () => false; net.pass(15000);
+  await Promise.all([first.link.announce(), second.link.requestBuddy(SERIAL)]); await settle();
+  const waiting = [first, second].find(d => d.link.buddyRequest()?.status === 'waiting');
+  assert.ok(waiting); assert.equal(buddy.link.pairings().length,1);
+  await waiting.link.cancelBuddy(); await settle(); assert.equal(waiting.link.buddyRequest(), null); assert.equal(buddy.link.requests().length,0);
+  await waiting.link.requestBuddy(SERIAL); await settle(); const id = buddy.link.requests()[0].id;
+  net.pass(11 * 60000); await buddy.link.announce(); await waiting.link.announce(); await settle();
+  assert.equal(waiting.link.buddyRequest().status,'expired'); assert.equal(buddy.link.requests().length,0);
+  await assert.rejects(buddy.link.decideRequest(id,true));
+  await buddy.link.stop();
+  const fresh = device(net, 'cubby', {link:{serial:SERIAL}}); await fresh.link.start();
+  await waiting.link.requestBuddy(SERIAL); await settle();
+  assert.equal(fresh.link.pairings()[0].owner,true);
+});
+
+
+test('sticker: losing a grant during Wi-Fi never creates an owner; the same request recovers on the next page', async () => {
+  const {net,buddy,first} = await buddyFamily();
+  let count = 0;
+  net.lose = post => post.data.startsWith('R.') && ++count >= 2;
+  await first.link.requestBuddy(SERIAL); await settle();
+  assert.equal(buddy.link.pairings().some(p => p.owner || p.confirmed), false);
+  assert.equal(first.link.pairings().length, 0);
+  await buddy.link.stop();
+  net.lose = () => false;
+  const next = device(net,'cubby',{storage:buddy.storage,link:{serial:SERIAL}});
+  await next.link.start(); net.pass(10000); await first.link.announce(); await settle();
+  assert.equal(first.link.buddyRequest().status, 'paired');
+  assert.equal(next.link.pairings().length, 1);
+  assert.equal(next.link.pairings()[0].owner,true);
+});
+
+test('sticker: changing Buddy pages refreshes the comparison and invalidates old approvals', async () => {
+  const {net,buddy,first,second} = await buddyFamily();
+  await first.link.requestBuddy(SERIAL); await settle();
+  await second.link.requestBuddy(SERIAL); await settle();
+  const [old] = buddy.link.requests();
+  await buddy.link.stop();
+  const next = device(net,'cubby',{storage:buddy.storage,link:{serial:SERIAL}});
+  let redraw = null; second.link.onChange(() => { redraw = second.link.buddyRequest()?.number; });
+  await next.link.start(); net.pass(10000); await second.link.announce(); await settle();
+  const [fresh] = next.link.requests();
+  assert.notEqual(fresh.id,old.id);
+  assert.equal(fresh.number,redraw);
+  await assert.rejects(next.link.decideRequest(old.id,true));
+  await next.link.decideRequest(fresh.id,true); await settle();
+  assert.equal(second.link.buddyRequest().status,'paired');
+});
+
+test('sticker: no permanent entry on either end if the private connection never opens', async () => {
+  const net = world();
+  const buddy = device(net,'cubby',{link:{serial:SERIAL, now:net.clock}});
+  const phone = device(net,'parent',{link:{now:net.clock}});
+  await buddy.link.start(); await phone.link.start();
+  net.lose = post => !/^[QR]\./.test(post.data);
+  await phone.link.requestBuddy(SERIAL); await settle();
+  assert.notEqual(phone.link.buddyRequest().status, 'paired');
+  assert.equal(buddy.link.pairings().some(p => p.confirmed),false);
+  net.pass(90000); await buddy.link.announce(); await phone.link.announce(); await settle();
+  assert.equal(phone.link.buddyRequest().status,'expired');
+  assert.equal(phone.link.pairings().length, 0); assert.equal(buddy.link.pairings().length, 0);
+  net.lose = () => false;
+  await phone.link.requestBuddy(SERIAL); await settle();
+  assert.equal(phone.link.buddyRequest().status, 'paired'); assert.equal(phone.link.pairings()[0].owner,true);
+});
+
+test('sticker: scanning a second, legacy Add a phone code does not delete an existing owner line', async () => {
+  const {buddy,first} = await buddyFamily();
+  await first.link.requestBuddy(SERIAL); await settle();
+  const room = first.link.buddyRequest().room; await first.link.cancelBuddy();
+  await first.link.acceptPairing(await buddy.link.beginPairing()); await settle();
+  assert.ok(first.link.pairings().some(p => p.id === room && p.owner));
+  assert.equal(first.link.pairings().length,2);
+});
+
+test('sticker: if the last acknowledgement is lost, the owner retains its private key for recovery', async () => {
+  const net = world();
+  const buddy = device(net,'cubby',{link:{serial:SERIAL, now:net.clock}});
+  const phone = device(net,'parent',{link:{now:net.clock}});
+  await buddy.link.start(); await phone.link.start();
+  net.lose = p => p.end === buddy.transport.end && !/^[QR]\./.test(p.data) && buddy.link.pairings().some(x => x.confirmed);
+  await phone.link.requestBuddy(SERIAL); await settle();
+  assert.equal(buddy.link.pairings()[0].owner,true);
+  net.pass(70000); await buddy.link.announce(); await phone.link.announce(); await settle();
+  assert.equal(phone.link.pairings().length,1);
+  net.lose = () => false; net.pass(30000); await phone.link.wake(); await settle();
+  assert.equal(phone.link.pairings()[0].owner,true);
+  await phone.link.requestBuddy(SERIAL); await settle();
+  assert.equal(phone.link.buddyRequest().status,'paired');
+  assert.equal(buddy.link.pairings().length,1);
+});
+
+test('sticker: first Wi-Fi correcting the calendar does not age an in-flight grant', async () => {
+  const net = world(); let date = 1234;
+  const buddy = device(net,'cubby',{link:{serial:SERIAL, now:() => date}});
+  const phone = device(net,'parent',{link:{now:net.clock}});
+  await buddy.link.start(); await phone.link.start();
+  net.lose = post => !/^[QR]\./.test(post.data);
+  await phone.link.requestBuddy(SERIAL); await settle();
+  date += 86400000; net.pass(2500); await buddy.link.announce();
+  assert.equal(buddy.link.pairings().length,1);
+  net.lose = () => false;
+  net.pass(10000); await phone.link.wake(); await settle();
+  assert.equal(buddy.link.pairings()[0].owner,true);
+});
+
+test('sticker: game pages and game channel peers do not receive approval controls or owner metadata', async () => {
+  const {net, buddy, first} = await buddyFamily();
+  await first.link.requestBuddy(SERIAL); await settle();
+  const peer = first.link.channel('puzzle').peers()[0];
+  for (const name of ['serial','owner','phones','requests']) assert.equal(name in peer,false);
+  const game = await Link.install({document:{},location:{pathname:'/games/puzzle/index.html', search:'',protocol:'https:'},
+    localStorage:buddy.storage,crypto:globalThis.crypto,CubbyLinkOptions:{serial:SERIAL,transport:net.transport()}}).ready;
+  for (const name of ['requests','requestBuddy','decideRequest','revokePhone']) assert.equal(typeof game[name],'undefined');
+  assert.equal(game.channel('puzzle').peers().length,1);
+  await game.stop();
+});

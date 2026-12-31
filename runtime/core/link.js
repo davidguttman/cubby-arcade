@@ -64,11 +64,28 @@
     }
     const sealKeys = new Map();
     async function sealKey(code) {
+      if (sealKeys.size >= 64 && !sealKeys.has(code)) sealKeys.delete(sealKeys.keys().next().value);
       if (!sealKeys.has(code)) sealKeys.set(code, subtle.importKey('raw', await derive(fromBase64Url(code), 'cubby-link signal v1', 32), 'AES-GCM', false, ['encrypt', 'decrypt']));
       return sealKeys.get(code);
     }
     return {
       random,
+      stickerRoom: async serial => hex(await derive(encoder.encode(serial), 'cubby-sticker room v1', 16)),
+      async stickerKey() {
+        const pair = await subtle.generateKey({name:'ECDH', namedCurve:'P-256'}, false, ['deriveBits']);
+        return {priv: pair.privateKey, pub: toBase64Url(new Uint8Array(await subtle.exportKey('raw', pair.publicKey)))};
+      },
+      async agree(pair, peer, lobby, phone, buddy) {
+        const bytes = fromBase64Url(peer);
+        if (toBase64Url(bytes) !== peer) throw Error('Invalid public key');
+        const key = await subtle.importKey('raw', bytes, {name:'ECDH', namedCurve:'P-256'}, false, []);
+        const shared = await subtle.deriveBits({name:'ECDH', public:key}, pair.priv, 256);
+        return toBase64Url(await derive(shared, 'cubby-sticker v1:' + lobby + ':' + phone + ':' + buddy, 16));
+      },
+      async number(key) {
+        const digits = await derive(fromBase64Url(key), 'cubby-sticker comparison v1', 4);
+        return String(new DataView(digits.buffer).getUint32(0) % 10000).padStart(4, '0');
+      },
       newCode: () => toBase64Url(random(16)),
       newId: () => hex(random(8)),
       mark: async text => hex(new Uint8Array(await subtle.digest('SHA-256', encoder.encode(text)))).slice(0, 16),
@@ -141,6 +158,160 @@
     return value;
   }
 
+  const validSerial = serial => typeof serial === 'string' && /^CB-[0-9A-F]{12}$/.test(serial);
+
+  // A sticker names a public meeting place, never a phone's permanent key. Only
+  // ephemeral public keys and sealed envelopes cross it. The encrypted round trip
+  // proves that the requesting phone is here (not a replay of an earlier visit).
+  // The first live claim is deliberately open. A label is not proof of possession.
+  function stickerPairing({serial, crypto, clock, post, subscribe, changed, admit, joined, existing, abandon, update}) {
+    const offers = new Map();
+    let scan = null, lobby = null, listening = false;
+    const requests = () => [...offers.values()].filter(x => x.status === 'waiting' && x.until > clock())
+      .map(({ticket, number}) => ({id: ticket, number}));
+    const serialRoom = value => crypto.stickerRoom(value);
+    const active = () => scan && ['searching', 'waiting'].includes(scan.status);
+    const expire = () => {
+      let removed = false;
+      for (const [id, x] of offers) if (clock() >= x.until) { offers.delete(id); removed ||= x.status === 'waiting'; }
+      if (removed) update();
+    };
+    function snapshot() {
+      if (!scan) return null;
+      const {serial, status, number, room} = scan;
+      return {serial, status, number, room};
+    }
+    async function finish(status, room) {
+      Object.assign(scan, {status, room, key: null, pair: null});
+      lobby = null; listening = false;
+      await subscribe(); changed();
+    }
+    // The phone retries; nothing is held at the relay. Send the same request again
+    // after a dropped reply, a network switch during setup, or a relay reconnect.
+    async function ask(cancel = false) {
+      if (!active() || !listening) return;
+      scan.next = clock() + (scan.status === 'waiting' ? 8000 : 4000);
+      const proof = scan.key ? await crypto.seal(scan.key, {t: cancel ? 'cancel' : 'ask'}) : '';
+      await post(lobby, 'Q.' + scan.pair.pub + '.' + proof);
+    }
+    async function answer(x) {
+      const data = await crypto.seal(x.key, {t: x.status, code: x.code});
+      await post(lobby, 'R.' + x.id + '.' + x.pub + '.' + data);
+    }
+    async function decide(id, allow) {
+      const x = [...offers.values()].find(offer => offer.ticket === id);
+      if (!x || x.status !== 'waiting' || clock() >= x.until) throw Error('Request expired');
+      if (allow) x.code = await admit(x.id);
+      x.status = x.code ? 'paired' : 'denied';
+      x.until = clock() + 60000;
+      update(); await answer(x);
+    }
+    async function receivePhone(pub, proof) {
+      const id = await crypto.mark(pub);
+      let x = offers.get(id);
+      if (!x) {
+        expire();
+        if (offers.size >= 16) return;
+        const pair = await crypto.stickerKey();
+        const key = await crypto.agree(pair, pub, lobby, pub, pair.pub);
+        x = {id, ticket:crypto.newId(), pub: pair.pub, key, number: await crypto.number(key), status: 'check', until: clock() + 30000};
+        offers.set(id, x);
+        return answer(x);
+      }
+      if (x.until <= clock()) { expire(); return; }
+      if (proof) {
+        let frame;
+        try { frame = await crypto.open(x.key, proof); } catch { return answer(x); } // Buddy restarted
+        if (frame.t === 'cancel') {
+          if (x.code) await abandon(await crypto.room(x.code));
+          offers.delete(id); update(); return;
+        }
+        if (frame.t !== 'ask') return;
+        if ((x.status === 'check' || x.status === 'waiting') && !existing(id)) {
+          x.status = 'waiting';
+          return decide(x.ticket, true);
+        }
+        if (x.status === 'check') { x.status = 'waiting'; update(); }
+        // A phone no longer asking disappears quickly, even if Cancel was lost.
+        if (x.status === 'waiting') x.until = clock() + 45000;
+      }
+      await answer(x);
+    }
+    async function receiveBuddy(id, pub, sealed) {
+      if (!active() || scan.id !== id) return;
+      const key = scan.peer === pub ? scan.key : await crypto.agree(scan.pair, pub, lobby, scan.pair.pub, pub);
+      const result = await crypto.open(key, sealed);
+      const newOffer = scan.peer !== pub;
+      Object.assign(scan, {peer: pub, key, number: newOffer ? await crypto.number(key) : scan.number});
+      if (result.t === 'check') {
+        if (newOffer && scan.status === 'waiting') changed();
+        return ask();
+      }
+      if (result.t === 'denied') return finish('denied');
+      if (result.t === 'paired' && validCode(result.code)) {
+        // Do not report success on a grant alone: the new private room must
+        // work too. Otherwise offer a retry rather than keeping a dead line.
+        scan.room = await joined(result.code, scan.serial);
+        scan.status = 'connecting'; scan.until = clock() + 60000;
+        lobby = null; listening = false;
+        await subscribe(); changed(); return;
+      }
+      if (result.t === 'waiting' && (newOffer || scan.status !== 'waiting')) { scan.status = 'waiting'; changed(); }
+    }
+    return {
+      async start() { if (serial) lobby = await serialRoom(serial); },
+      room: () => lobby, requests, snapshot, decide,
+      async connected(item) {
+        if (scan?.status === 'connecting' && scan.room === item.room) await finish('paired', item.room);
+      },
+      forget(code) { for (const [id, x] of offers) if (x.code === code) offers.delete(id); },
+      async request(value) {
+        if (!validSerial(value)) throw Error('Invalid Buddy serial');
+        if (active() && scan.key) await ask(true);
+        if (scan?.status === 'connecting') await abandon(scan.room);
+        scan = {serial: value, status: 'searching', until: clock() + PENDING_PAIRING_MS, next: 0};
+        const known = existing(value);
+        if (known) return finish('paired', known.room);
+        try {
+          scan.pair = await crypto.stickerKey();
+          scan.id = await crypto.mark(scan.pair.pub);
+          const room = await serialRoom(value);
+          if (room !== lobby) listening = false;
+          lobby = room;
+          await subscribe(); changed(); await ask();
+        } catch { await finish('error'); }
+      },
+      async cancel() {
+        if (active() && scan.key) await ask(true);
+        if (scan?.status === 'connecting') await abandon(scan.room);
+        scan = null; lobby = null; listening = false; await subscribe(); changed();
+      },
+      async tick() {
+        expire();
+        if (scan?.status === 'connecting' && clock() >= scan.until) {
+          await abandon(scan.room); return finish('expired');
+        }
+        if (!active()) return;
+        const known = existing(scan.serial);
+        if (known) { if (scan.key) await ask(true); return finish('paired', known.room); }
+        if (clock() >= scan.until) return finish('expired');
+        if (clock() >= scan.next) await ask();
+      },
+      async event(event) {
+        if (event.type === 'close') listening = false;
+        if (event.type === 'open') { listening = true; return ask(); }
+        if (event.type !== 'message' || typeof event.data !== 'string' || event.data.length > 512) return;
+        const match = serial ? /^Q\.([\w-]{87})\.([\w-]*)$/.exec(event.data)
+          : /^R\.([0-9a-f]{16})\.([\w-]{87})\.([\w-]+)$/.exec(event.data);
+        if (!match) return;
+        try {
+          if (serial) await receivePhone(match[1], match[2]);
+          else await receiveBuddy(match[1], match[2], match[3]);
+        } catch { /* Invalid public point, unreadable envelope or transient disconnect. */ }
+      }
+    };
+  }
+
   /* The link itself. `role` is what this device is: 'cubby' or 'parent'. */
   function createLink(options) {
     const role = options.role === 'parent' ? 'parent' : 'cubby';
@@ -187,12 +358,114 @@
     // One thing at a time: events from the transport and calls from the page share state.
     function queue(job) { const run = work.then(job, job); work = run.catch(() => {}); return run; }
 
-    function expirePending() {
+    function expirePending(startup = false) {
       const before = state.pairings.length;
-      state.pairings = state.pairings.filter(item => item.confirmed || now() - item.created < (item.keep ? SETUP_PAIRING_MS : PENDING_PAIRING_MS));
+      state.pairings = state.pairings.filter(item => {
+        if (item.confirmed || item.recover) return true;
+        if (!item.sticker) return !startup || now() - item.created < (item.keep ? SETUP_PAIRING_MS : PENDING_PAIRING_MS);
+        const line = status(item.room);
+        // Only reconstruct a deadline from the calendar on a page change.
+        // Time synchronization at the first Wi-Fi connection can jump years.
+        if (line.until == null) {
+          const age = now() - item.created;
+          line.until = clock() + (age < 0 ? 0 : 60000 - age);
+        }
+        if (line.until > clock()) return true;
+        live.delete(item.room); sticker.forget(item.code); return false;
+      });
       return state.pairings.length !== before;
     }
-    function rooms() { return transport.setRooms(state.id, state.pairings.map(item => item.room)); }
+    const serial = role === 'cubby' && validSerial(options.serial) ? options.serial : null;
+    const confirmed = () => load().pairings.filter(item => item.confirmed);
+    // The v1 list is append-only apart from removals. Its order survives a
+    // clock change at first Wi-Fi, unlike timestamps. Never count pending QRs.
+    function ownership() {
+      if (!serial) return false;
+      const phones = confirmed();
+      let dirty = false;
+      for (const p of phones) if (!p.ref) { p.ref = crypto.newId(); dirty = true; }
+      if (!phones.some(p => p.ref === state.owner) && state.owner !== phones[0]?.ref) {
+        state.owner = phones[0]?.ref; dirty = true;
+      }
+      return dirty;
+    }
+    const isOwner = item => !!(serial && item.confirmed && item.ref && item.ref === state.owner);
+    const membership = () => ({
+      requests: sticker.requests(),
+      phones: confirmed().map(p => ({id:p.ref, name:p.name || 'Phone', owner:isOwner(p)}))
+    });
+    const approvals = new Map();
+    function view(item) {
+      const info = publicPairing(item);
+      if (selectedPeer || options.gamePage) return info;
+      if (role === 'cubby') return {...info, owner:isOwner(item)};
+      return {...info, serial:item.serial, owner:!!item.access,
+        phones:item.access?.phones || [], requests:item.access?.requests || []};
+    }
+    async function rooms() {
+      const list = load().pairings.map(item => item.room);
+      // Preserve all paired lines on a full handheld. The native pipe has 16 slots.
+      if (sticker.room() && (!serial || list.length < 16)) list.push(sticker.room());
+      return transport.setRooms(state.id, list);
+    }
+    async function remove(id) {
+      const old = pairing(id);
+      if (old) sticker.forget(old.code);
+      state.pairings = state.pairings.filter(item => item.room !== id); live.delete(id); approvals.delete(id);
+      write(OUTBOX_KEY, held().filter(item => item.to !== id)); ownership(); save();
+      await rooms();
+    }
+    const sticker = stickerPairing({
+      serial, crypto, clock, changed, subscribe:rooms,
+      existing: value => serial ? load().pairings.find(p => p.confirmed || (p.sticker && p.sticker !== value))
+        : confirmed().find(p => p.serial === value && present(status(p.room))),
+      update() { changed(); announce().catch(() => {}); },
+      async post(room, data) {
+        if (resting()) return;
+        try { await transport.send(room, data); rests = 0; }
+        catch (e) { if ([429,503].includes(e.status)) restUntil = clock() + Math.max((e.retry || 0)*1000, backoff(rests++)); }
+      },
+      async admit(id) {
+        // Reserve the first slot, but only a hello on the new private line
+        // can make someone owner. A lost grant may straddle a page change.
+        const reserved = load().pairings.find(p => p.sticker === id);
+        if (reserved) return reserved.code;
+        if (state.pairings.length >= 15) return null;
+        const code = crypto.newCode(), room = await crypto.room(code);
+        status(room).until = clock() + 60000;
+        state.pairings.push({room, code, role:'parent', created:now(), sticker:id});
+        save(); await rooms(); return code;
+      },
+      async abandon(room) { if (pairing(room)?.sticker) await remove(room); },
+      async joined(code, serial) {
+        const room = await crypto.room(code);
+        if (pairing(room)) throw Error('Already paired');
+        status(room).until = clock() + 60000;
+        state.pairings.push({room, code, role:'cubby', created:now(), serial, sticker:true});
+        save(); return room;
+      }
+    });
+    // Management rides only the owner's existing sealed line. IDs name a
+    // specific request or membership, never another phone's room or key.
+    async function manage(item, action) {
+      if (!isOwner(item)) return;
+      if (action.revoke) {
+        const target = confirmed().find(p => p.ref === action.revoke && !isOwner(p));
+        if (target) await remove(target.room);
+      } else if (typeof action.allow === 'boolean') {
+        await sticker.decide(action.request, action.allow).catch(() => {});
+      }
+      announce().catch(() => {});
+    }
+    async function sendApproval(room, action) {
+      const item = pairing(room);
+      if (role !== 'parent' || selectedPeer || !item?.access || !present(status(room))) throw Error('Owner not connected');
+      const current = action.revoke ? item.access.phones.some(p => p.id === action.revoke && !p.owner)
+        : item.access.requests.some(x => x.id === action.request);
+      if (!current) throw Error('Request expired');
+      approvals.set(room, {action, until:clock()+45000, next:clock()+4000});
+      await wire(room, {t:'manage', ...action}).catch(() => {});
+    }
 
     function held() { return read(OUTBOX_KEY, []); }
     function inbox(game) { return read(INBOX_KEY + game, []); }
@@ -272,6 +545,17 @@
       line.heard = clock();
       if (arrived) { line.tries = line.due = 0; line.sent.clear(); }   // no waiting out what it missed while away
       if (typeof message.have === 'string') line.has = message.have;
+      // A private reply lets this phone send its hello. The Buddy may record
+      // it even if its next reply is lost: retain the line until confirmation
+      // or explicit Forget, so an outage cannot lock the owner out.
+      if (role === 'parent' && item.sticker && message.t === 'here') {
+        delete item.sticker; item.recover = true; save();
+      }
+      if (message.t === 'manage') return manage(item, message);
+      if (serial && item.sticker && message.t !== 'hello') {
+        if (message.t === 'here' && message.ask) await here(room, line);
+        return;
+      }
       if (message.t === 'hello') {
         Object.assign(item, {peer: String(message.id || ''), name: String(message.name || '').slice(0, 40) || item.name, confirmed: true, mark: String(message.mark || '').slice(0, 64),
           players: Array.isArray(message.players) ? message.players.slice(0, 16).map(p => ({id: String(p.id), name: String(p.name || '').slice(0, 20), avatar: String(p.avatar || '')})) : item.players});
@@ -288,7 +572,33 @@
         if (item.role === 'cubby' && Array.isArray(message.done)) {
           item.done = message.done.filter(id => typeof id === 'string' && id.length <= 64).slice(-DONE_IDS);
         }
+        if (role === 'parent') {
+          if (validSerial(message.serial)) item.serial = message.serial;
+          else delete item.serial;
+          const access = message.access;
+          if (Array.isArray(access?.phones) && Array.isArray(access.requests)) item.access = access;
+          else delete item.access;
+          const action = approvals.get(room)?.action;
+          if (action && !(action.revoke ? item.access?.phones.some(p => p.id === action.revoke)
+            : item.access?.requests.some(r => r.id === action.request))) approvals.delete(room);
+        }
+        if (serial) {
+          // Retire the automatic setup QR after the first successful link.
+          // Explicit Add a phone QRs are independent adult-approved invitations.
+          const before = state.pairings.length;
+          const first = !state.owner;
+          delete item.sticker;
+          if (first) state.pairings = state.pairings.filter(p => p.confirmed || (!p.keep && !p.sticker));
+          ownership();
+          if (before !== state.pairings.length) await rooms();
+          if (await look()) for (const target of live.values()) target.tries = target.due = 0;
+        }
+        // A serial identifies the label; it never authorizes deleting any
+        // other pairing (including another v1 line on this same phone).
+        if (role === 'parent') { delete item.sticker; delete item.recover; }
         line.shown = true; save();
+        if (role === 'parent') await sticker.connected(item);
+        if (serial) announce().catch(() => {});
       } else if (message.t === 'msg' && (GAME_ID.test(message.game) || role === 'cubby' && message.game === SETTINGS) && typeof message.id === 'string') {
         const seen = read(SEEN_KEY, []);
         if (!seen.includes(message.id)) {
@@ -323,20 +633,25 @@
       catch (_) { if (ask) line.asked = clock() - PING_MS + 5000; }
     }
     async function tell(room, line) {
+      if (serial && pairing(room)?.sticker) return false; // wait for a private hello
       if (!mine) await look();
       if (line.has === mine.mark || line.due > clock() || resting()) return false;
       line.due = clock() + backoff(line.tries++);
-      try { await wire(room, {...mine.value, mark: mine.mark, have: pairing(room)?.mark || ''}); return true; } catch (_) { return false; }
+      const access = serial && isOwner(pairing(room)) ? mine.access : null;
+      const value = access ? fitHello({...mine.value, access}) : mine.value;
+      try { await wire(room, {...value, mark: mine.mark, have: pairing(room)?.mark || ''}); return true; } catch (_) { return false; }
     }
     function notice(line) { const seen = present(line); if (seen !== line.shown) { line.shown = seen; changed(); } }
     // What this device would say about itself now; true when that has changed.
     async function look() {
-      const value = fitHello(await description()), text = JSON.stringify(value);
+      const value = fitHello(await description()), access = serial ? membership() : null;
+      const text = JSON.stringify(value) + (access ? JSON.stringify(access) : '');
       if (text === told) return false;
-      mine = {value, mark: await crypto.mark(text)}; told = text; return true;
+      mine = {value, access, mark: await crypto.mark(text)}; told = text; return true;
     }
     async function description() {
       const value = {t: 'hello', id: state.id, ...describe()};
+      if (serial) value.serial = serial;
       if (role === 'cubby' && gamesProvider) try {
         const games = await gamesProvider();
         if (Array.isArray(games)) {
@@ -354,6 +669,15 @@
     function announce() {
       return queue(async () => {
         if (stopped || !started) return;
+        if (load().pairings.some(item => item.sticker) && expirePending()) { save(); await rooms(); }
+        await sticker.tick();
+        for (const [room, pending] of approvals) {
+          if (pending.until <= clock() || !pairing(room)?.access) approvals.delete(room);
+          else if (pending.next <= clock() && present(status(room))) {
+            pending.next = clock() + 5000;
+            await wire(room, {t:'manage', ...pending.action}).catch(() => {});
+          }
+        }
         let fresh; try { fresh = await look(); } catch (_) { return; }
         for (const item of load().pairings) {
           const line = status(item.room);
@@ -368,7 +692,9 @@
     }
     function onEvent(event) {
       return queue(async () => {
-        if (stopped || !pairing(event.room)) return;
+        if (stopped) return;
+        if (event.room && event.room === sticker.room()) return sticker.event(event);
+        if (!pairing(event.room)) return;
         const line = status(event.room);
         if (event.type === 'open') {
           // A host that kept listening while the page changed also says how long ago it heard the other
@@ -389,7 +715,9 @@
       start() {
         return queue(async () => {
           if (started) return; started = true; load();
-          if (expirePending()) write(STATE_KEY, state);
+          const expired = expirePending(true);
+          if (ownership() || expired) write(STATE_KEY, state);
+          await sticker.start();
           transport.on(onEvent);
           await rooms();
           // Names and players change in other code (the hub's player picker, the phone's name), so look.
@@ -403,7 +731,19 @@
       /* Cubby: what a paired phone may see of this Cubby's own settings. The hub supplies it. */
       setSettingsProvider(provider) { settingsProvider = provider; return announce(); },
       stop() { stopped = true; if (watch) clearInterval(watch); return transport.dispose(); },
-      pairings() { return load().pairings.filter(item => !selectedPeer || item.room === selectedPeer).map(publicPairing); },
+      pairings() { return load().pairings.filter(item => !selectedPeer || item.room === selectedPeer).map(view); },
+      buddyRequest: sticker.snapshot,
+      requests: sticker.requests,
+      requestBuddy(value) {
+        if (role !== 'parent' || selectedPeer) return Promise.reject(Error('Only in the parent app'));
+        return queue(() => sticker.request(value));
+      },
+      cancelBuddy() { if (role === 'parent' && !selectedPeer) return queue(sticker.cancel); },
+      decideRequest(id, allow, room) {
+        if (typeof allow !== 'boolean') return Promise.reject(Error('Invalid decision'));
+        return queue(() => role === 'cubby' ? sticker.decide(id, allow) : sendApproval(room, {request:id, allow}));
+      },
+      revokePhone(id, room) { return queue(() => sendApproval(room, {revoke:id})); },
       /* This page was asleep (a phone in a pocket): find out now who is still there. */
       wake() {
         transport.wake?.();
@@ -419,7 +759,7 @@
       beginPairing(options) {
         return queue(async () => {
           load(); const code = crypto.newCode();
-          state.pairings = state.pairings.filter(item => item.confirmed);
+          state.pairings = state.pairings.filter(item => item.confirmed || item.sticker);
           state.pairings.push({room: await crypto.room(code), code, role: role === 'cubby' ? 'parent' : 'cubby', created: now(), ...(options?.keep ? {keep: true} : {})});
           save(); await rooms(); return code;
         });
@@ -445,13 +785,7 @@
           save();
         });
       },
-      removePairing(id) {
-        return queue(async () => {
-          load(); state.pairings = state.pairings.filter(item => item.room !== id); live.delete(id);
-          write(OUTBOX_KEY, held().filter(item => item.to !== id)); save();
-          await rooms();
-        });
-      },
+      removePairing(id) { return queue(() => remove(id)).then(announce); },
       /* What a game (or its page on the phone) uses. */
       channel(game) {
         if (!GAME_ID.test(game)) throw Error('Invalid game id');
@@ -482,7 +816,7 @@
             handlers.get(game).add(fn); queue(() => deliver(game));
             return () => handlers.get(game).delete(fn);
           },
-          peers: () => link.pairings().filter(item => item.confirmed),
+          peers: () => confirmed().filter(item => !selectedPeer || item.room === selectedPeer).map(publicPairing),
           /* Who is playing, as the link tags messages. A game page's own localStorage is that
            * player's private copy, so games ask here rather than reading profiles themselves. */
           player: () => currentPlayer() || null,
@@ -634,9 +968,12 @@
     });
     let relay = options.relay || DEFAULT_RELAY; try { relay = storage.getItem(prefix(role) + 'relay') || relay; } catch (_) {}
     const ready = (async () => {
-      let transport = options.transport;
+      let transport = options.transport, serial = options.serial;
       if (!transport && role === 'cubby' && /^https?:$/.test(win.location.protocol)) {
-        try { const reply = await win.fetch('/api/link', {cache: 'no-store'}); if (reply.ok && (await reply.json()).available) transport = createHostTransport({storage, relay, fetch: win.fetch.bind(win)}); } catch (_) {}
+        try {
+          const reply = await win.fetch('/api/link', {cache: 'no-store'}), host = reply.ok && await reply.json();
+          if (host.available) { serial = host.serial; transport = createHostTransport({storage, relay, fetch: win.fetch.bind(win)}); }
+        } catch (_) {}
       }
       if (!transport && win.fetch && relay) transport = createBrowserTransport({relay, fetch: win.fetch.bind(win)});
       if (!transport) return null;
@@ -646,13 +983,18 @@
       const parentGame = role === 'parent' && /^\/parents\/[a-z0-9-]+\//.test(win.location.pathname);
       const query = new URLSearchParams(win.location.search || '');
       const peer = parentGame && query.has('cubby') ? query.get('cubby') || 'invalid' : null;
-      const link = createLink({role, storage, transport, crypto: win.crypto, describe, player, relay, companion, peer});
+      const gamePage = !!(game || parentGame);
+      const link = createLink({role, storage, transport, crypto: win.crypto, describe, player, relay, companion, peer, serial, gamePage});
       await link.start();
       // A phone's page sleeps in a pocket and comes back with a dead connection.
       win.document.addEventListener?.('visibilitychange', () => { if (win.document.visibilityState === 'visible') link.wake(); });
       for (const back of ['pageshow', 'online']) win.addEventListener?.(back, () => link.wake());
       win.addEventListener?.('pagehide', event => { if (!event.persisted) link.stop(); });
       win.addEventListener?.('storage', event => { if (!event.key || event.key.startsWith(prefix(role))) link.refresh(); });
+      // Keep owner operations in the hub and the parent dashboard. The
+      // underlying transport can still answer the owner while a game is up.
+      if (gamePage) return {role, channel:link.channel, pairings:link.pairings, onChange:link.onChange,
+        wake:link.wake, refresh:link.refresh, announce:link.announce, stop:link.stop};
       return link;
     })().catch(() => null);
     return {

@@ -83,14 +83,18 @@ test('installed app can consume a pasted trusted pairing link, rejecting arbitra
   const parse = window.CubbyParsePairingLink, code = 'a'.repeat(22);
   assert.equal(parse('https://cubbyarcade.com/parents/#pair='+code).code,code);
   assert.equal(parse('https://play.cubbyarcade.com/parents/#pair='+code).code,code);
+  assert.equal(parse('https://play.cubbyarcade.com/parents/#pair='+code+'&setup=1').setup,true);
   assert.equal(parse('https://preview.example/parents/#pair='+code+'&relay=https%3A%2F%2Frelay.example').relay,'https://relay.example');
+  const sticker='https://play.cubbyarcade.com/parents/#buddy=CB-123456789ABC';
+  assert.equal(parse(sticker).serial,'CB-123456789ABC');
+  for (const bogus of [sticker+'D', sticker.toLowerCase(), sticker+'&pair='+code, sticker+'&buddy=CB-123456789ABC', sticker+'&relay=https://example.org', sticker.replace('play.cubbyarcade.com','example.org')]) assert.throws(() => parse(bogus));
   for (const link of ['https://evil.example/parents/#pair='+code,'https://cubbyarcade.com/parents/game/#pair='+code,'https://cubbyarcade.com/parents/#pair=bad','https://cubbyarcade.com/parents/#pair='+code+'&relay=javascript%3Aalert(1)']) assert.throws(() => parse(link));
 });
-async function companionPage(pairings = [], catalog = [], extra = {}) {
+async function companionPage(pairings = [], catalog = [], extra = {}, linkExtra = {}) {
   function node(tag) { return {tag,children:[],textContent:'',remove(){this.removed=true;},listeners:{},appendChild(child) { this.children.push(child); },replaceChildren() { this.children=[]; },setAttribute() {},addEventListener(type,fn) { this.listeners[type]=fn; }}; }
   const app=node('div'), accepted=[], answers=[], bridges=[], events={}; let changed;
   const CubbyCompanionHost={connect(win,options){bridges.push(options); return {close(){bridges.push('closed');}};}};
-  const link={pairings:() => pairings,onChange(fn) {changed=fn;},async acceptPairing(code) { accepted.push(code); pairings.push({id:'second',name:'Second Cubby',confirmed:false,players:[]}); }};
+  const link={pairings:() => pairings,onChange(fn) {changed=fn;},async acceptPairing(code) { accepted.push(code); pairings.push({id:'second',name:'Second Cubby',confirmed:false,players:[]}); },...linkExtra};
   const window={CubbyCompanionHost,addEventListener(type,fn){events[type]=fn;},document:{getElementById:() => app,createElement:node},location:{origin:'https://preview.example',pathname:'/parents/',hash:'',search:''},localStorage:{getItem() { return null; }},CubbyLinkAPI:require('../runtime/core/link.js'),CubbyLink:{ready:Promise.resolve(link)},prompt:() => answers.shift(),confirm:() => true,...extra};
   vm.runInNewContext(read('parents/pairing.js').toString(),{window,URL,URLSearchParams,navigator:{userAgent:'iPhone'}});
   vm.runInNewContext(read('parents/parents.js').toString(),{window,setTimeout:() => 1,clearTimeout(){},fetch:async () => { throw Error('Dashboard must not fetch public catalogs'); }});
@@ -133,6 +137,84 @@ test('unpaired paste control explains copying fresh camera preview before openin
   assert.ok(p.all().some(n => /camera.*before opening/i.test(n.textContent)));
   p.answers.push('https://cubbyarcade.com/parents/#pair='+'a'.repeat(22)); await p.paste().listeners.click();
   assert.deepEqual(p.accepted,['a'.repeat(22)]);
+});
+
+function stickerScan(hash = '#buddy=CB-123456789ABC') {
+  const paths=[], calls=[], request={serial:hash.slice(7),number:'0834',status:'searching'};
+  let pending=null;
+  const extra={location:{origin:'https://play.cubbyarcade.com',pathname:'/parents/',hash,search:''}, history:{replaceState(a,b,path){paths.push(path);},pushState(){}}};
+  const api={async requestBuddy(serial){calls.push(serial);pending=request;},buddyRequest:()=>pending,async cancelBuddy(){pending=null;}};
+  return {extra,api,calls,paths,request};
+}
+test('the sticker waits across updates, shows Wi-Fi and fallback, then opens the right Cubby only once',async()=>{
+  const s=stickerScan(), old={id:'first',name:'Kitchen',confirmed:true,connected:true,players:[]};
+  const p=await companionPage([old],[],s.extra,s.api), words=()=>p.all().map(n=>n.textContent).join(' ');
+  assert.deepEqual(s.paths,['/parents/']); assert.deepEqual(s.calls,['CB-123456789ABC']); assert.deepEqual(p.accepted,[]);
+  assert.match(words(),/START.*Wi-Fi.*controller/); assert.match(words(),/Add a phone/);
+  p.change(); assert.match(words(),/START/);
+  s.request.status='waiting'; p.change(); assert.match(words(),/0834/); assert.match(words(),/owner/);
+  p.pairings.push({id:'new-room',name:'Indigo',confirmed:true,connected:true,players:[]});
+  Object.assign(s.request,{status:'paired',room:'new-room'}); p.change();
+  assert.match(words(),/Indigo/); assert.doesNotMatch(words(),/Kitchen|0834/); assert.equal(s.api.buddyRequest(),null);
+  p.back(); p.visit('Kitchen'); p.change(); assert.doesNotMatch(words(),/Indigo/);
+});
+test('a malformed sticker cannot start another pairing or change the relay',async()=>{
+  const s=stickerScan('#buddy=CB-000000000000&pair='+'a'.repeat(22)+'&relay=https://example.org'), writes=[];
+  const p=await companionPage([],[],{...s.extra,localStorage:{setItem:key=>writes.push(key)}},s.api);
+  assert.deepEqual(s.paths,['/parents/']); assert.deepEqual(s.calls,[]); assert.deepEqual(p.accepted,[]); assert.deepEqual(writes,[]);
+  assert.ok(p.all().some(n=>/sticker/i.test(n.textContent)));
+});
+test('a pasted sticker allows cancel, retry after expiry, refusal, and fallback to the screen code',async()=>{
+  const s=stickerScan(), p=await companionPage([],[],{},s.api), words=()=>p.all().map(n=>n.textContent).join(' ');
+  p.answers.push('https://play.cubbyarcade.com/parents/'+s.extra.location.hash); await p.paste().listeners.click();
+  assert.deepEqual(s.calls,['CB-123456789ABC']);
+  s.request.status='expired'; p.change(); assert.match(words(),/expired/i);
+  s.request.status='searching'; await p.press('Try again'); assert.equal(s.calls.length,2);
+  s.request.status='denied'; p.change(); assert.match(words(),/declined|denied/i);
+  await p.press('Cancel'); assert.equal(s.api.buddyRequest(),null); assert.ok(p.paste());
+  p.answers.push('https://play.cubbyarcade.com/parents/#pair='+'a'.repeat(22)); await p.paste().listeners.click();
+  assert.deepEqual(p.accepted,['a'.repeat(22)]);
+});
+test('a first-boot screen link pasted over a sticker cancels the request but keeps the longer setup window',async()=>{
+  const s=stickerScan(), code='a'.repeat(22), calls=[];
+  const p=await companionPage([],[],s.extra,{...s.api,acceptPairing(value,options){calls.push([value,options?.keep]);}});
+  p.answers.push('https://play.cubbyarcade.com/parents/#pair='+code+'&setup=1'); await p.paste().listeners.click();
+  assert.equal(s.api.buddyRequest(),null); assert.deepEqual(calls,[[code,true]]);
+  assert.ok(!p.all().some(n=>n.textContent==='Cancel'));
+});
+test('a sticker with no available discovery service offers a fallback rather than leaving an empty screen',async()=>{
+  const s=stickerScan(), p=await companionPage([],[],s.extra);
+  assert.ok(p.all().some(n=>/screen code instead/.test(n.textContent)));
+  await p.press('Cancel'); assert.ok(p.paste());
+});
+test('a pairing request keeps the player faces on the owner’s Cubby row', async () => {
+  const cubby = {id:'one', name:'Indigo', confirmed:true, connected:true, owner:true,
+    requests:[{id:'new',number:'0912'}], players:['fox','bear','owl','frog'].map(avatar => ({avatar}))};
+  const HandheldAvatars = require('../runtime/core/avatars.js');
+  const p = await companionPage([cubby, {id:'two', name:'Kitchen', confirmed:true, players:[]}], [], {HandheldAvatars});
+  const row = () => p.all().find(n => n.className === 'cubby-row' && p.all(n).some(c => c.textContent === 'Indigo'));
+  const words = () => p.all(row()).map(n => n.textContent);
+  assert.ok(words().includes('Pairing request'));
+  assert.ok(words().includes('+2'));
+  const faces = p.all(row()).filter(n => n.className === 'face').map(n => n.innerHTML);
+  assert.deepEqual(faces, ['fox', 'bear'].map(HandheldAvatars.svg));
+  cubby.owner = false; p.change();
+  assert.ok(words().includes('Online'));
+  assert.ok(!words().includes('Pairing request'));
+});
+
+test('only the connected owner can approve, deny or remove another phone from this Cubby',async()=>{
+  const decisions=[], removed=[], cubby={id:'one',name:'Indigo',confirmed:true,connected:true,players:[],owner:true,requests:[{id:'new',number:'0912'}],phones:[{id:'owner',name:'Mine',owner:true},{id:'second',name:'Dad'}]};
+  const p=await companionPage([cubby],[],{},{decideRequest(...args){decisions.push(args);},revokePhone(...args){removed.push(args);}});
+  const words=()=>p.all().map(n=>n.textContent).join(' ');
+  assert.match(words(),/0912/); await p.press('Approve'); await p.press('Deny');
+  assert.deepEqual(decisions,[['new',true,'one'],['new',false,'one']]);
+  p.tab('Settings'); assert.match(words(),/Dad/); assert.equal(p.all().filter(n=>n.textContent==='Remove').length,1);
+  await p.press('Remove'); assert.deepEqual(removed,[['second','one']]);
+  for (const mode of [{owner:true,connected:false},{owner:false,connected:true}]) {
+    Object.assign(cubby,mode); p.change(); assert.doesNotMatch(words(),/Dad|Remove/);
+    p.tab('Home'); assert.doesNotMatch(words(),/0912|Approve/); p.tab('Settings');
+  }
 });
 
 
@@ -273,7 +355,7 @@ test('the list shows the newest Cubby first', async () => {
 });
 
 test('an iPhone carries its Cubbies from Safari into the home-screen app once, and never to a server', () => {
-  const code = 'a'.repeat(22), state = {id: 'phone1', pairings: [{room: 'r1', code, role: 'cubby', created: 5, confirmed: true, name: 'Indigo', games: ['x'], settings: {big: 'thing'}}]};
+  const code = 'a'.repeat(22), state = {id: 'phone1', pairings: [{room: 'r1', code, role: 'cubby', created: 5, confirmed: true, serial:'CB-0123456789AB', name: 'Indigo', games: ['x'], settings: {big: 'thing'}}]};
   function open({standalone, hash = '', stored = {}, cookie}) {
     const store = {...stored}, moved = [];
     const window = {location: {origin: 'https://play.cubbyarcade.com', pathname: '/parents/', hash, search: ''}, history: {state: null, replaceState(_, __, to) { moved.push(to); }},
@@ -289,6 +371,7 @@ test('an iPhone carries its Cubbies from Safari into the home-screen app once, a
   const app = open({standalone: true, hash: address.slice('/parents/'.length)});
   const taken = JSON.parse(app.store['cubby:parent-link:v1']);
   assert.equal(taken.id, 'phone1'); assert.equal(taken.pairings[0].code, code); assert.equal(taken.pairings[0].name, 'Indigo');
+  assert.equal(taken.pairings[0].serial,'CB-0123456789AB');
   assert.equal(taken.pairings[0].settings, undefined, 'only what the link needs is carried');
   assert.equal(app.moved.at(-1), '/parents/', 'and the address is cleaned');
   // Forgotten in the app, then opened again from the same icon: they stay forgotten.
@@ -304,6 +387,9 @@ test('an iPhone carries its Cubbies from Safari into the home-screen app once, a
   assert.ok(biscuit, 'set in Safari, for this app only, sent only over HTTPS');
   const viaCookie = open({standalone: true, cookie: 'other=1; cubby_carry=' + biscuit[1]});
   assert.equal(JSON.parse(viaCookie.store['cubby:parent-link:v1']).pairings[0].name, 'Indigo');
+  safari.store['cubby:parent-link:v1']=JSON.stringify({id:'phone1',pairings:[]});
+  safari.window.location.hash=address.slice('/parents/'.length); safari.window.CubbyCarry();
+  assert.equal(safari.moved.at(-1),'/parents/'); assert.match(safari.window.document.cookie,/cubby_carry=;.*max-age=0;/);
   assert.match(viaCookie.window.CubbyCarryNote, /address no, cookie yes, took cookie/);
   assert.match(open({standalone: true}).window.CubbyCarryNote, /address no, cookie no, took nothing/);
 });
