@@ -60,7 +60,7 @@ def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, in
         raise ValueError('Unexpected star raster size')
     threshold = 48
     sky_bottom = 285  # Above the clouds, on both models.
-    handheld_left, handheld_right, handheld_top = (238, 482, 40) if model == 'rg34xxsp' else (198, 442, 40)
+    handheld_left, handheld_right, handheld_top = (84, 636, 106) if model == 'rg34xxsp' else (44, 600, 106)
     def luma(x, y):
         offset = (y * width + x) * 4
         return (raster[offset + 2] * 299 + raster[offset + 1] * 587 + raster[offset] * 114) // 1000

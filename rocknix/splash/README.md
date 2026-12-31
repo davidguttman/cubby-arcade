@@ -1,9 +1,9 @@
 # Cubby handheld boot artwork
 
-The scene is the handheld itself, floating over a violet lake at sunset under the **Cubby Arcade** lettering: the gray
+The scene is the handheld itself, floating over a violet lake at sunset beside the **Cubby Arcade** lettering: the gray
 RG353V here, the yellow flip console on the RG34XXSP. Scenery and consoles were painted by image generation from the
 earlier orbit artwork (kept in `cubby-art` and in this file's history); the lettering is `scripts/look/logo/wordmark-shaded.png`,
-the logo's own letters lit by the sunset, at its exact size, so each `source.png` is already display-sized and nothing resamples it. The lettering is a
+the logo's own letters lit from below by the sunset, at its exact size, so each `source.png` is already display-sized and nothing resamples it. The lettering is a
 branding exception to the usual wordless child-facing UI; the boot screen has no instructions or reading requirement.
 
 Maintainers regenerate only the technical display encodings with ImageMagick:

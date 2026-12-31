@@ -305,8 +305,8 @@ class TwinkleTests(unittest.TestCase):
         for x, y, width, height in stars:
             self.assertLessEqual(x + width, boot_screen.WIDTH)
             self.assertLess(y + height, boot_screen.BAR_Y)
-            self.assertFalse(x + width > 230 and x < 410 and y + height > 170, 'on the handheld')
-            self.assertFalse(x + width > 180 and x < 465 and y + height > 30 and y < 115, 'on the wordmark')
+            self.assertFalse(x + width > 417 and x < 586 and y + height > 116, 'on the handheld')
+            self.assertFalse(x + width > 54 and x < 400 and y + height > 144, 'on the wordmark')
         for index, (x, y, width, height) in enumerate(stars):
             for other_x, other_y, other_width, other_height in stars[index + 1:]:
                 self.assertFalse(x < other_x + other_width and other_x < x + width
