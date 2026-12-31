@@ -111,7 +111,7 @@ test('the tab pin decides the player of a game page; the registry is the fallbac
 test('player pictures are drawn shapes with distinct colors, one per player slot',()=>{
  assert.deepEqual([...Avatars.ids],[...Profiles.AVATARS]);
  assert.equal(new Set(Avatars.ids.map(Avatars.color)).size,Avatars.ids.length);
- for(const id of Avatars.ids){const svg=Avatars.svg(id);assert.match(svg,/^<svg class="avatar-art px" viewBox="0 0 36 36" shape-rendering="crispEdges" aria-hidden="true">/);assert.doesNotMatch(svg,/<text|[\u{1F300}-\u{1FAFF}]/u,'No words or emoji font');assert.ok(Avatars.name(id));}
+ for(const id of Avatars.ids){const svg=Avatars.svg(id);assert.match(svg,/^<svg class="avatar-art px" viewBox="0 0 56 56" aria-hidden="true"><image width="56" height="56" href="data:image\/png;base64,/);assert.doesNotMatch(svg,/<text|[\u{1F300}-\u{1FAFF}]/u,'No words or emoji font');assert.ok(Avatars.name(id));}
  assert.throws(()=>Avatars.svg('__proto__'));
 });
 
@@ -263,7 +263,7 @@ test('names persist, default to the animal, and no two players share one',async(
  for(const taken of ['theo','MAYA'])assert.throws(()=>made.rename(bunny.id,taken),/already used/,taken);assert.throws(()=>made.rename(maya.id,'bunny'),/already used/,'An animal name in use is taken');assert.equal(made.rename(maya.id,'MAYA'),'MAYA','A player may change their own name’s case');made.rename(maya.id,'Maya');
  assert.throws(()=>made.add('owl','Theo'),/already used/);assert.throws(()=>made.rename(bunny.id,''),/required/);
  made.rename(maya.id,'Bear');assert.equal(JSON.parse(s.getItem(Profiles.REGISTRY_KEY)).profiles[1].name,undefined,'Their own animal’s name is no name of their own');
- made.setAvatar(maya.id,'panda');assert.equal(made.list()[1].name,'Panda','A default name follows the picture');
+ made.setAvatar(maya.id,'panda');assert.equal(made.list()[1].name,'Badger','A default name follows the picture');
  made.rename(bunny.id,'Owl');assert.throws(()=>made.setAvatar(maya.id,'owl'),/already used/,'A picture whose animal name is taken is refused');
  assert.throws(()=>made.add('owl'),/already used/);
  made.setAvatar(FIRST,'cat');assert.equal(made.list()[0].name,'Theo','A chosen name stays with a new picture');

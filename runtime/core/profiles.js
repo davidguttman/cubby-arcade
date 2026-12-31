@@ -25,7 +25,7 @@
   // press + takes that player over: same id, same saves, their animal and name.
   const CUBBY = 'cubby';
   // A player is called after their animal until an adult gives them a name.
-  const ANIMAL_NAMES = Object.freeze({cubby: 'Cubby', fox: 'Fox', frog: 'Frog', bear: 'Bear', bunny: 'Bunny', panda: 'Panda', owl: 'Owl', cat: 'Cat', chick: 'Chick'});
+  const ANIMAL_NAMES = Object.freeze({cubby: 'Cubby', fox: 'Fox', frog: 'Frog', bear: 'Bear', bunny: 'Bunny', panda: 'Badger', owl: 'Owl', cat: 'Cat', chick: 'Duck'});
   const PICTURES = [CUBBY, ...AVATARS];
   // A child's own name is the one word the child-facing hub shows (see AGENTS.md).
   // Short enough to read under a face: letters and the marks names use.

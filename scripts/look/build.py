@@ -7,35 +7,26 @@
 
     uv run --script scripts/look/build.py --browser-executable /usr/bin/chromium
 
-source.json holds the icons and faces as smooth shapes; this puts them on a pixel grid. The result is committed, so
-nothing here runs at build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js and
+source.json holds the icons as smooth shapes; this puts them on a pixel grid. logo/ holds Cubby and the logo, and faces/
+the players' pictures: characters from the games, drawn at one scale. The result is committed, so nothing here runs at
+build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js and
 the three stylesheets. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
 """
-import argparse, base64, json, re, subprocess, sys
+import argparse, base64, io, json, re, subprocess, sys
 from pathlib import Path
+from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUTLINED = {'wifi', 'update', 'players', 'headphones', 'phone', 'quit', 'diagnostics', 'controller', 'trash', 'back'}
-RASTER = '''async ({lines, faces}) => {
+RASTER = '''async ({lines}) => {
   const canvas = n => { const c = document.createElement('canvas'); c.width = c.height = n; return c.getContext('2d', {willReadFrequently: true}); };
-  const icons = {}, tokens = {};
+  const icons = {};
   for (const [name, d] of Object.entries(lines)) {
     const x = canvas(24); x.lineWidth = 2.9; x.lineCap = 'square'; x.lineJoin = 'miter'; x.stroke(new Path2D(d));
     const a = x.getImageData(0, 0, 24, 24).data; icons[name] = Array.from({length: 24}, (_, j) => Array.from({length: 24}, (_, i) => a[(j * 24 + i) * 4 + 3] > 120 ? 1 : 0));
   }
-  const N = 36, S = 10;
-  for (const [id, face] of Object.entries(faces)) {
-    let s = face.svg; if (!/xmlns=/.test(s)) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    const im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(s.replace('<svg', '<svg width="360" height="360"')); await im.decode();
-    const x = canvas(N * S); x.drawImage(im, 0, 0); const a = x.getImageData(0, 0, N * S, N * S).data;
-    tokens[id] = Array.from({length: N}, (_, j) => Array.from({length: N}, (_, i) => {
-      const seen = {}; // The colour most of the square has, so edges stay hard.
-      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) { const p = ((j * S + v) * N * S + i * S + u) * 4, k = a[p + 3] < 128 ? '' : [a[p], a[p + 1], a[p + 2]].map(c => c.toString(16).padStart(2, '0')).join(''); seen[k] = (seen[k] || 0) + 1; }
-      return Object.entries(seen).sort((p, q) => q[1] - p[1])[0][0];
-    }));
-  }
-  return {icons, tokens};
+  return {icons};
 }'''
 
 
@@ -68,6 +59,27 @@ def layers(rows, fills):
     return ''.join(f'<path fill="{fills[c]}" d="{runs([[x == c for x in row] for row in rows])}"/>' for c in colours)
 
 
+def pixels(name):
+    """A small picture as path data, one path per colour."""
+    im = Image.open(HERE / name).convert('RGBA'); rows = [[im.getpixel((x, y)) for x in range(im.width)] for y in range(im.height)]
+    rows = [['#%02x%02x%02x' % p[:3] if p[3] else '' for p in row] for row in rows]
+    return layers(rows, {c: c for row in rows for c in row if c})
+
+
+def tile(name, colour):
+    """A player's picture: the character on a square of their own colour, in a dark frame, as a small PNG."""
+    im = Image.open(HERE / 'faces' / f'{name}.png').convert('RGBA'); im = im.crop(im.getbbox()); px = im.load(); w, h = im.size
+    dark = min((px[x, y][:3] for x in range(w) for y in range(h) if px[x, y][3]), key=sum)
+    solid = lambda x, y: 0 <= x < w and 0 <= y < h and px[x, y][3] > 0
+    for x, y in [(x, y) for x in range(w) for y in range(h) if solid(x, y)]:   # close any gap in the outline
+        beside = sum(solid(x + u, y + v) for u, v in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        if beside < 4 and y < h - 1 and sum(px[x, y][:3]) > 260: px[x, y] = (0, 0, 0, 0) if beside < 3 else dark + (255,)
+    out = Image.new('RGBA', (56, 56)); d = ImageDraw.Draw(out); d.rectangle((2, 0, 53, 55), '#1a0d2e'); d.rectangle((0, 2, 55, 53), '#1a0d2e'); d.rectangle((2, 2, 53, 53), colour)
+    out.alpha_composite(im, ((56 - w) // 2, 54 - h)); d.rectangle((2, 54, 53, 55), '#1a0d2e')
+    raw = io.BytesIO(); out.quantize(48, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(raw, 'PNG', optimize=True)
+    return 'data:image/png;base64,' + base64.b64encode(raw.getvalue()).decode()
+
+
 def frame(face, light, lip, edge='#1a0d2e', u=3):
     """A stretchable pixel frame: 12 units square, used as a border image with 3, 3, 4 and 3 unit edges."""
     def bar(x, y, w, h, c): return f"<path fill='{c}' d='M{x} {y}h{w}v{h}h-{w}z'/>"
@@ -94,14 +106,14 @@ def main(executable):
     subprocess.run([sys.executable, HERE / 'sky.py'], check=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable); page = browser.new_page()
-        drawn = page.evaluate(RASTER, {'lines': source['lines'], 'faces': source['faces']}); browser.close()
+        drawn = page.evaluate(RASTER, {'lines': source['lines']}); browser.close()
     q = lambda text: "'" + text + "'"
     icons = ','.join(f'{name}:{q(runs(cells))}' for name, cells in drawn['icons'].items())
     edges = ',\n '.join(f'{name}:{q(runs(outline(drawn["icons"][name])))}' for name in sorted(OUTLINED))
-    n = 36; token = runs([[(x - 17.5) ** 2 + (y - 17.5) ** 2 <= 18.05 ** 2 for x in range(n)] for y in range(n)])
+    cubby = pixels('logo/cubby.png')
     art = ',\n '.join(f'{name}:{q(layers([[c if c != "." else "" for c in row] for row in rows], source["palette"]))}' for name, rows in source['art'].items())
-    between('runtime/core/hub.js', 'icons', f'const paths={{\n {icons}}};\nconst edges={{{edges}}};\nconst art={{{art}}};\nconst token={q(token)};')
-    faces = ',\n    '.join(f"{id}: {{name: '{f['name']}', color: '{f['color']}', art: '{layers(drawn['tokens'][id], {c: '#' + c for row in drawn['tokens'][id] for c in row if c})}'}}" for id, f in source['faces'].items())
+    between('runtime/core/hub.js', 'icons', f'const paths={{\n {icons}}};\nconst edges={{{edges}}};\nconst art={{{art}}};\nconst cubbyArt={q(cubby)};')
+    faces = ',\n    '.join(f"{id}: {{name: '{name}', color: '{colour}', art: '{tile(file, colour)}'}}" for id, (name, colour, file) in source['faces'].items())
     between('runtime/core/avatars.js', 'faces', f'  const faces = {{\n    {faces}\n  }};')
     keys = {'key': ('#e8e0f7', '#fff', '#b2a2d6'), 'on': ('#f9f871', '#fffde0', '#d8b93c'), 'go': ('#ff6ec7', '#ffc0e6', '#d0308f'),
             'yes': ('#5ffbf1', '#d9fffc', '#2bb5b0'), 'no': ('#ff8f7f', '#ffc9c0', '#c4483a'), 'down': ('#b2a2d6', '#8672b4', ''),
