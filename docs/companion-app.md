@@ -315,7 +315,7 @@ own install prompt, other) and a small looping picture of where to tap. It is ab
 Installation needs HTTPS (or a localhost development origin) and browser support.
 The installation card is absent in the standalone app. The manifest has a stable,
 code-free launch URL and regular, maskable, favicon and Apple touch icons using
-the existing Cubby house mark.
+Cubby, the winking console.
 
 ## Offline and updates
 
@@ -338,7 +338,8 @@ Both `web.py build` and `hosting/build.py` include the complete companion.
 
 ## Icon source
 
-`parents/icons/favicon.svg` is the existing `website/favicon.svg` Cubby house.
-The PNGs render that vector on an opaque `#1f1633` square. The regular/Apple icons
-use a 64-unit square with the 48-unit mark centered; the maskable icon uses a
-76-unit square, keeping the mark inside the central 80%-diameter safe circle.
+`scripts/look/build.py` writes everything in `parents/icons/`, the pixel icons in `parents.js` and
+the kit at the top of `parents.css`, from the same art as the device. The app icons are Cubby on
+the lake's evening sky, each at a whole-number size so no pixel is stretched; the maskable one is
+smaller, keeping Cubby inside the central 80%-diameter safe circle. Players' pictures come from
+`runtime/core/avatars.js`, which this page loads too.

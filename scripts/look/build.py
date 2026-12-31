@@ -10,8 +10,8 @@
 source.json holds the icons as smooth shapes; this puts them on a pixel grid. sky.png is the quiet lake behind
 everything, painted by image generation as a calm version of the boot screen. logo/ holds Cubby and the logo, and faces/
 the players' pictures: characters from the games, drawn at one scale. The result is committed, so nothing here runs at
-build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js and
-the three stylesheets. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
+build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js,
+parents.js and the three stylesheets, and the phone page's icons. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
 """
 import argparse, base64, io, json, re, sys
 from pathlib import Path
@@ -20,6 +20,8 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUTLINED = {'wifi', 'update', 'players', 'headphones', 'phone', 'quit', 'diagnostics', 'controller', 'trash', 'back'}
+PHONE = ('back', 'next', 'raise', 'lower', 'pencil', 'check')
+TABS = {'home': 'home', 'games': 'library', 'feeds': 'store', 'settings': 'options'}
 RASTER = '''async ({lines}) => {
   const canvas = n => { const c = document.createElement('canvas'); c.width = c.height = n; return c.getContext('2d', {willReadFrequently: true}); };
   const icons = {};
@@ -81,6 +83,23 @@ def tile(name, colour):
     return 'data:image/png;base64,' + base64.b64encode(raw.getvalue()).decode()
 
 
+def phone_icons(cubby):
+    """The phone page's pictures: Cubby, the logo, and the app icons, which are Cubby on the lake's evening sky at a whole-number size."""
+    icons = ROOT / 'parents/icons'
+    (icons / 'cubby.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 65" shape-rendering="crispEdges">{cubby}</svg>\n')
+    (icons / 'favicon.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 0 65 65" shape-rendering="crispEdges">{cubby}</svg>\n')
+    (icons / 'logo.png').write_bytes((HERE / 'logo/logo-wide.png').read_bytes())
+    art = Image.open(HERE / 'logo/cubby.png').convert('RGBA'); sky = Image.open(HERE / 'sky.png').convert('RGB')
+    for name, size, scale in (('icon-192', 192, 2), ('icon-512', 512, 6), ('maskable-512', 512, 4), ('apple-touch-icon', 180, 2)):
+        # The sky's own pixels stay the size of Cubby's, so the icon is one picture.
+        cells = -(-size // scale); view = sky.resize((sky.width * cells // 160, sky.height * cells // 160), Image.Resampling.NEAREST) if cells > 160 else sky
+        left = (view.width - cells) // 2; bottom = view.height
+        out = view.crop((left, bottom - cells, left + cells, bottom)).convert('RGBA')
+        out.alpha_composite(art, ((cells - art.width) // 2, (cells - art.height) // 2))
+        out = out.resize((cells * scale, cells * scale), Image.Resampling.NEAREST); cut = (cells * scale - size) // 2
+        out.crop((cut, cut, cut + size, cut + size)).convert('RGB').quantize(64, dither=Image.Dither.NONE).save(icons / f'{name}.png', optimize=True)
+
+
 def frame(face, light, lip, edge='#1a0d2e', u=3):
     """A stretchable pixel frame: 12 units square, used as a border image with 3, 3, 4 and 3 unit edges."""
     def bar(x, y, w, h, c): return f"<path fill='{c}' d='M{x} {y}h{w}v{h}h-{w}z'/>"
@@ -106,15 +125,19 @@ def main(executable):
     source = json.loads((HERE / 'source.json').read_text())
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable); page = browser.new_page()
-        drawn = page.evaluate(RASTER, {'lines': source['lines']}); browser.close()
+        drawn = page.evaluate(RASTER, {'lines': {**source['lines'], **source['phone']['lines']}}); browser.close()
     q = lambda text: "'" + text + "'"
-    icons = ','.join(f'{name}:{q(runs(cells))}' for name, cells in drawn['icons'].items())
+    icons = ','.join(f'{name}:{q(runs(cells))}' for name, cells in drawn['icons'].items() if name in source['lines'])
     edges = ',\n '.join(f'{name}:{q(runs(outline(drawn["icons"][name])))}' for name in sorted(OUTLINED))
     cubby = pixels('logo/cubby.png')
     art = ',\n '.join(f'{name}:{q(layers([[c if c != "." else "" for c in row] for row in rows], source["palette"]))}' for name, rows in source['art'].items())
     between('runtime/core/hub.js', 'icons', f'const paths={{\n {icons}}};\nconst edges={{{edges}}};\nconst art={{{art}}};\nconst cubbyArt={q(cubby)};')
     faces = ',\n    '.join(f"{id}: {{name: '{name}', color: '{colour}', art: '{tile(file, colour)}'}}" for id, (name, colour, file) in source['faces'].items())
     between('runtime/core/avatars.js', 'faces', f'  const faces = {{\n    {faces}\n  }};')
+    phone = ',\n    '.join(f'{name}: {q(runs(drawn["icons"][name]))}' for name in PHONE)
+    tabs = ',\n    '.join(f'{tab}: {q(layers([[c if c != "." else "" for c in row] for row in {**source["art"], **source["phone"]["art"]}[name]], source["palette"]))}' for tab, name in TABS.items())
+    between('parents/parents.js', 'icons', f'  const LINES = {{\n    {phone}}};\n  const PICTURES = {{\n    {tabs}}};')
+    phone_icons(cubby)
     keys = {'key': ('#e8e0f7', '#fff', '#b2a2d6'), 'on': ('#f9f871', '#fffde0', '#d8b93c'), 'go': ('#ff6ec7', '#ffc0e6', '#d0308f'),
             'yes': ('#5ffbf1', '#d9fffc', '#2bb5b0'), 'no': ('#ff8f7f', '#ffc9c0', '#c4483a'), 'down': ('#b2a2d6', '#8672b4', ''),
             'panel': ('#e8e0f7', '#fff', ''), 'field': ('#fff', '', ''), 'dark': ('#2d1b4e', '', '')}

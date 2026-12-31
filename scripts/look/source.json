@@ -144,5 +144,28 @@
    "#5ffbf1",
    "duck"
   ]
+ },
+ "phone": {
+  "lines": {"next": "m9 5 7 7-7 7"},
+  "art": {
+   "home": [
+    ".......kk.......",
+    "......kppk......",
+    ".....kppppk.....",
+    "....kppppppk....",
+    "...kppppppppk...",
+    "..kppppppppppk..",
+    ".kppppppppppppk.",
+    "kkkkkkkkkkkkkkkk",
+    "..kwwwwwwwwwwk..",
+    "..kwwwwwwwwwwk..",
+    "..kwwwkkkkwwwk..",
+    "..kwwwkyykwwwk..",
+    "..kwwwkyykwwwk..",
+    "..kwwwkyykwwwk..",
+    "..kwwwkyykwwwk..",
+    "..kkkkkkkkkkkk.."
+   ]
+  }
  }
 }

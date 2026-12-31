@@ -5,9 +5,30 @@
   'use strict';
   const doc = win.document, app = doc.getElementById('app');
   let active = null;
-  const FACES = {cubby: '🏠', fox: '🦊', frog: '🐸', bear: '🐻', bunny: '🐰', panda: '🐼', owl: '🦉', cat: '🐱', chick: '🐥'};
+/* look:icons drawn by scripts/look/build.py */
+  const LINES = {
+    back: 'M13 2h2v1h-2zM13 21h2v1h-2zM12 3h4v1h-4zM12 20h4v1h-4zM11 4h5v1h-5zM11 19h5v1h-5zM10 5h5v1h-5zM10 18h5v1h-5zM9 6h5v1h-5zM9 17h5v1h-5zM8 7h5v1h-5zM8 16h5v1h-5zM7 8h5v1h-5zM7 15h5v1h-5zM6 9h5v1h-5zM6 14h5v1h-5zM5 10h18v1h-18zM5 13h18v1h-18zM4 11h19v2h-19z',
+    next: 'M8 3h2v1h-2zM8 20h2v1h-2zM7 4h4v1h-4zM7 19h4v1h-4zM7 5h5v1h-5zM7 18h5v1h-5zM8 6h5v1h-5zM8 17h5v1h-5zM9 7h5v1h-5zM9 16h5v1h-5zM10 8h5v1h-5zM10 15h5v1h-5zM11 9h5v1h-5zM11 14h5v1h-5zM12 10h5v1h-5zM12 13h5v1h-5zM13 11h5v2h-5z',
+    raise: 'M11 7h2v1h-2zM10 8h4v1h-4zM9 9h6v1h-6zM8 10h8v1h-8zM7 11h10v1h-10zM6 12h5v1h-5zM13 12h5v1h-5zM5 13h5v1h-5zM14 13h5v1h-5zM4 14h5v1h-5zM15 14h5v1h-5zM4 15h4v1h-4zM16 15h4v1h-4zM5 16h2v1h-2zM17 16h2v1h-2z',
+    lower: 'M5 7h2v1h-2zM17 7h2v1h-2zM4 8h4v1h-4zM16 8h4v1h-4zM4 9h5v1h-5zM15 9h5v1h-5zM5 10h5v1h-5zM14 10h5v1h-5zM6 11h5v1h-5zM13 11h5v1h-5zM7 12h10v1h-10zM8 13h8v1h-8zM9 14h6v1h-6zM10 15h4v1h-4zM11 16h2v1h-2z',
+    pencil: 'M14 3h3v1h-3zM13 4h5v1h-5zM13 12h5v1h-5zM12 5h7v1h-7zM11 6h9v1h-9zM11 7h10v1h-10zM10 8h11v1h-11zM9 9h12v1h-12zM8 10h4v1h-4zM14 10h6v1h-6zM7 11h4v1h-4zM14 11h5v1h-5zM6 12h4v1h-4zM5 13h4v1h-4zM12 13h5v1h-5zM4 14h4v1h-4zM11 14h5v1h-5zM3 15h4v1h-4zM10 15h5v1h-5zM3 16h3v1h-3zM9 16h5v1h-5zM3 17h2v1h-2zM8 17h5v1h-5zM3 18h9v1h-9zM3 19h8v1h-8zM3 20h7v1h-7zM3 21h5v1h-5z',
+    check: 'M20 3h2v1h-2zM19 4h4v1h-4zM18 5h5v1h-5zM17 6h5v1h-5zM16 7h5v1h-5zM15 8h5v1h-5zM14 9h5v1h-5zM3 10h2v1h-2zM13 10h5v1h-5zM2 11h4v1h-4zM12 11h5v1h-5zM2 12h5v1h-5zM11 12h5v1h-5zM3 13h5v1h-5zM10 13h5v1h-5zM4 14h10v1h-10zM5 15h8v1h-8zM6 16h6v1h-6zM7 17h4v1h-4zM8 18h2v1h-2z'};
+  const PICTURES = {
+    home: '<path fill="#261642" d="M7 0h2v1h-2zM6 1h1v1h-1zM6 11h1v4h-1zM9 1h1v1h-1zM9 11h1v4h-1zM5 2h1v1h-1zM10 2h1v1h-1zM4 3h1v1h-1zM11 3h1v1h-1zM3 4h1v1h-1zM12 4h1v1h-1zM2 5h1v1h-1zM2 8h1v7h-1zM13 5h1v1h-1zM13 8h1v7h-1zM1 6h1v1h-1zM14 6h1v1h-1zM0 7h16v1h-16zM6 10h4v1h-4zM2 15h12v1h-12z"/><path fill="#ff6ec7" d="M7 1h2v1h-2zM6 2h4v1h-4zM5 3h6v1h-6zM4 4h8v1h-8zM3 5h10v1h-10zM2 6h12v1h-12z"/><path fill="#fff" d="M3 8h10v2h-10zM3 10h3v5h-3zM10 10h3v5h-3z"/><path fill="#f9f871" d="M7 11h2v4h-2z"/>',
+    games: '<path fill="#261642" d="M0 0h7v1h-7zM0 6h7v1h-7zM0 9h7v1h-7zM0 15h7v1h-7zM9 0h7v1h-7zM9 6h7v1h-7zM9 9h7v1h-7zM9 15h7v1h-7zM0 1h1v5h-1zM0 10h1v5h-1zM6 1h1v5h-1zM6 10h1v5h-1zM9 1h1v5h-1zM9 10h1v5h-1zM15 1h1v5h-1zM15 10h1v5h-1z"/><path fill="#ff6ec7" d="M1 1h5v1h-5zM1 3h5v3h-5zM1 2h1v1h-1zM3 2h3v1h-3z"/><path fill="#5ffbf1" d="M10 1h5v1h-5zM10 3h5v3h-5zM10 2h1v1h-1zM12 2h3v1h-3z"/><path fill="#fff" d="M2 2h1v1h-1zM2 11h1v1h-1zM11 2h1v1h-1zM11 11h1v1h-1z"/><path fill="#f9f871" d="M1 10h5v1h-5zM1 12h5v3h-5zM1 11h1v1h-1zM3 11h3v1h-3z"/><path fill="#8b9aff" d="M10 10h5v1h-5zM10 12h5v3h-5zM10 11h1v1h-1zM12 11h3v1h-3z"/>',
+    feeds: '<path fill="#261642" d="M5 0h6v1h-6zM4 1h2v1h-2zM10 1h2v1h-2zM4 2h1v2h-1zM11 2h1v2h-1zM11 6h1v1h-1zM1 4h14v1h-14zM1 15h14v1h-14zM1 5h1v10h-1zM14 5h1v8h-1zM14 14h1v1h-1zM3 6h1v1h-1z"/><path fill="#5ffbf1" d="M2 5h10v1h-10zM13 5h1v1h-1zM2 6h1v1h-1zM4 6h7v1h-7zM12 6h2v1h-2zM12 10h2v1h-2zM2 7h12v1h-12zM2 14h12v1h-12zM2 8h4v2h-4zM2 12h4v1h-4zM10 8h4v2h-4zM10 12h4v1h-4zM2 10h2v1h-2zM2 11h3v1h-3zM11 11h3v1h-3zM2 13h5v1h-5zM9 13h6v1h-6z"/><path fill="#fff" d="M12 5h1v1h-1z"/><path fill="#ff6ec7" d="M6 8h4v2h-4zM6 12h4v1h-4zM4 10h8v1h-8zM5 11h6v1h-6zM7 13h2v1h-2z"/>',
+    settings: '<path fill="#261642" d="M6 0h4v1h-4zM6 5h4v1h-4zM6 10h4v1h-4zM6 15h4v1h-4zM2 1h2v1h-2zM2 14h2v1h-2zM6 1h1v1h-1zM6 14h1v1h-1zM9 1h1v1h-1zM9 14h1v1h-1zM12 1h2v1h-2zM12 14h2v1h-2zM1 2h1v2h-1zM1 12h1v2h-1zM4 2h3v1h-3zM4 13h3v1h-3zM9 2h3v1h-3zM9 13h3v1h-3zM14 2h1v2h-1zM14 12h1v2h-1zM2 4h1v2h-1zM2 10h1v2h-1zM13 4h1v2h-1zM13 10h1v2h-1zM0 6h3v1h-3zM0 9h3v1h-3zM5 6h1v4h-1zM10 6h1v4h-1zM13 6h3v1h-3zM13 9h3v1h-3zM0 7h1v2h-1zM15 7h1v2h-1z"/><path fill="#8b9aff" d="M7 1h2v2h-2zM7 13h2v2h-2zM2 2h2v1h-2zM2 13h2v1h-2zM12 2h2v1h-2zM12 13h2v1h-2zM2 3h12v1h-12zM2 12h12v1h-12zM3 4h10v1h-10zM3 11h10v1h-10zM3 5h3v1h-3zM3 10h3v1h-3zM10 5h3v1h-3zM10 10h3v1h-3zM3 6h2v1h-2zM3 9h2v1h-2zM11 6h2v1h-2zM11 9h2v1h-2zM1 7h4v2h-4zM11 7h4v2h-4z"/><path fill="#e8e0f7" d="M6 6h4v4h-4z"/>'};
+/* look:end */
+  function line(name) { return '<svg class="px" viewBox="0 0 24 24" aria-hidden="true"><path d="' + LINES[name] + '"/></svg>'; }
+  // Cubby himself, and a player's picture. A picture this app doesn't know is shown as Cubby.
+  const CUBBY = '<img class="cubby-art" src="icons/cubby.svg" alt="" width="56" height="65">';
+  function face(parent, avatar) { const known = win.HandheldAvatars?.ids.includes(avatar); add(parent, 'span', '', 'face' + (known ? '' : ' cubby')).innerHTML = known ? win.HandheldAvatars.svg(avatar) : CUBBY; }
   function add(parent, tag, text, cls) { const node = doc.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; parent.appendChild(node); return node; }
-  function head() { const h = add(app, 'header'); h.innerHTML = '<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><path class="roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/><rect class="door" x="11" y="20" width="26" height="18" rx="6"/><g class="face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/><path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>'; const t = add(h, 'div'); add(t, 'h1', 'Cubby'); add(t, 'p', 'for grown-ups', 'tagline'); }
+  function head() { add(app, 'header').innerHTML = '<h1><img class="logo" src="icons/logo.png" alt="Cubby Arcade" width="177" height="65"></h1>'; }
+  // A button that goes back, and the arrow on a row that opens something.
+  function backTo(parent, label, cls) { const back = add(parent, 'button', '', cls); back.type = 'button'; add(back, 'span', '', 'icon').innerHTML = line('back'); add(back, 'span', label); return back; }
+  function chevron(row) { add(row, 'span', '', 'chevron').innerHTML = line('next'); }
+  function pen(row) { add(row, 'span', '', 'pen').innerHTML = line('pencil'); }
   const phoneStep = 'Choose Parent app (the phone icon), then Add a phone.';
   function unpaired(note) {
     app.replaceChildren(); head();
@@ -62,7 +83,7 @@
     app.replaceChildren();
     const panel = add(app, 'section', '', 'companion-panel');
     const bar = add(panel, 'div', '', 'companion-bar');
-    const back = add(bar, 'button', '‹ Back', 'companion-back'); back.type = 'button';
+    const back = backTo(bar, 'Back', 'companion-back');
     add(bar, 'span', game.companion.title || game.id, 'companion-title');
     const status = add(panel, 'p', 'Opening game controls…', 'hint companion-status'); status.setAttribute('role', 'status');
     const retry = add(panel, 'button', 'Try again', 'companion-retry'); retry.hidden = true;
@@ -165,8 +186,8 @@
       const use = add(top, 'button', '', 'feed-switch'); use.type = 'button'; use.setAttribute('role', 'switch'); use.setAttribute('aria-checked', String(feed.enabled)); use.setAttribute('aria-label', 'Use ' + feed.name); add(use, 'span', '', 'feed-knob');
       use.addEventListener('click', () => change(feeds.map((each, i) => i === index ? {...each, enabled: !each.enabled} : each)));
       const tools = add(item, 'div', '', 'feed-tools');
-      for (const [label, by] of [['↑', -1], ['↓', 1]]) {
-        const move = add(tools, 'button', label, 'quiet feed-move'); move.type = 'button'; move.setAttribute('aria-label', (by < 0 ? 'Move up: ' : 'Move down: ') + feed.name);
+      for (const [way, by] of [['raise', -1], ['lower', 1]]) {
+        const move = add(tools, 'button', '', 'quiet feed-move'); move.type = 'button'; move.innerHTML = line(way); move.setAttribute('aria-label', (by < 0 ? 'Move up: ' : 'Move down: ') + feed.name);
         move.disabled = index + by < 0 || index + by >= feeds.length;
         move.addEventListener('click', () => { const next = feeds.slice(); [next[index], next[index + by]] = [next[index + by], next[index]]; change(next); });
       }
@@ -192,7 +213,7 @@
       chips.replaceChildren(); chips.hidden = players.length < 2;
       for (const each of players) {
         const chip = add(chips, 'button', '', 'feed-player' + (each.id === player ? ' on' : '')); chip.type = 'button'; chip.setAttribute('aria-pressed', String(each.id === player));
-        add(chip, 'span', FACES[each.avatar] || '🙂', 'face'); add(chip, 'span', each.name);
+        face(chip, each.avatar); add(chip, 'span', each.name);
         chip.addEventListener('click', () => { player = each.id; fail(''); draw(); });
       }
       const shown = shownFeeds(cubby, player);
@@ -241,11 +262,7 @@
   // one Cubby opens on that Cubby until its owner goes back to the list. The phone's own back button follows the
   // same steps: each history entry holds where it is and how many steps `up` the Cubby's Home tab is.
   let view = null, listed = false, tab = 'home', game = null, shelf = 'installed', feedsTab = null;
-  const TABS = [
-    ['home', 'Home', '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"/>'],
-    ['games', 'Games', '<path d="M8 7h8a5 5 0 0 1 5 5v2.5a2.5 2.5 0 0 1-4.6 1.4L15.5 15h-7l-.9.9A2.5 2.5 0 0 1 3 14.5V12a5 5 0 0 1 5-5ZM8 9.5v3M6.5 11h3M15.5 11h.01M17.5 11h.01"/>'],
-    ['feeds', 'Feeds', '<path d="M5 5a14 14 0 0 1 14 14M5 11a8 8 0 0 1 8 8M6 18h.01" stroke-width="2.6"/>'],
-    ['settings', 'Settings', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>']];
+  const TABS = [['home', 'Home'], ['games', 'Games'], ['feeds', 'Feeds'], ['settings', 'Settings']];
   function place() { return {cubby: view, tab, game}; }
   function depth() { return win.history?.state?.up || 0; }
   function arrive() {
@@ -265,7 +282,6 @@
     }
     render(link); win.scrollTo?.(0, 0);
   }
-  const HOUSE = '<svg class="house" viewBox="0 0 48 48" aria-hidden="true"><path class="roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/><rect class="door" x="11" y="20" width="26" height="18" rx="6"/><g class="face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/><path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>';
   const called = cubby => cubby.name || (cubby.setup && !cubby.confirmed ? 'New Cubby' : 'Cubby');
   function said(cubby) { return cubby.connected ? ['Online', ' on'] : cubby.confirmed ? ['Away', ''] : cubby.setup ? ['Setting up', ' new'] : ['Pairing…', ' new']; }
   function show(link, id) { view = id; listed = true; tab = 'home'; game = null; win.history?.pushState({...place(), up: 0}, '', win.location.pathname); render(link); win.scrollTo?.(0, 0); }
@@ -284,11 +300,11 @@
     // Newest first: the Cubby just added is the one its owner is looking for.
     for (const cubby of [...cubbies].sort((a, b) => (b.since || 0) - (a.since || 0))) {
       const row = add(app, 'button', '', 'cubby-row'); row.type = 'button'; row.setAttribute('aria-label', called(cubby) + ', ' + said(cubby)[0]);
-      const mark = add(row, 'span', '', 'cubby-mark'); mark.innerHTML = HOUSE;
+      const mark = add(row, 'span', '', 'cubby-mark'); mark.innerHTML = CUBBY;
       const text = add(row, 'span', '', 'cubby-text'); add(text, 'span', called(cubby), 'cubby-name');
       const [word, cls] = said(cubby), line = add(text, 'span', '', 'cubby-line'); add(line, 'span', word, 'state' + cls);
-      if (cubby.confirmed && cubby.players.length) add(line, 'span', cubby.players.map(player => FACES[player.avatar] || '🙂').join(' '), 'cubby-faces');
-      add(row, 'span', '›', 'chevron');
+      if (cubby.confirmed && cubby.players.length) { const faces = add(line, 'span', '', 'cubby-faces'); for (const player of cubby.players) face(faces, player.avatar); }
+      chevron(row);
       row.addEventListener('click', () => show(link, cubby.id));
     }
     const another = fold(app, 'another', 'Add another Cubby', 'card');
@@ -297,7 +313,7 @@
     pasteInstead(another);
     // What this phone calls itself on the Cubby; the Cubby hears it next time they connect.
     const me = add(app, 'button', '', 'quiet self'); me.type = 'button';
-    add(me, 'span', 'This phone: ' + (win.CubbyLinkOptions.name || 'Phone')); add(me, 'span', '✎', 'pen');
+    add(me, 'span', 'This phone: ' + (win.CubbyLinkOptions.name || 'Phone')); pen(me);
     me.addEventListener('click', () => {
       const next = win.prompt('Name this phone', win.CubbyLinkOptions.name || 'Phone'); if (next === null || !next.trim()) return;
       try { win.localStorage.setItem('cubby:parent-link:name', next.trim().slice(0, 40)); } catch (_) {}
@@ -325,7 +341,7 @@
   // whoever is playing and where each game stands; this phone only asks, on the settings line no game
   // can reach, and the Cubby installs exactly as if download had been pressed on it.
   const asked = new Map();   // cubby/game -> when this phone asked, until the Cubby says it has started
-  function picture(row, artwork) { if (artwork) { const img = add(row, 'img'); img.src = artwork; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; } else add(row, 'span', '', 'offer-blank').innerHTML = HOUSE; }
+  function picture(row, artwork) { if (artwork) { const img = add(row, 'img'); img.src = artwork; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; } else add(row, 'span', '', 'offer-blank').innerHTML = CUBBY; }
   function offered(cubby) {
     const store = cubby.settings?.store; if (!store || !Array.isArray(store.games)) return null;   // a Cubby from before this says no Store
     return store.games.filter(game => game && typeof game.id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}(~[a-f0-9]{12})?$/.test(game.id) && typeof game.title === 'string' && game.title && game.title.length <= 120
@@ -428,7 +444,7 @@
     const failed = count(addable(store), each => each.state === 'failed') + count(games, each => versionWords(each.version)?.[0] === 'Couldn’t update');
     if (failed) add(words, 'span', failed + ' couldn’t install or update', 'game-version bad');
     if (games.length) { const covers = add(card, 'span', '', 'covers'); for (const each of games.slice(0, 3)) picture(covers, each.artwork); }
-    add(card, 'span', '›', 'chevron');
+    chevron(card);
     card.addEventListener('click', () => { shelf = games.length ? 'installed' : 'add'; go(link, 'games'); });
   }
   // This line replaced an older one. While older-cubbies.js is part of this page it hears both kinds of Cubby,
@@ -467,7 +483,7 @@
         add(words, 'span', feed.name);
         const [word, cls] = waiting ? ['Waiting for Cubby', ''] : feedStatus(feed), whose = players.length > 1 ? who.map(each => each.name).join(', ') : '';
         const line = [word, whose].filter(Boolean).join(' · '); if (line) add(words, 'span', line, 'feed-line' + cls);
-        add(row, 'span', '›', 'chevron');
+        chevron(row);
         row.addEventListener('click', () => { feedsFor = who[0].id; go(link, 'feeds'); });
       }
     }
@@ -494,9 +510,9 @@
   }
   function tabBar(link, parent) {
     const bar = add(parent, 'nav', '', 'tabs'); bar.setAttribute('aria-label', 'Cubby');
-    for (const [id, label, icon] of TABS) {
+    for (const [id, label] of TABS) {
       const each = add(bar, 'button', '', 'tab' + (tab === id ? ' on' : '')); each.type = 'button'; if (tab === id) each.setAttribute('aria-current', 'page');
-      add(each, 'span', '', 'tab-icon').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + '</svg>'; add(each, 'span', label);
+      add(each, 'span', '', 'tab-icon').innerHTML = '<svg class="px" viewBox="0 0 16 16" aria-hidden="true">' + PICTURES[id] + '</svg>'; add(each, 'span', label);
       each.addEventListener('click', () => go(link, id));
     }
   }
@@ -510,12 +526,12 @@
   }
   function hero(link, cubby) {
     const bar = add(app, 'div', '', 'page-bar');
-    const back = add(bar, 'button', '‹ Cubbies', 'page-back'); back.type = 'button';
+    const back = backTo(bar, 'Cubbies', 'page-back');
     back.addEventListener('click', () => { if (win.history?.state?.cubby && !depth()) win.history.back(); else list(link); });
-    const top = add(app, 'section', '', 'hero'), mark = add(top, 'span', '', 'cubby-mark big'); mark.innerHTML = HOUSE;
+    const top = add(app, 'section', '', 'hero'), mark = add(top, 'span', '', 'cubby-mark big'); mark.innerHTML = CUBBY;
     const about = add(top, 'div', '', 'hero-text'); add(about, 'h1', called(cubby));
     const [word, cls] = said(cubby), line = add(about, 'div', '', 'hero-line'); add(line, 'span', word, 'state' + cls);
-    if (cubby.confirmed) for (const player of cubby.players) { const who = add(line, 'span', '', 'who'); add(who, 'span', FACES[player.avatar] || '🙂', 'face'); add(who, 'span', player.name); }
+    if (cubby.confirmed) for (const player of cubby.players) { const who = add(line, 'span', '', 'who'); face(who, player.avatar); add(who, 'span', player.name); }
   }
   // Nothing here would look like nothing to find. A Cubby tells its settings from its home screen, so
   // silence is an older Cubby, one mid-game, or one not heard from since this app updated.
@@ -523,7 +539,7 @@
   function settingsTab(link, cubby, page) {
     const card = add(page, 'section', '', 'card settings'), told = software(cubby);
     const name = add(card, 'button', '', 'setting name'); name.type = 'button'; name.setAttribute('aria-label', 'Rename ' + called(cubby));
-    add(name, 'span', 'Name'); const value = add(name, 'span', '', 'setting-value'); add(value, 'span', called(cubby)); add(value, 'span', '✎', 'pen');
+    add(name, 'span', 'Name'); const value = add(name, 'span', '', 'setting-value'); add(value, 'span', called(cubby)); pen(value);
     name.addEventListener('click', () => rename(link, cubby));
     if (told) {
       const line = add(card, 'div', '', 'setting software-line'); add(line, 'span', 'Software'); const version = add(line, 'span', '', 'setting-value');
@@ -547,7 +563,7 @@
     const store = offered(cubby), open = tab === 'games' && game ? (installed(cubby, store) || []).find(each => each.id === game) : null;
     let top = null;
     if (tab === 'home') hero(link, cubby);
-    else if (open) { const back = add(add(app, 'div', '', 'page-bar'), 'button', '‹ Games', 'game-back'); back.type = 'button'; back.addEventListener('click', () => go(link, 'games')); }
+    else if (open) { const back = backTo(add(app, 'div', '', 'page-bar'), 'Games', 'game-back'); back.addEventListener('click', () => go(link, 'games')); }
     else { top = add(app, 'div', '', 'tab-head'); tabHead(cubby, top); }
     const page = add(app, 'div', '', 'page');
     if (tab === 'home') {
