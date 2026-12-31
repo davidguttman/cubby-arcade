@@ -51,7 +51,7 @@ class SplashTests(unittest.TestCase):
     def test_rg34xxsp_source_is_reviewed_pixel_art_composition(self):
         source = ROOT / 'rocknix/splash/rg34xxsp/source.png'
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),
-                         'fdcb89885dd6389cde18659294c1a2b512f88a6e61150db07a3d8f20369363ec')
+                         '861db7264294fe75814d32e3a9b55a5eba493af5afbd6ca283cc4ae9d0411255')
 
     def fixture(self, root):
         from rocknix import image

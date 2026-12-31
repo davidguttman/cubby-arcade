@@ -176,7 +176,7 @@ class RG34XXSPDisplayTests(unittest.TestCase):
         self.assertEqual(stars, boot_screen.RG34XXSP_STARS)
         self.assertEqual(list(stars), boot_splash.find_stars(raw, model='rg34xxsp'))
         self.assertGreaterEqual(len(stars), 15)
-        self.assertLessEqual(len(stars), 50)
+        self.assertLessEqual(len(stars), 132)  # What the RG353V has always carried.
         self.assertGreaterEqual(sum(y < 120 for _, y, _, _ in stars), 15)
         self.assertEqual(boot_screen.RG34XXSP_STARS_ART_SHA256,
                          (ROOT / 'rocknix/splash/rg34xxsp/splash-32.sha256').read_text().split()[0])
@@ -292,7 +292,7 @@ class TwinkleTests(unittest.TestCase):
         self.assertEqual(boot_screen.STARS_ART_SHA256, checksum,
                          'Art changed: run rocknix/boot_splash.py stars rocknix/splash/splash-32.raw')
         self.assertEqual(list(boot_screen.STARS), boot_splash.find_stars(self.REAL_RAW))
-        self.assertGreater(len(boot_screen.STARS), 25)
+        self.assertGreater(len(boot_screen.STARS), 50)
 
     def test_cards_with_the_older_art_keep_their_stars(self):
         # /flash is outside updates, so a card keeps the picture it was made with.

@@ -60,7 +60,9 @@ def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, in
         raise ValueError('Unexpected star raster size')
     threshold = 48
     sky_bottom = 285  # Above the clouds, on both models.
-    handheld_left, handheld_right, handheld_top = (84, 636, 106) if model == 'rg34xxsp' else (44, 600, 106)
+    # Where the lettering and the handheld sit: left, right, top. Nothing below their tops there is a star.
+    taken = ((84, 446, 138), (446, 640, 110)) if model == 'rg34xxsp' else ((44, 406, 138), (406, 600, 110))
+    covered = lambda left, right, bottom: any(right > a and left < b and bottom > top for a, b, top in taken)
     def luma(x, y):
         offset = (y * width + x) * 4
         return (raster[offset + 2] * 299 + raster[offset + 1] * 587 + raster[offset] * 114) // 1000
@@ -78,15 +80,15 @@ def find_stars(raster: bytes, *, model='rg353v') -> list[tuple[int, int, int, in
                     pending.append(near)
         xs, ys = [x for x, _ in shape], [y for _, y in shape]
         left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
-        if max(right - left, bottom - top) >= 16 or bottom >= sky_bottom or max(luma(x, y) for x, y in shape) < 70:
+        if max(right - left, bottom - top) > 40 or bottom >= sky_bottom or max(luma(x, y) for x, y in shape) < 70:
             continue
-        if right > handheld_left and left < handheld_right and bottom > handheld_top:
+        if covered(left, right, bottom):
             continue
-        box = (max(left - 1, 0), max(top - 1, 0), right - left + 3, bottom - top + 3)
+        x, y = max(left - 1, 0), max(top - 1, 0)
+        box = (x, y, min(right + 2, width) - x, bottom + 2 - y)
         if model == 'rg34xxsp':
             x, y, box_width, box_height = box
-            if y + box_height >= sky_bottom or (x + box_width > handheld_left and x < handheld_right
-                                                and y + box_height > handheld_top):
+            if y + box_height >= sky_bottom or covered(x, x + box_width, y + box_height):
                 continue
         stars.append(box)
     return sorted(stars, key=lambda star: (star[1], star[0]))
