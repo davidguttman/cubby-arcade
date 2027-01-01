@@ -88,8 +88,8 @@ LOGO = '<img class="logo" src="/site/logo.png" alt="Cubby Arcade" width="177" he
 def build(output):
     output = Path(output)
     shutil.copytree(HERE / 'website', output / 'site')
-    # The browser uses the handheld's exact boot art, not a second composition.
-    shutil.copyfile(HERE / 'rocknix/splash/preview.png', output / 'site/boot.png')
+    # The browser uses the SP's exact boot art, not a second composition.
+    shutil.copyfile(HERE / 'rocknix/splash/rg34xxsp/preview.png', output / 'site/boot.png')
     (output / 'native').mkdir()
     shutil.copyfile(output / 'index.html', output / 'native/index.html')
     (output / 'docs').mkdir()

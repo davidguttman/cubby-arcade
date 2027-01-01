@@ -155,7 +155,7 @@ The 16-bit format has not been run on hardware.
 
 ## Browser boot screen
 
-`website/play.html` uses this exact `preview.png`, exported as `/site/boot.png`.
+`website/play.html` uses the SP's exact `rg34xxsp/preview.png`, exported as `/site/boot.png`.
 Its transparent `/site/boot.webp` overlay is generated from the native `Star`
 renderer and timing above, not a separately drawn approximation. The progress
 bar uses the same geometry/color with a shorter browser startup estimate; the

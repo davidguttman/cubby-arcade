@@ -16,18 +16,21 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('cubby_boot', ROOT / 'runtime/native/rg353v/boot-screen/boot-screen.py')
 boot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(boot)
-art = (ROOT / 'rocknix/splash/splash-32.raw').read_bytes()
+boot.configure_display('rg34xxsp')  # The web demo shows a Cubby Buddy.
+SPLASH = ROOT / 'rocknix/splash/rg34xxsp'
+TICK = 0.1  # Ten frames a second keeps the file small; the handheld itself draws more often.
+art = (SPLASH / 'splash-32.raw').read_bytes()
 assert boot.stars_for(art), 'Regenerate the native star table for the current artwork first'
 # Only stars travel in the animation; the exact PNG underneath paints first.
-# Keeping the unchanging 640x480 artwork out of every frame saves transfer bytes.
-assert Image.open(ROOT / 'rocknix/splash/preview.png').convert('RGBA').tobytes() == Image.frombytes(
+# Keeping the unchanging 720x480 artwork out of every frame saves transfer bytes.
+assert Image.open(SPLASH / 'preview.png').convert('RGBA').tobytes() == Image.frombytes(
     'RGBA', (boot.WIDTH, boot.HEIGHT), boot.opaque(art), 'raw', 'BGRA').tobytes(), 'Preview and native raster diverged'
 pixels = bytearray(boot.WIDTH * boot.HEIGHT * 4)
 frames = []
 stars = boot.Twinkle(art, boot.stars_for(art))
 for tick in range(80):
     for index, star in enumerate(stars.stars):
-        level = boot.twinkle_level(boot.twinkle_at(index, tick * boot.FRAME_SECONDS))
+        level = boot.twinkle_level(boot.twinkle_at(index, tick * TICK))
         for offset, row in star.at(level):
             opaque = bytearray(row)
             opaque[3::4] = b'\xff' * (len(opaque) // 4)

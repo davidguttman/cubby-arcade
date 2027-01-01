@@ -15,8 +15,8 @@
 <meta name="theme-color" content="#300c55">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/site/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/site/apple-touch-icon.png">
 <!-- Cubby on the web, shown on the Cubby Buddy: the ordinary hub runs in the photo's screen at the handheld's own
-     640x480, through the handheld-embed protocol (docs/handheld-embed.md). The photo's buttons, the keyboard and
-     the hub's own gamepad reading are the controls. Only the d-pad (and left stick), A, B, Start and the round menu
+     720x480, through the handheld-embed protocol (docs/handheld-embed.md). The photo's buttons, the keyboard and
+     the hub's own gamepad reading are the controls. Only the d-pad (and left stick), A, B, Start and the round M
      button do anything; menu is Cubby's system menu. No words: the buttons are the photo's. -->
 <style>
 html,body{margin:0;height:100%;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
@@ -26,18 +26,18 @@ html{--sky:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAMAAABG80
 /* look:end */
 #wrap{display:flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box;
   padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
-/* Every position is a share of the photograph (968x1408), so it holds at any size. */
-.dev{position:relative;width:var(--dw,360px);aspect-ratio:242/352;background:url(/site/cubby-buddy.webp) center/100% 100% no-repeat;
+/* Every position is a share of the photograph (588x1120, the yellow Cubby Buddy from cubbyarcade.com), so it holds at any size. */
+.dev{position:relative;width:var(--dw,360px);aspect-ratio:588/1120;background:url(/site/cubby-buddy.webp) center/100% 100% no-repeat;
   filter:drop-shadow(0 calc(var(--dw,360px)*.03) calc(var(--dw,360px)*.04) #0005)}
-.screen{position:absolute;left:11.983%;top:7.848%;width:76.446%;aspect-ratio:4/3;overflow:hidden;background:#000}
-.screen iframe{position:absolute;left:0;top:0;width:640px;height:480px;border:0;transform-origin:0 0;transform:scale(var(--ss,1));background:#000}
-/* The handheld's actual space/sunset boot art and native-rendered twinkling stars. */
+.screen{position:absolute;left:5.272%;top:8.036%;width:89.456%;height:31.786%;overflow:hidden;border-radius:calc(var(--dw,360px)*.01);background:#05030a}
+.screen iframe{position:absolute;left:0;top:0;width:720px;height:480px;border:0;transform-origin:0 0;transform:scale(var(--ss,1),var(--sy,1));background:#000}
+/* The handheld's actual boot art and native-rendered twinkling stars. */
 #boot{position:absolute;inset:0;z-index:1;background:#1a0d2e;pointer-events:none}
 #boot[hidden]{display:none}
 #boot img{display:block;width:100%;height:100%}
 #boot-stars{position:absolute;inset:0}
-/* Native boot-screen.py bar: (170,450), 300x8 on the 640x480 artwork. */
-.boot-track{position:absolute;left:26.5625%;top:93.75%;width:46.875%;height:1.6667%;border-radius:1px;background:#061b2baa;overflow:hidden}
+/* Native boot-screen.py bar: (210,450), 300x8 on the 720x480 artwork. */
+.boot-track{position:absolute;left:29.1667%;top:93.75%;width:41.6667%;height:1.6667%;border-radius:1px;background:#061b2baa;overflow:hidden}
 .boot-fill{height:100%;width:0;background:#ffbb45;animation:boot-progress 30s linear forwards}
 @keyframes boot-progress{0%{width:0}16.667%{width:90%}100%{width:99%}}
 @media(prefers-reduced-motion:reduce){#boot-stars{display:none}.boot-fill{animation:none;width:0}}
@@ -45,17 +45,17 @@ html{--sky:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAMAAABG80
 .hit.round{clip-path:circle(50%)}
 .hit.pressed,.pad.on{background:radial-gradient(circle,#0000004d 0 55%,#0000 72%)}
 .pad{position:absolute;border-radius:50%;touch-action:none}
-#dpad{left:9.917%;top:53.693%;width:27.273%;height:18.750%}#lstick{left:16.116%;top:76.420%;width:21.488%;height:14.773%}
-.ba{left:73.450%;top:53.196%;width:24.793%;height:17.045%}.bb{left:61.260%;top:61.861%;width:24.793%;height:17.045%}
-.st{left:48.760%;top:68.466%;width:14.876%;height:8.523%}
-.mn{left:45.248%;top:54.403%;width:9.298%;height:6.392%}
+#dpad{left:7.143%;top:61.875%;width:35.374%;height:18.571%}#lstick{left:8.163%;top:83.214%;width:28.571%;height:15.000%}
+.ba{left:74.830%;top:65.893%;width:20.408%;height:10.714%}.bb{left:64.796%;top:71.071%;width:20.408%;height:10.714%}
+.st{left:50.680%;top:91.964%;width:11.565%;height:6.071%}
+.mn{left:43.707%;top:56.875%;width:12.245%;height:6.429%}
 </style>
 <div id="wrap">
   <div class="dev">
     <div class="screen"><iframe id="hub" title="Cubby Arcade" allow="autoplay; gamepad; fullscreen"></iframe>
       <div id="boot" role="status" aria-label="Cubby Arcade is starting">
-        <img id="boot-art" src="/site/boot.png" width="640" height="480" alt="" fetchpriority="high">
-        <picture id="boot-stars"><source media="(prefers-reduced-motion:reduce)" srcset="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="><img src="/site/boot.webp" width="640" height="480" alt=""></picture>
+        <img id="boot-art" src="/site/boot.png" width="720" height="480" alt="" fetchpriority="high">
+        <picture id="boot-stars"><source media="(prefers-reduced-motion:reduce)" srcset="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="><img src="/site/boot.webp" width="720" height="480" alt=""></picture>
         <div class="boot-track" aria-hidden="true"><div class="boot-fill"></div></div>
       </div>
     </div>
@@ -105,17 +105,18 @@ html{--sky:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAMAAABG80
     else if (e.data.event === 'exit') tap('select');
   });
   document.addEventListener('visibilitychange', setActive);
-  // The handheld is sized from the window; the screen's 640x480 hub is scaled to the photo's screen.
+  // The handheld is sized from the window; the screen's 720x480 hub is scaled to the photo's screen.
   const wrap = document.getElementById('wrap');
   function fit() {
     // The room left once the safe-area insets (notch, home bar) are taken off.
     const pad = getComputedStyle(wrap), w = wrap.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight),
       h = wrap.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
-    const cw = Math.min(w - 16, (h - 16) * 242 / 352) * 185 / 242;
+    const cw = Math.min(w - 16, (h - 16) * 588 / 1120);
     // Even widths keep the photo on whole pixels when centred, so its edge can't shimmer against the page.
-    const dw = Math.floor(cw * 242 / 185 / 2) * 2;
+    const dw = Math.floor(cw / 2) * 2;
     document.documentElement.style.setProperty('--dw', dw + 'px');
-    document.documentElement.style.setProperty('--ss', String(dw * 0.76446 / 640));
+    document.documentElement.style.setProperty('--ss', String(dw * 0.89456 / 720));
+    document.documentElement.style.setProperty('--sy', String(dw * 1120 / 588 * 0.31786 / 480));
   }
   addEventListener('resize', fit); fit();
   // Keys pressed while this page (not the screen) has focus: Cubby's default keyboard layout.

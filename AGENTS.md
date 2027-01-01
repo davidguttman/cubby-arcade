@@ -13,7 +13,7 @@
   recognize their own names early, so it shows under their face in the
   player picker and beside it on the hub. A face always comes with it, and
   nothing else may require reading. Typing a name shows the keyboard's letters.
-- Players: a fresh Cubby has one player, "Cubby", wearing the Cubby house in the
+- Players: a fresh Cubby has one player, "Cubby", wearing Cubby, the winking console in the
   logo's spot. A child adds themselves from that chip with + (no adult question):
   the first + turns Cubby into them in place, keeping its saves; later ones add
   players. Renaming, re-picturing and removing stay behind the gear tab; removing

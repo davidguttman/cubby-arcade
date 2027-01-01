@@ -123,7 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with tempfile.TemporaryDirectory() as tmp:
             output = web.build(Path(tmp) / 'site')
             self.assertEqual((output / 'site/boot.png').read_bytes(),
-                             (web.HERE / 'rocknix/splash/preview.png').read_bytes())
+                             (web.HERE / 'rocknix/splash/rg34xxsp/preview.png').read_bytes())
             motion = (output / 'site/boot.webp').read_bytes()
             self.assertTrue(motion.startswith(b'RIFF'))
             self.assertIn(b'ANIM', motion)

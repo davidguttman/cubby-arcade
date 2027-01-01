@@ -125,7 +125,8 @@ RG353V, not physical button-to-pixel instrumentation:
   both; Store 49 → 60. Startup to `cubby-ui-ready` did not change (4.24s → 4.28s; one B run took 8.9s, unexplained).
   The boot screen's 120 stars first cost 5.3s of CPU in 12s against 1.4s before. Drawing at 20 a second rather than at
   the compositor's pace, and working out each colour once, brought that to 3.4s, most of it in the first seconds; its effect on a
-  real cold boot was not measured. An RG353V has not been measured.
+  real cold boot was not measured. An RG353V has not been measured: David
+  released on the SP result (January 2027), since the SP is what customers have.
 
 Functional guards do **not** prove frame rate, latency, decoder support or thermal
 behavior. For changes to selection work, media lifecycle/sizing, shelf effects or

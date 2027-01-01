@@ -46,7 +46,7 @@ class StaticHosting(unittest.TestCase):
             for path in settings['shellPaths']:
                 self.assertTrue((root / aliases.get(path, path.lstrip('/'))).is_file(), path)
             self.assertEqual((root / 'site/boot.png').read_bytes(),
-                             (web.HERE / 'rocknix/splash/preview.png').read_bytes())
+                             (web.HERE / 'rocknix/splash/rg34xxsp/preview.png').read_bytes())
             self.assertEqual((root / 'site/boot.webp').read_bytes(),
                              (web.HERE / 'website/boot.webp').read_bytes())
             native = (root / 'native/index.html').read_bytes()

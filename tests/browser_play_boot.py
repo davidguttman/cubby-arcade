@@ -34,7 +34,7 @@ async def exercise(cdp, origin, screenshots):
 
                 async def boot_asset(route):
                     name = route.request.url.rsplit('/', 1)[-1]
-                    path = ROOT / ('rocknix/splash/preview.png' if name == 'boot.png' else 'website/boot.webp')
+                    path = ROOT / ('rocknix/splash/rg34xxsp/preview.png' if name == 'boot.png' else 'website/boot.webp')
                     await route.fulfill(path=str(path), content_type='image/png' if name == 'boot.png' else 'image/webp')
 
                 await page.route('**/site/boot.*', boot_asset)
@@ -50,7 +50,7 @@ async def exercise(cdp, origin, screenshots):
                 await boot.wait_for(state='visible')
                 assert await boot.inner_text() == ''
                 await page.locator('#boot-art').evaluate('(img) => img.decode()')
-                assert await page.locator('#boot-art').evaluate('(img) => img.naturalWidth') == 640
+                assert await page.locator('#boot-art').evaluate('(img) => img.naturalWidth') == 720
                 await page.locator('#boot-stars img').evaluate('(img) => img.decode()')
                 # Native-rendered stars must really animate, not just show the poster.
                 first = await page.locator('#boot-stars').screenshot()
@@ -80,7 +80,7 @@ async def exercise(cdp, origin, screenshots):
             await page.route(origin + '/site/play.html', lambda route: route.fulfill(
                 path=str(ROOT / 'website/play.html'), content_type='text/html'))
             await page.route('**/site/boot.png', lambda route: route.fulfill(
-                path=str(ROOT / 'rocknix/splash/preview.png'), content_type='image/png'))
+                path=str(ROOT / 'rocknix/splash/rg34xxsp/preview.png'), content_type='image/png'))
             await page.route('**/native/index.html?*', lambda route: route.abort())
             await page.goto(origin + '/site/play.html')
             await page.locator('#boot-art').evaluate('(img) => img.decode()')
