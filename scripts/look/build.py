@@ -150,9 +150,9 @@ def main(executable):
     keys = {'key': ('#e8e0f7', '#fff', '#b2a2d6'), 'on': ('#f9f871', '#fffde0', '#d8b93c'), 'go': ('#ff6ec7', '#ffc0e6', '#d0308f'),
             'yes': ('#5ffbf1', '#d9fffc', '#2bb5b0'), 'no': ('#ff8f7f', '#ffc9c0', '#c4483a'), 'down': ('#b2a2d6', '#8672b4', ''),
             'panel': ('#e8e0f7', '#fff', ''), 'field': ('#fff', '', ''), 'dark': ('#2d1b4e', '', '')}
-    # The rim is only an edge: the picture it frames shows through, with its corners trimmed.
+    # The rim is only an edge: the picture it frames shows through.
     rim = ("<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 12 12' shape-rendering='crispEdges'>"
-           "<path fill='#1a0d2e' fill-rule='evenodd' d='M1 0h10v1h1v10h-1v1H1v-1H0V1h1zM2 1v1H1v8h1v1h8v-1h1V2h-1V1z'/></svg>")
+           "<path fill='#1a0d2e' fill-rule='evenodd' d='M0 0h12v12H0zM2 1v1H1v8h1v1h8v-1h1V2h-1V1z'/></svg>")
     rim = 'url("data:image/svg+xml,' + rim.replace('#', '%23').replace('<', '%3C').replace('>', '%3E') + '")'
     sheet = (f'@font-face{{font-family:"Cubby Mono";src:{data("mono-SemiBold.woff2", "font/woff2")} format("woff2");font-weight:400 650}}\n'
              f'@font-face{{font-family:"Cubby Mono";src:{data("mono-Bold.woff2", "font/woff2")} format("woff2");font-weight:651 900}}\n'
