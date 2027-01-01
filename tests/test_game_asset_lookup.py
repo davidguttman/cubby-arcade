@@ -153,8 +153,19 @@ class GameAssets(unittest.TestCase):
         self.assertEqual(self.state.active_game, COPY)
         self.assertEqual(self.request(self.device, '/', 'HEAD')[0], 200)
         self.assertEqual(self.state.active_game, COPY)
-        self.assertEqual(self.request(self.device, '/')[0], 200)
+        # The RG34XXSP's page is told a fresh web process is due, and asks for it itself.
+        self.state.device_profile = 'rg34xxsp'
+        self.state.fresh.offer.return_value = 2000
+        status, _, body = self.request(self.device, '/')
+        self.assertEqual(status, 200)
+        self.assertIn(b'"webRefresh":2000}', body)
         self.assertIsNone(self.state.active_game)
+        self.state.fresh.left_game.assert_not_called()
+        self.assertNotIn(b'"webRefresh":', self.request(self.device, '/')[2], 'only right after a game')
+        # The RG353V can't keep a picture up: its web process ends as the game is left.
+        self.state.device_profile = 'rg353v'
+        self.assertEqual(self.request(self.device, page)[0], 200)
+        self.assertNotIn(b'"webRefresh":', self.request(self.device, '/')[2])
         self.state.fresh.left_game.assert_called_once_with()
 
     def test_keep_alive_rechecks_current_after_activation_and_rollback(self):

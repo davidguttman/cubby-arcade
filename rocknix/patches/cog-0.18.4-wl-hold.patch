@@ -1,0 +1,148 @@
+--- a/platform/wayland/cog-platform-wl.c
++++ b/platform/wayland/cog-platform-wl.c
+@@ -6,6 +6,8 @@
+  * Distributed under terms of the MIT license.
+  */
+ 
++#define _DEFAULT_SOURCE 1 /* struct stat.st_mtim */
++
+ #include "../../core/cog.h"
+ 
+ #include <errno.h>
+@@ -28,6 +30,7 @@
+ 
+ /* for mmap */
+ #include <sys/mman.h>
++#include <sys/stat.h>
+ 
+ #include <xkbcommon/xkbcommon.h>
+ #include <xkbcommon/xkbcommon-compose.h>
+@@ -315,6 +318,21 @@
+ };
+ 
+ 
++/* While a web process is replaced, the last picture stays on the screen until
++ * the new page says it has painted (Cubby's ready file), or HOLD_LIMIT passes. */
++#define HOLD_TICK_MS 33
++#define HOLD_LIMIT_US (10 * G_USEC_PER_SEC)
++#define HOLD_SETTLE_US (G_USEC_PER_SEC / 2) /* its first paint comes before its artwork */
++
++static struct {
++    guint timer;
++    gint64 since;
++    gint64 painted; /* when the new page was first seen to have painted */
++    struct timespec ready; /* the ready file's time when the hold began */
++    struct wpe_fdo_egl_exported_image *image; /* newest picture not shown yet */
++    bool frame_pending;
++} hold_data;
++
+ struct wl_event_source {
+     GSource source;
+     GPollFD pfd;
+@@ -1672,6 +1690,66 @@
+ #endif /* COG_ENABLE_WESTON_DIRECT_DISPLAY */
+ 
+ static void
++present_image(struct wpe_fdo_egl_exported_image *image);
++
++static struct timespec
++hold_ready_time(void)
++{
++    g_autofree char *path = g_build_filename(g_get_user_runtime_dir(), "cubby-ui-ready", NULL);
++    struct stat info;
++    if (stat(path, &info) != 0)
++        return (struct timespec) {0, 0};
++    return info.st_mtim;
++}
++
++static void
++hold_drop_image(void)
++{
++    struct wpe_fdo_egl_exported_image *image = g_steal_pointer(&hold_data.image);
++    if (image && wpe_host_data.exportable)
++        wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable, image);
++}
++
++static gboolean
++on_hold_tick(gpointer data)
++{
++    const struct timespec ready = hold_ready_time();
++    const gint64 now = g_get_monotonic_time();
++    if (!hold_data.painted && (ready.tv_sec != hold_data.ready.tv_sec || ready.tv_nsec != hold_data.ready.tv_nsec))
++        hold_data.painted = now;
++    const bool settled = hold_data.painted && now - hold_data.painted >= HOLD_SETTLE_US;
++
++    if ((settled && hold_data.image) || now - hold_data.since > HOLD_LIMIT_US) {
++        struct wpe_fdo_egl_exported_image *image = g_steal_pointer(&hold_data.image);
++        hold_data.timer = 0;
++        hold_data.frame_pending = false;
++        if (image)
++            present_image(image); /* its frame callback lets the page go on */
++        return G_SOURCE_REMOVE;
++    }
++
++    /* The hidden page keeps drawing, at this timer's pace. */
++    if (hold_data.frame_pending) {
++        hold_data.frame_pending = false;
++        wpe_view_backend_exportable_fdo_dispatch_frame_complete(wpe_host_data.exportable);
++    }
++    return G_SOURCE_CONTINUE;
++}
++
++static gboolean
++on_web_process_terminated_hold(WebKitWebView *view, WebKitWebProcessTerminationReason reason, gpointer data)
++{
++    hold_drop_image();
++    hold_data.frame_pending = false;
++    hold_data.since = g_get_monotonic_time();
++    hold_data.painted = 0;
++    hold_data.ready = hold_ready_time();
++    if (!hold_data.timer)
++        hold_data.timer = g_timeout_add(HOLD_TICK_MS, on_hold_tick, NULL);
++    return FALSE; /* Cog's own handler restarts it. */
++}
++
++static void
+ on_export_wl_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
+ {
+     const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
+@@ -1688,6 +1766,22 @@
+         return;
+     }
+ 
++    if (hold_data.timer) {
++        hold_drop_image();
++        hold_data.image = image;
++        hold_data.frame_pending = true;
++        return;
++    }
++
++    present_image(image);
++}
++
++static void
++present_image(struct wpe_fdo_egl_exported_image *image)
++{
++    const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
++    const uint32_t surface_pixel_height = wl_data.current_output->scale * win_data.height;
++
+     wpe_view_data.image = image;
+ 
+     if (wpe_view_data.should_update_opaque_region) {
+@@ -2544,6 +2638,8 @@
+ static void
+ release_last_frame(void)
+ {
++    g_clear_handle_id(&hold_data.timer, g_source_remove);
++    hold_drop_image();
+     g_clear_pointer(&wpe_view_data.frame_callback, wl_callback_destroy);
+     g_clear_pointer(&wpe_view_data.buffer, wl_buffer_destroy);
+     struct wpe_fdo_egl_exported_image *image = g_steal_pointer(&wpe_view_data.image);
+@@ -2627,6 +2723,7 @@
+ cog_wl_platform_init_web_view(CogPlatform *platform, WebKitWebView *view)
+ {
+     g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
++    g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_web_process_terminated_hold), NULL);
+     COG_WL_PLATFORM(platform)->web_view = view;
+ }
+ 

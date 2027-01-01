@@ -135,3 +135,15 @@ game/media inventories. Record frame intervals, >50ms stalls per second, worst
 frames, media errors and thermal conditions; report negative results too. Restore
 the normal launcher and verify signed files and temporary-server cleanup afterward.
 Chromium/desktop/VM results must not be presented as RG353V performance evidence.
+
+## A fresh web process, out of sight (RG34XXSP)
+
+Cubby replaces WebKit's web process once it has grown past `WEB_LIMIT` (`rocknix/server.py`).
+Doing that as a game was left froze the game's last picture, then showed plain white, for
+3.1 and 5.8 s (two restarts measured on a 1 GB unit running 0.82.0). Now the shelf comes up
+first. `rocknix/bridge.js` asks for the fresh start once the plain library shelf has had no
+press for 2 s, and the bundled Cog module keeps the shelf's picture up until the new page
+posts `/api/ui-ready`, plus half a second for its artwork (10 s at most). Measured on the same unit: shelf back in
+0.5-1.3 s and no white picture in any sample, at the real limit and with it lowered so every
+exit restarted. Until the fresh page has painted, about 1.7 s, the unit takes no presses. The RG353V's GTK4 Cog cannot
+hold a picture, so it keeps the old behaviour.

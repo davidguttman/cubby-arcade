@@ -86,6 +86,35 @@
     {icon: 'headphones', label: 'Bluetooth headphones', caption: 'Headphones', href: '/adult/headphones', afterFeeds: true},
     {icon: 'diagnostics', label: 'Diagnostics', href: '/adult/diagnostics', advanced: true}
   ]};
+  // The browser under this page has grown and wants a fresh start (rocknix/server.py). The screen keeps this picture
+  // while that happens but takes no presses, so wait until the plain shelf has been left alone for a moment.
+  function refreshWhenQuiet(quiet) {
+    const doc = win.document, STEP = 50;
+    let still = 0;
+    const touched = () => { if (still > 0) still = 0; };
+    const pressed = () => [...(win.navigator.getGamepads?.() || [])].some(pad => pad?.connected
+      && (pad.buttons.some(b => b.pressed) || pad.axes.some(a => Math.abs(a) > .5)));
+    // The library's shelf with nothing over it: what the fresh page opens on by itself.
+    const shelfCard = () => {
+      if (doc.querySelector('dialog[open],.launch-splash,.player-picker:not([hidden]),.options-panel:not([hidden])')) return null;
+      if (doc.querySelector('.view-nav [aria-current="page"]')?.getAttribute('aria-label') !== 'library') return null;
+      return doc.querySelector('.game-card.is-selected');
+    };
+    // A tap can fall between two looks at the pad; the focus it moves does not.
+    for (const name of ['keydown', 'pointerdown', 'focusin']) win.addEventListener(name, touched, true);
+    const watch = win.setInterval(async () => {
+      const card = shelfCard();
+      if (!card || pressed()) { touched(); return; }
+      if ((still += STEP) < Math.max(quiet, 500)) return;
+      still = -Infinity; // one question at a time
+      try {
+        win.sessionStorage.setItem('cubby:game-return', card.dataset.gameId);
+        await request('/api/web-refresh', {});
+        win.clearInterval(watch);
+      } catch { still = 0; } // something is being checked or installed: ask again after another quiet moment
+    }, STEP);
+  }
+  if (Number.isFinite(boot?.webRefresh)) refreshWhenQuiet(boot.webRefresh);
   // Players, saves, Phones, controller, feeds and power are the shared hub's own tiles.
   // Hold L+R+Start for the gear tab lives in the shared hub (runtime/core/hub.js).
 })(window);

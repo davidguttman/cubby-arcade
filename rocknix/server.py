@@ -65,14 +65,21 @@ def feed_entries(entries):
 # Every game launched leaves the web process a few MB bigger (measured on the RG34XXSP: ~5 MB a launch, 229 -> 364 MB
 # over 27 launches), and WebKit cannot hand a fragmented heap back. On a 1 GB unit with no swap a long session ends
 # in freezes. Cog runs with --webprocess-failure=restart: if the web process goes away, Cog starts a fresh one and
-# loads the page again. So when a child leaves a game for the hub and the process has grown past LIMIT, the server
-# ends it a moment after the hub page is sent; the hub comes back in about a second with the memory returned (296 ->
-# 213 MB, 138 MB more available, on the RG34XXSP).
+# loads the page again. So once a child has left a game for the hub and the process has grown past LIMIT, the server
+# ends it; the hub comes back with the memory returned (296 -> 213 MB, 138 MB more available, on the RG34XXSP).
+#
+# Starting a web process takes seconds and its first picture is plain white. On the RG34XXSP nobody sees that: the hub
+# is told a fresh start is due, asks for it (/api/web-refresh) once the shelf is up and no button has been pressed for
+# QUIET_MS, and Cog keeps the shelf's picture up until the new page has painted (rocknix/patches/cog-0.18.4-wl-hold.patch).
+# A child who starts another game first just plays it, and the next return asks again. Past URGENT there is no waiting
+# for quiet. The RG353V's Cog can't keep a picture up, so there the process still ends as the game is left.
 #
 # A web process that dies on its own (a game crashed it) used to end the session and come back on the hub. With
 # restart, Cog would load the crashed game again; check_game() sends that reload to the hub instead.
 
 WEB_LIMIT = 280 * 1024 * 1024
+WEB_URGENT = 360 * 1024 * 1024
+WEB_QUIET_MS = 2000
 WEB_NAME = 'WPEWebProcess'
 
 
@@ -104,14 +111,30 @@ class FreshWebProcess:
         self.seen = None      # the web process pid last seen serving a page
         self.ended = set()    # pids this ended on purpose
         self.pending = False  # one reset at a time
+        self.due = None       # the grown pid the hub may ask to have ended
         self.lock = threading.Lock()
 
     def _current(self):
         found = web_process(self.proc)
         return found[0] if found else None
 
+    def offer(self):
+        """The hub is being served right after a game. How long it must be quiet before asking for refresh(), or None."""
+        found = web_process(self.proc)
+        with self.lock:
+            self.seen = found[0] if found else self.seen
+            grown = found and not self.pending and found[1] > self.limit
+            self.due = found[0] if grown else None
+            return (0 if found[1] > WEB_URGENT else WEB_QUIET_MS) if grown else None
+
+    def refresh(self):
+        """The hub asks, with its picture up and nobody pressing: end the process it was offered for, once."""
+        with self.lock:
+            due, self.due = self.due, None
+        return due is not None and due == self._current() and self.left_game()
+
     def left_game(self):
-        """The hub is being served right after a game: end a grown web process once the page is on its way."""
+        """End a grown web process once the answer to its page is on its way."""
         found = web_process(self.proc)
         with self.lock:
             self.seen = found[0] if found else self.seen
@@ -784,7 +807,11 @@ class Handler(assets.Handler):
                 boot_payload['library'] = self.state.library()
                 bootstrap = json.dumps(boot_payload, separators=(',', ':')).replace('<', '\\u003c')
             if left:
-                if self.state.fresh.left_game():
+                if self.state.device_profile == 'rg34xxsp':
+                    quiet = self.state.fresh.offer()
+                    if quiet is not None:
+                        bootstrap = bootstrap[:-1] + ',"webRefresh":' + str(quiet) + '}'
+                elif self.state.fresh.left_game():
                     self.state.diagnostics.record('web-refresh')
             content = self.state.hub_html(self.state.token, bootstrap)
             self.range_length = None
@@ -1045,6 +1072,24 @@ class Handler(assets.Handler):
             return
         if self.path == '/api/power':
             self.request_power()
+            return
+        if self.path == '/api/web-refresh':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 16 or json.loads(self.rfile.read(size)) != {}:
+                    raise ValueError('Invalid request')
+            except (ValueError, TypeError):
+                self.json_response({'error': 'invalid request'}, 400)
+                return
+            with self.state.lock:
+                installing = any(item.get('phase') in {'checking', 'downloading'} for item in self.state.status.values())
+                if installing or self.state.active_game or self.state.busy or self.state.network_busy:
+                    self.json_response({'error': 'busy'}, 409)
+                    return
+                started = self.state.fresh.refresh()
+                if started:
+                    self.state.diagnostics.record('web-refresh')
+            self.json_response({'accepted': started})
             return
         if self.path == '/api/factory-reset':
             # From the hub's save page, behind the adult question and two confirmations there.

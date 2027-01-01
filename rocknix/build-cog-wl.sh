@@ -2,18 +2,21 @@
 # Builds the native Wayland Cog module that app releases carry at
 # runtime/native/rg353v/cog-wl/libcogplatform-wl.so for the RG34XXSP.
 # Fixes buffer/exportable teardown order so closing Cog never touches a
-# destroyed FDO backend, and links directly against the pinned runtime's
+# destroyed FDO backend, keeps the last picture up while a web process is
+# replaced (until the new page has painted), and links directly against the pinned runtime's
 # /usr/lib/aarch64-linux-gnu libraries without pulling in GTK4.
 set -euo pipefail
 
 COG_SHA=fc426f71c7438e708896c989e268625846abf72eed2dfd053448555db7f8f77b
 PATCH_SHA=1071272cdcc4ece9b25a11967b5c7820f773fdacb899af97a35ad16d9e950539
-MODULE_SHA=4e2dfbd62e67889732ac7e4cc7447d922124bb1d5023446c41160e8dcee344f9
+HOLD_PATCH_SHA=75b06104697ab6bcb1770fcc6303ab34ca2a775a167d1a642850304731e45ad9
+MODULE_SHA=b8ddeb70b06c09c4f0274a7c8fd50885198e048c8447ef5901173b3344701c22
 MESON_VERSION=1.7.2
 NINJA_VERSION=1.13.2
 
 project=$(cd "$(dirname "$0")/.." && pwd)
 patch_file=$project/rocknix/patches/cog-0.18.4-wl-teardown.patch
+hold_patch=$project/rocknix/patches/cog-0.18.4-wl-hold.patch
 bundled=$project/runtime/native/rg353v/cog-wl/libcogplatform-wl.so
 orig_args=("$@")
 
@@ -43,6 +46,7 @@ done
 
 printf '%s  %s\n' "$COG_SHA" "$source_tar" | sha256sum -c --status
 printf '%s  %s\n' "$PATCH_SHA" "$patch_file" | sha256sum -c --status
+printf '%s  %s\n' "$HOLD_PATCH_SHA" "$hold_patch" | sha256sum -c --status
 
 audit_elf() {
   local elf=$1
@@ -73,6 +77,7 @@ if [[ -n $sysroot ]]; then
   mkdir "$work/src"
   tar -xzf "$source_tar" -C "$work/src" --strip-components=1
   patch -d "$work/src" -p1 < "$patch_file" >/dev/null
+  patch -d "$work/src" -p1 < "$hold_patch" >/dev/null
   cat > "$work/cross.ini" <<EOF
 [binaries]
 c_ld = 'lld'
@@ -109,8 +114,8 @@ EOF
     "$work/stage/usr/lib/aarch64-linux-gnu/cog/modules/libcogplatform-wl.so"
 else
   docker run --rm --platform linux/arm64 \
-    -v "$source_tar:/in/cog.tar.gz:ro" -v "$patch_file:/in/wl.patch:ro" \
-    -v "$work:/out" debian:trixie bash -euxc '
+    -v "$source_tar:/in/cog.tar.gz:ro" -v "$patch_file:/in/wl.patch:ro" -v "$hold_patch:/in/hold.patch:ro" \
+    -v "$work:/out" debian:trixie-20261020 bash -euxc '
       printf "%s\n" \
         "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261027T000000Z/ trixie main" \
         "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20261027T000000Z/ trixie-security main" \
@@ -123,6 +128,7 @@ else
         libwayland-dev libwayland-bin wayland-protocols libepoxy-dev libcairo2-dev libegl-dev libdrm-dev
       mkdir /src; tar -xzf /in/cog.tar.gz -C /src --strip-components=1; cd /src
       patch -p1 < /in/wl.patch
+      patch -p1 < /in/hold.patch
       CC=clang CXX=clang++ CFLAGS="-mcpu=cortex-a53 -fno-asynchronous-unwind-tables -ffile-prefix-map=/src=/build/cog -ffile-prefix-map=/build=/build/out" \
         LDFLAGS="-fuse-ld=lld" meson setup /build /src -Doptimization=2 -Ddebug=false -Db_ndebug=false \
         --prefix=/usr --libdir=lib/aarch64-linux-gnu -Dplatforms=wayland -Dwpe_api=2.0 \

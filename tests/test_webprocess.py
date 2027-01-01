@@ -40,4 +40,19 @@ class WebProcessTests(unittest.TestCase):
         self.timers[0](); self.assertEqual(self.killed, [])
         self.assertEqual(len(self.timers), 1)
 
+    def test_the_hub_is_offered_a_fresh_start_and_nothing_ends_until_it_asks(self):
+        self.web(11, 250); self.assertIsNone(self.fresh.offer()); self.assertFalse(self.fresh.refresh(), 'a small one is left alone')
+        self.web(11, 300); self.assertEqual(self.fresh.offer(), webprocess.WEB_QUIET_MS); self.assertEqual(self.timers, [])
+        self.assertTrue(self.fresh.refresh()); self.timers[0](); self.assertEqual(self.killed, [(11, signal.SIGKILL)])
+        self.gone(11); self.web(12, 200)
+        self.assertFalse(self.fresh.refresh(), 'one offer, one fresh start')
+        self.assertTrue(self.fresh.check_game(), 'and it is not taken for a crash')
+
+    def test_a_very_big_one_does_not_wait_for_quiet(self):
+        self.web(11, 400); self.assertEqual(self.fresh.offer(), 0)
+
+    def test_an_offer_never_reaches_a_later_web_process(self):
+        self.web(11, 300); self.fresh.offer(); self.gone(11); self.web(12, 300)
+        self.assertFalse(self.fresh.refresh()); self.assertEqual(self.timers, [])
+
 if __name__ == '__main__': unittest.main()
