@@ -262,8 +262,8 @@ function mount(host){
  }
  quitDialog.addEventListener('cancel',e=>{e.preventDefault();closeQuit();});
  const uninstallDialog=element(host,'dialog','uninstall-confirm');uninstallDialog.setAttribute('aria-label','Uninstall game? Saves are kept');
- // Every game picture says where it stands in data-art, and hub.css draws the rest: "loading" is a waiting Cubby house,
- // "failed" a sleeping one, "shown" fades a cover in that was waited for, "ready" is one that was there at once.
+ // Every game picture says where it stands in data-art, and hub.css draws the rest: "loading" is a turning ring,
+ // "failed" a faint Cubby, "shown" fades a cover in that was waited for, "ready" is one that was there at once.
  // Its box is the same in all four, so nothing moves when a cover lands.
  // A shelf card carries its picture's state too (data-cover), so hub.css can keep a card off the shelf until its cover
  // is here: covers arrive one by one into their own places, and no empty square is ever drawn for one still on its way.

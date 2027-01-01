@@ -81,12 +81,8 @@ def _markdown(text):
     return '\n'.join(blocks)
 
 
-# Same smiling cubby-house mark as the launcher.
-LOGO = ('<svg class="logo" viewBox="0 0 48 48" aria-hidden="true">'
-        '<path class="logo-roof" d="M24 3.5 44 18.5V39a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V18.5Z"/>'
-        '<rect class="logo-door" x="11" y="20" width="26" height="18" rx="6"/>'
-        '<g class="logo-face"><circle cx="19" cy="27.5" r="2.4"/><circle cx="29" cy="27.5" r="2.4"/>'
-        '<path d="M19.5 32.5q4.5 3.4 9 0"/></g></svg>')
+# The logo: Cubby, the winking console, beside the lettering. Shown at its own 177x65 so its pixels stay square.
+LOGO = '<img class="logo" src="/site/logo.png" alt="Cubby Arcade" width="177" height="65">'
 
 
 def build(output):
@@ -108,8 +104,8 @@ def build(output):
                 f'<link rel="canonical" href="https://play.cubbyarcade.com/docs/{slug}.html">'
                 '<link rel="stylesheet" href="/site/style.css">'
                 '<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/site/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/site/apple-touch-icon.png">'
-                '<meta name="theme-color" content="#2a1f3d"></head><body>'
-                '<header><a class="brand" href="/">' + LOGO + '<span>Cubby Arcade</span></a>'
+                '<meta name="theme-color" content="#300c55"></head><body>'
+                '<header><a class="brand" href="/">' + LOGO + '</a>'
                 '<nav aria-label="Documentation">'
                 + ''.join('<a href="/docs/' + key + '.html"' + (' aria-current="page"' if key == slug else '') + '>' + label + '</a>'
                           for key, label in (('game-authoring', 'Game-author guide'), ('game-release-manifest', 'Manifest spec')))

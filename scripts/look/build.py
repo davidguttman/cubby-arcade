@@ -11,7 +11,7 @@ source.json holds the icons as smooth shapes; this puts them on a pixel grid. sk
 everything, painted by image generation as a calm version of the boot screen. logo/ holds Cubby and the logo, and faces/
 the players' pictures: characters from the games, drawn at one scale. The result is committed, so nothing here runs at
 build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js,
-parents.js and the three stylesheets, and the phone page's icons. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
+parents.js and the stylesheets, and the icons of the phone page and the web demo. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
 """
 import argparse, base64, io, json, re, sys
 from pathlib import Path
@@ -85,10 +85,11 @@ def tile(name, colour):
 
 def phone_icons(cubby):
     """The phone page's pictures: Cubby, the logo, and the app icons, which are Cubby on the lake's evening sky at a whole-number size."""
-    icons = ROOT / 'parents/icons'
+    icons, site = ROOT / 'parents/icons', ROOT / 'website'
     (icons / 'cubby.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 65" shape-rendering="crispEdges">{cubby}</svg>\n')
     (icons / 'favicon.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 0 65 65" shape-rendering="crispEdges">{cubby}</svg>\n')
-    (icons / 'logo.png').write_bytes((HERE / 'logo/logo-wide.png').read_bytes())
+    for place in (icons, site): (place / 'logo.png').write_bytes((HERE / 'logo/logo-wide.png').read_bytes())
+    (site / 'favicon.svg').write_bytes((icons / 'favicon.svg').read_bytes())
     art = Image.open(HERE / 'logo/cubby.png').convert('RGBA'); sky = Image.open(HERE / 'sky.png').convert('RGB')
     for name, size, scale in (('icon-192', 192, 2), ('icon-512', 512, 6), ('maskable-512', 512, 4), ('apple-touch-icon', 180, 2)):
         # The sky's own pixels stay the size of Cubby's, so the icon is one picture.
@@ -98,6 +99,8 @@ def phone_icons(cubby):
         out.alpha_composite(art, ((cells - art.width) // 2, (cells - art.height) // 2))
         out = out.resize((cells * scale, cells * scale), Image.Resampling.NEAREST); cut = (cells * scale - size) // 2
         out.crop((cut, cut, cut + size, cut + size)).convert('RGB').quantize(64, dither=Image.Dither.NONE).save(icons / f'{name}.png', optimize=True)
+        (site / f'{name.replace("maskable", "icon-maskable")}.png').write_bytes((icons / f'{name}.png').read_bytes())
+    Image.open(icons / 'icon-192.png').convert('RGB').save(site / 'favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 
 
 def frame(face, light, lip, edge='#1a0d2e', u=3):
@@ -138,6 +141,11 @@ def main(executable):
     tabs = ',\n    '.join(f'{tab}: {q(layers([[c if c != "." else "" for c in row] for row in {**source["art"], **source["phone"]["art"]}[name]], source["palette"]))}' for tab, name in TABS.items())
     between('parents/parents.js', 'icons', f'  const LINES = {{\n    {phone}}};\n  const PICTURES = {{\n    {tabs}}};')
     phone_icons(cubby)
+    lost = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 128" shape-rendering="crispEdges"><path fill="#1a0d2e" d="M0 0h192v128H0z"/><g opacity=".4" transform="translate(68 31)">{cubby}</g></svg>'
+    lost = lost.replace('"', "'").replace('#', '%23').replace('<', '%3C').replace('>', '%3E')
+    lost = f'url("data:image/svg+xml,{lost}")'
+    between('runtime/core/hub.css', 'lost', f'.hub img[data-art=failed]{{content:{lost};background:#1a0d2e {lost} center/cover no-repeat;image-rendering:auto}}')
+    between('website/play.html', 'sky', f'html{{--sky:{data("../sky.png", "image/png")}}}')
     keys = {'key': ('#e8e0f7', '#fff', '#b2a2d6'), 'on': ('#f9f871', '#fffde0', '#d8b93c'), 'go': ('#ff6ec7', '#ffc0e6', '#d0308f'),
             'yes': ('#5ffbf1', '#d9fffc', '#2bb5b0'), 'no': ('#ff8f7f', '#ffc9c0', '#c4483a'), 'down': ('#b2a2d6', '#8672b4', ''),
             'panel': ('#e8e0f7', '#fff', ''), 'field': ('#fff', '', ''), 'dark': ('#2d1b4e', '', '')}
@@ -149,7 +157,7 @@ def main(executable):
              f'@font-face{{font-family:"Cubby Mono";src:{data("mono-Bold.woff2", "font/woff2")} format("woff2");font-weight:651 900}}\n'
              ':root{--void:#1a0d2e;--ink:#261642;--soft:#5b4a80;--face:#e8e0f7;--pink:#ff6ec7;--cyan:#5ffbf1;--yellow:#f9f871;--rose:#a3126f;--mono:"Cubby Mono",ui-monospace,Menlo,monospace;\n'
              + ''.join(f'--{n}:{frame(*c)};\n' for n, c in keys.items()) + f'--rim:{rim};\n--sky:{data("../sky.png", "image/png")}}}')
-    for path in ('runtime/core/hub.css', 'rocknix/adult/network.css', 'parents/parents.css'): between(path, 'kit', sheet)
+    for path in ('runtime/core/hub.css', 'rocknix/adult/network.css', 'parents/parents.css', 'website/style.css'): between(path, 'kit', sheet)
 
 
 if __name__ == '__main__':
