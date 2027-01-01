@@ -59,10 +59,10 @@ button.self{display:flex;justify-content:center;align-items:center;gap:10px;marg
 
 /* The list of Cubbies */
 button.cubby-row,button.games-card{border-image-source:var(--key)}
-button.cubby-row{display:flex;align-items:center;gap:16px;width:100%;min-height:96px;padding:14px 14px 18px;margin:0 0 12px;text-align:left}
+button.cubby-row{display:flex;align-items:center;gap:16px;width:100%;min-height:84px;padding:14px 14px 18px 18px;margin:0 0 12px;text-align:left}
 .cubby-mark{flex:none;display:block}.cubby-mark img{display:block;width:56px;height:65px}
 .cubby-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}.cubby-name{font-weight:700;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cubby-line{display:flex;align-items:center;gap:14px;min-width:0}.cubby-faces{display:flex;gap:4px;min-width:0;overflow:hidden}
+.cubby-line{display:flex;align-items:center;gap:14px;min-width:0}.cubby-faces{display:flex;flex:none;align-items:center;gap:5px}.cubby-faces .face{width:42px;height:42px}.more-faces{min-width:30px;text-align:center;font-size:15px;color:var(--soft)}
 .chevron{flex:none;color:var(--soft)}.chevron .px{width:20px;height:20px}
 /* A row that opens in place */
 summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-weight:700;cursor:pointer;list-style:none}
@@ -198,4 +198,4 @@ button.feed-switch{flex:none;width:62px;min-height:36px;height:36px;padding:0;bo
 .feeds-panel input:first-of-type{margin-top:0}
 .card .needs-update{margin-top:0!important}
 .card p+h2{margin-top:16px}
-@media (max-width:359px){.card{padding-left:14px;padding-right:14px}button.tab{font-size:12px}.feed-tools{gap:5px}.feed-tools button.quiet{padding-left:9px;padding-right:9px}}
+@media (max-width:359px){.cubby-row .cubby-faces{gap:3px}.cubby-row .face{width:32px;height:32px}button.cubby-row{gap:10px}.card{padding-left:14px;padding-right:14px}button.tab{font-size:12px}.feed-tools{gap:5px}.feed-tools button.quiet{padding-left:9px;padding-right:9px}}

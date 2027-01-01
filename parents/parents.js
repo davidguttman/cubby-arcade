@@ -300,10 +300,14 @@
     // Newest first: the Cubby just added is the one its owner is looking for.
     for (const cubby of [...cubbies].sort((a, b) => (b.since || 0) - (a.since || 0))) {
       const row = add(app, 'button', '', 'cubby-row'); row.type = 'button'; row.setAttribute('aria-label', called(cubby) + ', ' + said(cubby)[0]);
-      const mark = add(row, 'span', '', 'cubby-mark'); mark.innerHTML = CUBBY;
       const text = add(row, 'span', '', 'cubby-text'); add(text, 'span', called(cubby), 'cubby-name');
       const [word, cls] = said(cubby), line = add(text, 'span', '', 'cubby-line'); add(line, 'span', word, 'state' + cls);
-      if (cubby.confirmed && cubby.players.length) { const faces = add(line, 'span', '', 'cubby-faces'); for (const player of cubby.players) face(faces, player.avatar); }
+      // Who plays on it tells one Cubby from another. Three fit beside a name on a small phone.
+      if (cubby.confirmed && cubby.players.length) {
+        const faces = add(row, 'span', '', 'cubby-faces'), shown = cubby.players.length > 3 ? 2 : 3;
+        for (const player of cubby.players.slice(0, shown)) face(faces, player.avatar);
+        if (cubby.players.length > shown) add(faces, 'span', '+' + (cubby.players.length - shown), 'more-faces');
+      }
       chevron(row);
       row.addEventListener('click', () => show(link, cubby.id));
     }
