@@ -563,3 +563,8 @@ body.hub{color:#fff;font-family:var(--mono);font-weight:600;background:#2d1b4e v
 .hub .brand-mark{width:38px;height:44px}
 .player-disc{width:40px;height:40px}.hub .player-button{padding:3px 8px 5px 6px}
 @media (max-height:520px){.player-disc{width:38px;height:38px}}
+/* The character you are on hops, tile, frame and all. Tilting it broke the pixel grid and left its frame behind. */
+.hub .picker-face:focus .face-disc svg{animation:none}
+.hub .picker-face:focus{animation:hop 1.8s steps(1) infinite}
+@keyframes hop{0%,100%{translate:0 0}70%{translate:0 -4px}75%{translate:0 -8px}85%{translate:0 -4px}90%{translate:0 0}}
+@media (prefers-reduced-motion:reduce){.hub .picker-face:focus{animation:none}}

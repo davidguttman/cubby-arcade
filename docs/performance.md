@@ -116,6 +116,17 @@ RG353V, not physical button-to-pixel instrumentation:
   durable `localStorage` were verified unchanged afterwards; the only file touched
   during trials was SQLite's `-shm` index.
 
+- `david-brand` (pixel look, `69f5e31`+phone page, vs exact `5251eba`, 0.81.0), on a physical **RG34XX-SP**, not an
+  RG353V: 8 counterbalanced runs (`ABBABAAB`), both run from a scratch folder in a private mount namespace with a
+  copy-on-write state, 6-game Library and 18-game Store, starting at 46.4–47.9°C. Presses were written to the unit's own gamepad
+  device, 60 per view at 190ms. Medians (A → B): Library 39.8 → 60.0 fps, >50ms stalls 6.38/s → 0.17/s, frame interval
+  p95 58ms → 28ms, worst frame 147ms → 98ms; Store 26.9 → 47.0 fps, stalls 6.17/s → 1.92/s, p95 135ms → 46ms, worst 238ms → 218ms.
+  No overlap between variants in fps or stalls, and no video errors. Presses that moved the selection: Library 60 of 60 for
+  both; Store 49 → 60. Startup to `cubby-ui-ready` did not change (4.24s → 4.28s; one B run took 8.9s, unexplained).
+  The boot screen's 120 stars first cost 5.3s of CPU in 12s against 1.4s before. Drawing at 20 a second rather than at
+  the compositor's pace, and working out each colour once, brought that to 3.4s, most of it in the first seconds; its effect on a
+  real cold boot was not measured. An RG353V has not been measured.
+
 Functional guards do **not** prove frame rate, latency, decoder support or thermal
 behavior. For changes to selection work, media lifecycle/sizing, shelf effects or
 layout, repeat an alternating RG353V A/B using exact source hashes and identical

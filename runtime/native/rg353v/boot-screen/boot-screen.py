@@ -43,7 +43,7 @@ FILL = (0x45, 0xbb, 0xff)  # BGR of the hub's yellow, matching the pixel byte or
 ARGB8888 = 0
 OVERLAY_LAYER = 3
 DEFAULT_SECONDS = 28.0  # Measured kernel start to hub paint on an RG353V.
-FRAME_SECONDS = 0.1
+FRAME_SECONDS = 0.05
 BAR_BOX = (BAR_X, BAR_Y, BAR_W, BAR_H)
 
 # The art lives on /flash, outside updates, so a device can hold art other than this.
@@ -149,6 +149,7 @@ TWINKLE_FLARE = 1.45  # And at the top, where it flares brighter than the art.
 TWINKLE_LEVELS = 16
 TWINKLE_REST = 10  # The level that is the art itself: (1 - DIM) / (FLARE - DIM) * (LEVELS - 1).
 TWINKLE_SHARE = 0.5  # How much of its cycle a star spends twinkling. It rests for the rest.
+TWINKLE_SKY = 3  # Light this close to the sky would change by one step at most, so it is left alone.
 TWINKLE_SOFT = 16  # Light this close to the sky fades less, so a star's box never shows.
 
 
@@ -236,6 +237,9 @@ class Star:
         self.rows = [art[offset:offset + width * 4] for offset in self.offsets]
         edge = self.rows[0] + self.rows[-1] + b''.join(row[:4] + row[-4:] for row in self.rows)
         self.sky = [sorted(edge[channel::4])[len(edge) // 8] for channel in range(3)]
+        self.cells = [[row[start:start + 4] for start in range(0, len(row), 4)] for row in self.rows]
+        self.colours = {pixel for row in self.cells for pixel in row}
+        self.lit = max(1, max(pixel[channel] - self.sky[channel] for pixel in self.colours for channel in range(3)))
         self.levels = {}
 
     def at(self, level):
@@ -251,26 +255,25 @@ class Star:
         outline and any colour below the sky stay as drawn.
         """
         brightness = TWINKLE_DIM + (TWINKLE_FLARE - TWINKLE_DIM) * level / (TWINKLE_LEVELS - 1)
-        sky = self.sky
-        lit = max(1, max(max(row[index] - sky[index % 4] for index in range(len(row)) if index % 4 != 3)
-                         for row in self.rows))
-        rows = []
-        for row in self.rows:
-            pixels = bytearray(row)
-            for offset in range(0, len(row), 4):
-                change = [row[offset + channel] - sky[channel] for channel in range(3)]
-                strength = max(change) if brightness > 1 else max(map(abs, change))
-                if strength <= 0:
-                    continue
+        sky, lit = self.sky, self.lit
+        # The art has few colours, so each is worked out once: this runs while the browser is starting.
+        made, keeps = {}, {}
+        for pixel in self.colours:
+            change = [pixel[channel] - sky[channel] for channel in range(3)]
+            strength = max(change) if brightness > 1 else max(map(abs, change))
+            if strength <= TWINKLE_SKY:
+                continue
+            keep = keeps.get(strength)
+            if keep is None:
                 keep = brightness ** (1 + 2 * (1 - min(strength, lit) / lit))
-                keep = 1 - min(1, strength / TWINKLE_SOFT) * (1 - keep)
-                for channel in range(3):
-                    if brightness > 1 and change[channel] <= 0:
-                        continue
-                    value = round(sky[channel] + change[channel] * keep)
-                    pixels[offset + channel] = min(255, max(0, value))
-            rows.append(bytes(pixels))
-        return rows
+                keep = keeps[strength] = 1 - min(1, strength / TWINKLE_SOFT) * (1 - keep)
+            new = bytearray(pixel)
+            for channel in range(3):
+                if brightness > 1 and change[channel] <= 0:
+                    continue
+                new[channel] = min(255, max(0, round(sky[channel] + change[channel] * keep)))
+            made[pixel] = bytes(new)
+        return [b''.join([made.get(pixel, pixel) for pixel in row]) for row in self.cells]
 
 
 class Twinkle:
@@ -628,10 +631,10 @@ def run(args, now=None, sleep=time.sleep):
                     fb.draw(rows)
                 if overlay is not None and overlay.mapped:
                     overlay.draw(rows, boxes)
-            if overlay is not None:
+            if overlay is not None and not overlay.mapped:
                 select.select([overlay.sock], [], [], FRAME_SECONDS)
             else:
-                sleep(FRAME_SECONDS)
+                sleep(FRAME_SECONDS)  # Not select: the compositor answers every frame, and would set the pace.
         if finished:
             rows = bar.at(BAR_W)
             if overlay is not None and overlay.mapped:
