@@ -220,6 +220,14 @@ class RouteTests(unittest.TestCase):
         except ValueError:
             return response.status, data
 
+    def test_link_only_gets_a_valid_cubby_serial_for_sticker_requests(self):
+        record = self.state.data / "device-identity.json"
+        record.parent.mkdir(exist_ok=True, parents=True)
+        record.write_text(json.dumps({"serial": "invalid"}))
+        self.assertEqual(self.request("GET", "/api/link")[1], {"available": True})
+        record.write_text(json.dumps({"serial": "CB-012345ABCDEF", "hostname": "private"}))
+        self.assertEqual(self.request("GET", "/api/link")[1], {"available": True, "serial": "CB-012345ABCDEF"})
+
     def test_the_page_can_reach_the_pipe_and_other_origins_cannot(self):
         self.assertEqual(self.request('GET', '/api/link'), (200, {'available': True}))
         rooms = {'me': ME, 'rooms': [ROOM], 'relay': RELAY}

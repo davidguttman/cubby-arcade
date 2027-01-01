@@ -162,6 +162,9 @@
   // After Wi-Fi. A phone that scanned the first code pairs by itself now that the Cubby is online: wait a
   // little for it. One that never did is shown the code again. Returns whether this screen is still in use.
   async function finishWithPhone() {
+    // The sticker may have already linked a phone as Wi-Fi came up.
+    const current = await window.CubbyLink?.ready?.catch(() => null);
+    if (current && current.pairings().some(each => each.confirmed)) return false;
     const made = await setupCode(); if (!made) return false;
     const link = made.link;
     for (let attempt = 0; attempt < 8; attempt++) {

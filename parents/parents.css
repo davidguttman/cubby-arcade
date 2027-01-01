@@ -71,6 +71,10 @@ summary::after{content:"+";font-size:24px;line-height:1;color:var(--soft)}detail
 details.card{padding:4px 18px 8px}details.card[open]{padding-bottom:12px}
 .fold ul{margin:4px 0 8px;padding-left:20px}.fold.plain{margin-top:8px}.fold.plain>summary{color:var(--soft);font-size:15px}
 .paste-pairing{margin-top:10px;width:100%}
+.cubby-line .state{flex:0 1 auto}
+.pair-number{font-size:36px;font-weight:700;letter-spacing:.15em;text-align:center;margin:14px 0}
+.pair-actions{display:flex;gap:10px}.pair-actions button{flex:1}.pair-actions button.quiet{margin:0}
+.phone-name{overflow-wrap:anywhere;min-width:0}
 
 /* One Cubby's page */
 .page-bar{margin:0 0 16px}

@@ -882,6 +882,26 @@ for(const handheld of [true,false])test('phone management explains available act
  action('back','gamepad');assert.ok(host.ownerDocument.activeElement===tile);
  hub.dispose();
 });
+test('sticker requests appear behind the adult gate; decisions are for the selected phone and stale requests close',async()=>{
+ const watchers=new Set(), notify=()=>[...watchers].forEach(fn=>fn()), decisions=[];
+ let requests=[{id:'p1',number:'0931'}];
+ const link={pairings:()=>[{id:'one',owner:true,name:'Parent',confirmed:true}],onChange:fn=>{watchers.add(fn);return()=>watchers.delete(fn);},
+   requests:()=>requests,async decideRequest(id,allow){decisions.push([id,allow]);requests=[];notify();}};
+ const {host,hub,action}=mountedHub(games,[],{},{},{CubbyLink:{ready:Promise.resolve(link)}});
+ await settle();hub.show('options');assert.equal(host.querySelector('.manage-link'),null);passGate(host);
+ const tile=host.querySelector('.manage-link'),dialog=host.querySelector('.phone-link');
+ assert.ok(tile.classList.contains('has-notice'));tile.click();
+ assert.match(dialog.querySelector('.choose-save').textContent,/owner/i);assert.match(dialog.querySelector('.review-phone').textContent,/0931/);
+ dialog.querySelector('.review-phone').click();assert.ok(host.ownerDocument.activeElement===dialog.querySelector('.cancel-reset'));
+ action('back','gamepad');assert.deepEqual(decisions,[]);
+ dialog.querySelector('.review-phone').click();dialog.querySelector('.approve-phone').click();await settle();
+ assert.deepEqual(decisions,[['p1',true]]);assert.ok(!tile.classList.contains('has-notice'));assert.ok(dialog.querySelector('.add-phone'));
+ requests=[{id:'p2',number:'8800'}];notify();dialog.querySelector('.review-phone').click();
+ requests=[{id:'p3',number:'7210'}];notify();assert.equal(dialog.querySelector('.approve-phone'),null);
+ dialog.querySelector('.review-phone').click();dialog.querySelector('.deny-phone').click();await settle();
+ assert.deepEqual(decisions,[['p1',true],['p3',false]]);action('back','gamepad');assert.ok(host.ownerDocument.activeElement===tile);
+ hub.dispose();assert.equal(watchers.size,0);
+});
 for(const [target,labels] of [['.power-menu',['Cancel','Restart','Power off']],['.quit-app',['Cancel','Quit']]]){
  test('late Phones does not lose the return target of '+target,async()=>{
   let connect;

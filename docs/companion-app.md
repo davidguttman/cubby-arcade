@@ -32,6 +32,62 @@ A Cubby still being set up or paired has no tabs. The phone's back button goes f
 then Home, then the list; moving between tabs adds nothing to go back through. Each history entry
 holds the Cubby, tab and game, so a reload opens where it was.
 
+## Pairing by bottom sticker
+
+A Buddy with a persistent Cubby serial also accepts
+`/parents/#buddy=CB-0123456789AB` (12 uppercase hex digits). This is a public
+locator, not a `#pair=` code. The parent app accepts a scan or pasted link,
+with an explicit fallback to the screen QR if the Buddy doesn't answer.
+For a new Buddy press START and join Wi-Fi as usual. The sticker replaces
+the **pairing** QR, not the separate Wi-Fi QR. A phone without a sticker can
+still scan the first screen. A generic label without a serial still opens the
+parent app. On the bench read `serial` with `rocknix.devices --json` after
+first boot, not the USB serial or card CID. Print and match in private cubby-art.
+
+- **First phone:** the first successful private pairing wins, **without**
+  approval, whether from screen or sticker. Anyone who has the sticker link
+  can request that first pairing while the unclaimed Buddy is online. The
+  serial alone does not authenticate either party. No registration service.
+- **More phones:** compare the four digits on the requesting phone with the
+  ones in the owner's open parent app (Home), or on the Buddy under the
+  adult gear tab → Parent app. Approve or deny there. The owner app does not
+  have to be running to approve on the Buddy. Numbers distinguish live
+  requests; they are not passwords. Deliberately showing a fresh QR using
+  Add a phone in adult settings still authorizes the old way of pairing.
+- **Removal:** the owner can remove other phones in Settings. An adult on
+  the Buddy can remove any phone. The next remaining confirmed pairing
+  becomes owner; removing the last one opens first-pairing again. Forget on
+  the phone is local only. Factory reset clears the list but not the serial.
+  Reflashing can change the serial; recheck the label after a reflash.
+
+The existing v1 pairing list stays readable after a rollback. Its first
+remaining confirmed entry is the initial owner on upgrade (insertion order,
+not wall-clock time); other pairings, keys and queued changes are retained.
+The Buddy records its choice and gives each phone an opaque reference.
+Only the owner gets the list of phones and requests, on its encrypted line.
+Decisions are checked against that line and a live request on the Buddy.
+Game channels and the embedded companion bridge don't carry these controls.
+
+In `runtime/core/link.js` the separate BounceByte channel for the serial
+carries ephemeral P-256 public keys and sealed messages. Web Crypto ECDH
+and HKDF bind a temporary key to both keys and the channel. A live reply
+is required before the Buddy can grant a fresh, random v1 pairing code.
+Reservations are not owners: the phone has to introduce itself on that
+private line. Unanswered grants expire in a minute. If the phone has heard
+from the private line, it retains the key so it can reconnect even if the
+final confirmation is lost. An open phone retries discovery for ten
+minutes. Approval requests expire after 45 seconds without a renewal;
+changing Buddy pages can give a fresh number and invalidates old decisions.
+A full handheld keeps its paired connections rather than displacing a phone
+for discovery. The relay does not queue notifications.
+
+Deploy the parent app first, then the signed handheld release, then print
+labels. Old software keeps using screen QRs. No update changes an existing
+pairing key. Before distributing labels check first setup on a physical
+Buddy, compare approval numbers, remove a phone, and retest the same sticker
+after a clean handoff. See `tests/link.cjs`, `tests/network_onboarding.cjs`,
+`tests/hub_views.cjs` and `tests/parents_pwa.cjs`.
+
 ## Ownership and discovery
 
 This is only Cubby's generic pairing/device dashboard. Each **game** owns its

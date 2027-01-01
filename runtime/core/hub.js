@@ -428,8 +428,12 @@ function mount(host){
  // sent between them, is decided in link.js; this is only its settings page.
  const phoneHeading='Manage from your phone';
  const linkDialog=element(host,'dialog','save-management phone-link');linkDialog.setAttribute('aria-label',phoneHeading);
- let link=null,linkWatch=null,linkBusy=false;
+ let link=null,linkWatch=null,linkBusy=false,stopPhoneNotice=null;
+ function phoneNotice(){
+  if(settingsPage==='main')options.querySelector('.manage-link')?.classList.toggle('has-notice',!!link?.requests?.().length);
+ }
  win.CubbyLink?.ready?.then(value=>{if(disposed||!value)return;link=value;link.setGamesProvider?.(()=>platform.installedGames());
+  if(link.requests)stopPhoneNotice=link.onChange(phoneNotice);
   // A paired phone sees every player's feeds and may change them: its grown-up paired it
   // from behind the question. Changes wait on the line until this hub is the page showing.
   if(platform.feedSettings&&platform.setPlayerFeeds&&link.settings&&link.setSettingsProvider){link.setSettingsProvider(async()=>({feeds:await platform.feedSettings(),...(platform.setDeviceName?{name:platform.deviceName()}:{}),...(phoneStore()||{}),...(await phoneVersions()),...(updateInfo&&platform.updateNow?{update:updateInfo}:{})}));link.settings.onMessage(message=>phoneSetting(message.body));
@@ -520,16 +524,38 @@ function mount(host){
  }
  function closeLink(){if(linkBusy)return;linkWatch?.();linkWatch=null;linkDialog.close();adult=false;options.querySelector('.manage-link')?.focus();}
  function linkBack(){if(linkBusy)return;if(linkDialog.querySelector('.cancel-reset,.link-code'))renderPhones();else closeLink();}
- function renderPhones(message=''){
+ function renderPhones(message='',focused=''){
   linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneHeading);
   const actionsText=platform.updateNow?'Add games and update this Cubby.':platform.install?'Add games and rename this Cubby.':'Open controls for supported games.';
   saveText(linkDialog,'p',actionsText+' No app to install.');
   const feedback=saveText(linkDialog,'p',message,'save-feedback');feedback.setAttribute('role','status');
   const phones=link.pairings().filter(phone=>phone.confirmed),rows=element(linkDialog,'div','save-rows');
-  for(const phone of phones){const b=saveButton(rows,(phone.name||'Phone')+(phone.connected?' · connected':''),()=>confirmPhoneRemoval(phone),'choose-save');b.setAttribute('aria-label','Remove '+(phone.name||'Phone'));}
+  for(const request of link.requests?.()||[]){
+   const b=saveButton(rows,'Pairing request · '+request.number,()=>reviewPhone(request),'review-phone');b.dataset.phone=request.id;
+  }
+  for(const phone of phones){
+   const name=(phone.name||'Phone')+(phone.owner?' · owner':'');
+   const b=saveButton(rows,name+(phone.connected?' · connected':''),()=>confirmPhoneRemoval(phone),'choose-save');b.setAttribute('aria-label','Remove '+name);b.dataset.phone=phone.id;
+  }
   const actions=element(linkDialog,'div','save-actions');
-  const add=saveButton(actions,'Add a phone',showPairingCode,'add-phone');saveButton(actions,'Back',linkBack,'close-saves');add.focus();
-  const count=phones.length;linkWatch=link.onChange(()=>{if(linkDialog.open&&!linkBusy&&linkDialog.querySelector('.add-phone'))renderPhones(link.pairings().filter(phone=>phone.confirmed).length>count?'Phone paired.':message);});
+  const add=saveButton(actions,'Add a phone',showPairingCode,'add-phone');add.dataset.phone='add';saveButton(actions,'Back',linkBack,'close-saves').dataset.phone='back';
+  (Array.from(linkDialog.querySelectorAll('button')).find(b=>b.dataset.phone===focused)||rows.querySelector('.review-phone')||add).focus();
+  const count=phones.length;linkWatch=link.onChange(()=>{if(linkDialog.open&&!linkBusy&&linkDialog.querySelector('.add-phone'))renderPhones(link.pairings().filter(phone=>phone.confirmed).length>count?'Phone paired.':message,doc.activeElement?.dataset?.phone);});
+ }
+ function reviewPhone(request){
+  linkWatch?.();linkDialog.replaceChildren();saveText(linkDialog,'h1','Pair another phone?');
+  saveText(linkDialog,'p','Approve only if the new phone shows this number.');
+  saveText(linkDialog,'p',request.number,'pair-number');
+  const actions=element(linkDialog,'div','save-actions');
+  const cancel=saveButton(actions,'Cancel',()=>renderPhones('',request.id),'cancel-reset');
+  async function decide(allow){
+   if(linkBusy)return;linkBusy=true;
+   let message=allow?'Pairing approved.':'Pairing denied.';
+   try{await link.decideRequest(request.id,allow);}catch{message='Could not answer that request.';}
+   linkBusy=false;if(!disposed&&linkDialog.open)renderPhones(message);
+  }
+  saveButton(actions,'Deny',()=>decide(false),'deny-phone');saveButton(actions,'Approve',()=>decide(true),'approve-phone');cancel.focus();
+  linkWatch=link.onChange(()=>{if(linkDialog.open&&!linkBusy&&!link.requests().some(item=>item.id===request.id))renderPhones('Request closed.');});
  }
  async function showPairingCode(){
   if(linkBusy)return;linkBusy=true;let address;
@@ -547,7 +573,8 @@ function mount(host){
  }
  function confirmPhoneRemoval(phone){
   linkWatch?.();linkWatch=null;linkDialog.replaceChildren();saveText(linkDialog,'h1',phoneHeading);saveText(linkDialog,'h2',phone.name||'Phone');
-  saveText(linkDialog,'p','Remove this phone? It will stop reaching this Cubby until it is paired again.');
+  const effect=phone.owner?(link.pairings().some(p=>p.confirmed&&p.id!==phone.id)?'The next paired phone becomes the owner.':'The next phone to pair becomes the owner.'):'It will stop reaching this Cubby until it is paired again.';
+  saveText(linkDialog,'p','Remove this phone? '+effect);
   const actions=element(linkDialog,'div','save-actions');
   const cancel=saveButton(actions,'Cancel',()=>renderPhones(),'cancel-reset');
   saveButton(actions,'Remove phone',async()=>{if(linkBusy)return;linkBusy=true;try{await link.removePairing(phone.id);}catch{}linkBusy=false;if(!disposed&&linkDialog.open)renderPhones('Phone removed.');},'confirm-reset');cancel.focus();
@@ -1207,7 +1234,7 @@ function mount(host){
    tile('trash','Game saves',openSaveManagement,'manage-saves');
    tile('back','Back',backToSettings,'back-settings');
   }else{
-   if(link)tile('phone','Parent app',openPhones,'manage-link');
+   if(link){tile('phone','Parent app',openPhones,'manage-link');phoneNotice();}
    tile('options','Advanced',openAdvanced,'advanced-settings');
    if(platform.capabilities.power)tile('quit','Power',openPowerMenu,'power-menu');
    if(platform.capabilities.quit)tile('quit','Quit application',openQuit,'quit-app','Quit');
@@ -1263,7 +1290,7 @@ function mount(host){
  if(a==='confirm'||a==='pause'){if(index<0){const first=shelf.querySelector('.game-card:not(:disabled)')||nodes[0];first.focus();}else if(active.classList.contains('game-card')&&state.view==='library')playCard(active);else if(active.classList.contains('game-card')){preview(entries().find(g=>g.id===active.dataset.gameId));detail.querySelector('.download-game:not(:disabled)')?.focus();}else active.click();return;}
  if(['left','right','up','down'].includes(a)){const origin=active?.getBoundingClientRect(),horizontal=a==='left'||a==='right',positive=a==='right'||a==='down';let next;if(origin&&index>=0){const x=origin.left+origin.width/2,y=origin.top+origin.height/2;const inShelf=active.classList.contains('game-card');const candidates=nodes.filter(n=>n!==active&&(!horizontal||!inShelf||n.classList.contains('game-card'))).map(n=>{const r=n.getBoundingClientRect(),dx=r.left+r.width/2-x,dy=r.top+r.height/2-y,primary=horizontal?dx:dy,secondary=horizontal?dy:dx;return {n,primary,score:Math.abs(primary)+Math.abs(secondary)*2};}).filter(c=>positive?c.primary>4:c.primary < -4).sort((a,b)=>a.score-b.score);next=candidates[0]?.n;}if(state.view==='library'&&active?.classList.contains('game-card')&&a==='up')next=tabs.library;else if(state.view!=='options'&&(state.view==='library'||!state.detail)&&a==='down'&&(active?.classList.contains('view-tab')||active===playerButton))next=selectedCard()||next;else if(!detail.hidden){if(a==='up'&&active?.classList.contains('game-card')&&!next?.classList.contains('game-card'))next=primaryAction()||detail.querySelector('.uninstall-game:not(:disabled)')||next;else if(a==='right'&&active?.classList.contains('detail-close'))next=primaryAction()||next;else if(active?.closest('.detail-actions')){if(a==='down'&&!next?.closest('.detail-actions'))next=shelf.querySelector('.game-card.is-selected')||next;else if(a==='left'&&!next?.closest('.detail-actions'))next=detail.querySelector('.detail-close')||next;}}if(!next&&(active?.classList.contains('game-card')||!horizontal&&active?.classList.contains('view-tab')))return;if(a==='up'&&next?.classList.contains('view-tab')&&!active?.classList.contains('view-tab'))next=tabs[state.view];if(!next){const delta=positive?1:-1;next=nodes[(index+delta+nodes.length)%nodes.length];}next.focus();}
  }});
- function dispose(){if(disposed)return;disposed=true;win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();stopWifi();stopHeadphones();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
+ function dispose(){if(disposed)return;disposed=true;linkWatch?.();stopPhoneNotice?.();win.clearInterval?.(shortcutTimer);shelfObserver?.disconnect();win.clearTimeout(calibrationTimer);win.clearTimeout(rejectTimer);if(controllerDialog.open)calibration?.cancel();stopCatalog();gameUpdates.stop();stopBattery();stopWifi();stopHeadphones();win.clearInterval?.(noticeTimer);win.clearTimeout?.(powerTimer);retirePreview();stopCapture();unsubscribeInstall?.();input.dispose();win.removeEventListener('pagehide',dispose);win.removeEventListener('resize',fitPlayerName);win.removeEventListener('resize',resizeShelf);shelf.removeEventListener?.('scroll',normalizeShelf);win.removeEventListener('hashchange',openSettingsFromHash);win.removeEventListener('blur',pausePreview);win.removeEventListener('focus',resumePreview);}
  function resumePreview(){if(doc.activeElement===doc.body){focusView();win.requestAnimationFrame?.(()=>{if(!disposed&&doc.activeElement===doc.body)focusView();});}if(!detail.hidden&&!uninstallDialog.open)queuePreview();}
  win.addEventListener('pagehide',dispose);
  win.addEventListener('blur',pausePreview);win.addEventListener('focus',resumePreview);

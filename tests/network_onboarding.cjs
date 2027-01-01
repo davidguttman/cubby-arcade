@@ -175,6 +175,7 @@ test('a phone that scanned the first code is linked once the Cubby is online, an
   assert.deepEqual(p.went, ['/']);
   assert.equal(p.elements.get('pair').hidden, true);
   assert.equal(p.kept['cubby:setup-code:v1'], undefined);
+  assert.equal(link.begun.length, 1, 'a phone linked during Wi-Fi needs no new invitation');
 });
 
 test('someone who pressed Next without scanning is shown the page code again after Wi-Fi, and can skip it', async () => {

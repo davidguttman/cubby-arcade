@@ -522,13 +522,17 @@ class State:
             parts.append(device_name(json.loads((self.data / 'device-name.json').read_text())['name']))
         except (OSError, ValueError, KeyError, TypeError):
             pass
+        parts.append(self.device_serial())
+        return ' · '.join(part for part in parts if part)
+
+    def device_serial(self):
         try:
             serial = json.loads((self.data / 'device-identity.json').read_text())['serial']
             if isinstance(serial, str) and re.fullmatch(r'CB-[0-9A-F]{12}', serial):
-                parts.append(serial)
+                return serial
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        return ' · '.join(part for part in parts if part)
+        return None
 
     def fetch_feed(self, url):
         feed_url(url)
@@ -873,7 +877,8 @@ class Handler(assets.Handler):
             self.json_response(self.state.system_events.wait(after, SYSTEM_EVENT_WAIT))
             return
         if path == '/api/link':
-            self.json_response({'available': self.state.link.available})
+            serial = self.state.device_serial()
+            self.json_response({'available': self.state.link.available, **({'serial': serial} if serial else {})})
             return
         if path == '/api/link/events':
             query = parse_qs(urlsplit(self.path).query)

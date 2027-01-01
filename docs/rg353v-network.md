@@ -15,7 +15,10 @@ On first launch the local device server opens first-time setup, in two screens:
   rest. The code is made once for the whole of setup and kept across a restart
   (`cubby:setup-code:v1`), and its pairing waits a day, because a phone may be waiting on
   it. The screen has no button that moves on: the phone's guide says to press **START**,
-  so nobody skips past the code unread.
+  so nobody skips past the code unread. On a Buddy with a serial sticker, a
+  parent who scanned that sticker can press START here instead of scanning
+  the first screen; the phone requests pairing once the Buddy comes online.
+  See [sticker pairing and approval](companion-app.md#pairing-by-bottom-sticker).
 - **Connect to Wi-Fi.** The Cubby looks for networks, then hosts its own (`Cubby-` and
   the last four characters of its serial, a fresh password each time) and shows, on the
   right, a code that joins a phone to it. Every web address on that network opens one
