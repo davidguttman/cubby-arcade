@@ -11,7 +11,7 @@ source.json holds the icons as smooth shapes; this puts them on a pixel grid. sk
 everything, painted by image generation as a calm version of the boot screen. logo/ holds Cubby and the logo, and faces/
 the players' pictures: characters from the games, drawn at one scale. The result is committed, so nothing here runs at
 build or release time. It replaces what sits between the "look:" marks in hub.js, avatars.js,
-parents.js and the stylesheets, and the icons of the phone page and the web demo. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
+parents.js and the stylesheets, and the icons of the phone page, the web demo and the Windows app. The font is IBM Plex Mono (OFL), cut to Latin letters and renamed as that licence asks.
 """
 import argparse, base64, io, json, re, sys
 from pathlib import Path
@@ -100,6 +100,7 @@ def phone_icons(cubby):
         out = out.resize((cells * scale, cells * scale), Image.Resampling.NEAREST); cut = (cells * scale - size) // 2
         out.crop((cut, cut, cut + size, cut + size)).convert('RGB').quantize(64, dither=Image.Dither.NONE).save(icons / f'{name}.png', optimize=True)
         (site / f'{name.replace("maskable", "icon-maskable")}.png').write_bytes((icons / f'{name}.png').read_bytes())
+    Image.open(icons / 'icon-512.png').convert('RGBA').save(ROOT / 'assets/desktop/icon.ico', sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
     Image.open(icons / 'icon-192.png').convert('RGB').save(site / 'favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 
 
